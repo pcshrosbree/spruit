@@ -164,6 +164,49 @@ public sealed class NewFilesTests
                 (origin, string.Join(' ', numbers))
             );
 
+        /// <summary>The live read hears nothing for the silence time, and asks. The hub names a newest event that it no longer has, so a new receiver brings nothing either.</summary>
+        public async Task LiveIsSilentAsync(Task asked, long newest)
+        {
+            // The clock goes in steps until the silence is over. Then it stands still: the question has a limit of its own, which begins just before the hub is asked. That limit is known by
+            // its end, so no step ends at a moment from which another timer has just as long to go.
+            bool HasLimitFrom(TimeSpan ahead) =>
+                Clock.WaitsFor(TimeSpan.FromTicks(Clock.GetTimestamp()) + ahead + StoredPartition.AnswerTime);
+            bool IsQuestionUnderWay() => HasLimitFrom(TimeSpan.Zero);
+            for (int steps = 0; Question.Asked == 0 && !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(200, "the hub is never asked");
+                await SignInStage.UntilAsync(() =>
+                    Question.Asked == 1 || asked.IsCompleted || (Clock.Waiting > 0 && !IsQuestionUnderWay())
+                );
+                if (Question.Asked == 0 && !IsQuestionUnderWay())
+                {
+                    TimeSpan step = TimeSpan.FromSeconds(1.5);
+                    while (HasLimitFrom(step))
+                    {
+                        step += TimeSpan.FromTicks(1);
+                    }
+                    Clock.Advance(step);
+                }
+            }
+            int opened = Openings;
+            HubNames(oldest: newest, newest);
+            // The opening itself has a limit too. The clock stands still until the receiver is there, and waits for its first event.
+            await SignInStage.UntilAsync(() =>
+                (
+                    Openings > opened
+                    && _hubs.OpenReceivers == 1
+                    && Clock.WaitsFor(TimeSpan.FromTicks(Clock.GetTimestamp()) + StoredPartition.AnswerTime)
+                ) || asked.IsCompleted
+            );
+            Clock.Advance(StoredPartition.AnswerTime);
+        }
+
+        public void HubNames(long oldest, long newest)
+        {
+            PartitionRange range = new(oldest, newest, FileSketch.OffsetOf($"{newest}"), Position(newest).EnqueuedTime);
+            Question.Answer(new RangeReply(QuestionWay.Https, new RangeAnswer(range)));
+        }
+
         public async Task ShouldGiveGapAsync(GapReason reason, long last, long next)
         {
             (await Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
@@ -552,6 +595,168 @@ public sealed class NewFilesTests
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 6);
             (await ShouldFailAsync(stage.Reader)).ShouldBe(
                 new PartitionFailure { Missed = Position(7), LastSequenceNumber = 6 }
+            );
+        });
+    }
+
+    /// <summary>
+    /// The files end with event 3. No new one comes, so the read goes live behind that one. There the hub is silent, says that there were events up to 8, and has none of them any more.
+    /// The gap item for that names no next event. It covers all in front of the one that comes (ITEM-18).
+    /// </summary>
+    private static async Task GoLiveAndLoseAllAsync(Stage stage, HubStandIn then, params HeldEvent[] next)
+    {
+        Task<PartitionItem> asked = await stage.AskAsync();
+        await stage.PassAsync(asked, Wait.Silence);
+        (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+
+        then.Partition().AgeOut(3);
+        asked = stage.Reader.ReadAsync().AsTask();
+        await stage.LiveIsSilentAsync(asked, newest: 8);
+        (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+        stage.Reader.Gap.ShouldBe(new Gap(GapReason.LivePositionMissing, Position(3), NextFound: null));
+        then.Partition().Arrive(next);
+    }
+
+    /// <summary>The search met event 5, and the check found 6. Neither comes, and the gap item stands for both.</summary>
+    [Fact]
+    public async Task ReadAsync_AGapItemOfTheHubNamesNoNextEvent_CoversWhatSearchAndCheckFound()
+    {
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(6), Held(7)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            await GoLiveAndLoseAllAsync(stage, then, Held(9));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
+        });
+    }
+
+    /// <summary>
+    /// The look before the first event saw event 5, and the check found 12. The gap item stands for 5, since 9 comes next. Event 12 has a higher number and stays due. The reader knows of it,
+    /// so it ends the read at 13 without asking the hub about the jump.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_AGapItemOfTheHubNamesNoNextEvent_CoversOnlyWhatLiesInFrontOfTheOneThatComes()
+    {
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = new(["1 2 3"], HubWith(Held(5), Held(6)), HubFrom(Held(12), Held(13)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
+            await GoLiveAndLoseAllAsync(stage, then, Held(9), Held(13));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
+            Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
+            await SignInStage.UntilAsync(() => stage.Question.Asked > 1 || asked.IsCompleted);
+            stage.Question.Asked.ShouldBe(1, "only the silence has a question");
+            (await asked).ShouldBe(PartitionItem.Failed);
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(
+                new PartitionFailure { Missed = Position(12), LastSequenceNumber = 9 }
+            );
+        });
+    }
+
+    /// <summary>
+    /// Events 9 and 11 come in one delivery behind the gap item. It stands for what the reader remembered, so nothing of that is left at the jump behind event 9, and the hub is asked
+    /// whether it still has that one. It doesn't, so an event 10 can have gone too.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheNumbersJumpBehindAGapItemWithoutANextOne_AsksTheHub()
+    {
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(6), Held(7)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            await GoLiveAndLoseAllAsync(stage, then, Held(9), Held(11));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
+            then.Partition().AgeOut(9);
+            Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
+            await SignInStage.UntilAsync(() => stage.Question.Asked == 2 || asked.IsCompleted);
+            stage.Question.Asked.ShouldBe(2);
+            stage.HubNames(oldest: 11, newest: 11);
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.LivePositionMissing, Position(9), Position(11)));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 11);
+        });
+    }
+
+    /// <summary>The next event has the number of the remembered one, and another time. So it isn't that one, and the gap item in front of it doesn't stand for it.</summary>
+    [Fact]
+    public async Task ReadAsync_AnotherEventComesBehindAGapItemWithoutANextOne_EndsWithAnError()
+    {
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(9), Held(10)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            await GoLiveAndLoseAllAsync(stage, then, Held(9, later: 5));
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(
+                new PartitionFailure { Missed = Position(9), LastSequenceNumber = 3 }
+            );
+        });
+    }
+
+    /// <summary>As above, but it is the look before the first event that saw event 9.</summary>
+    [Fact]
+    public async Task ReadAsync_AnotherEventThanTheLookSawComesBehindAGapItem_EndsWithAnError()
+    {
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = new(["1 2 3"], HubWith(Held(9), Held(10)), HubFrom(Held(12), Held(13)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
+            await GoLiveAndLoseAllAsync(stage, then, Held(9, later: 5));
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(
+                new PartitionFailure { Missed = Position(9), LastSequenceNumber = 3 }
+            );
+        });
+    }
+
+    /// <summary>The next event can't be read. It is reported by its number, so the gap item covers all in front of it too.</summary>
+    [Fact]
+    public async Task ReadAsync_AnUnreadableEventComesBehindAGapItemWithoutANextOne_IsReportedAlone()
+    {
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(6), Held(7)), then);
+        HeldEvent sound = Held(9);
+        HeldEvent unreadable = sound with { Message = (byte[])[.. sound.Message.Span, .. sound.Message.Span] };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            await GoLiveAndLoseAllAsync(stage, then, unreadable, Held(10));
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            (stage.Reader.Gap.Reason, stage.Reader.Gap.UnreadableEvent).ShouldBe(
+                (GapReason.EventUnreadable, Position(9))
+            );
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 10);
+        });
+    }
+
+    /// <summary>
+    /// In the hub, only the offset of event 3 differs. The gap item for that names no next event either, but it speaks of event 3 alone. Event 5 stays due, and the hub doesn't have it.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheGapItemForAProbableMatchNamesNoNextEvent_CoversNothing()
+    {
+        HubStandIn then = HubWith(Held(3, offset: "another"), Held(7));
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(6), Held(7)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            await stage.PassAsync(asked, Wait.Silence);
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.PositionUnproven, Position(3), NextFound: null));
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(
+                new PartitionFailure { Missed = Position(5), LastSequenceNumber = 3 }
             );
         });
     }

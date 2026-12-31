@@ -71,6 +71,12 @@ internal sealed class PartitionReader
     /// </summary>
     private EventPosition? _seen;
 
+    /// <summary>
+    /// A gap item for events that the hub no longer has is out (<see cref="GapReason.LivePositionMissing"/>), and since then no event has come or been reported as unreadable. The item
+    /// covers all numbers between its last event's and the next one's, also if it couldn't name that one (ITEM-18, "What a gap item covers").
+    /// </summary>
+    private bool _isGapOpen;
+
     /// <summary>The files hold nothing below the number of the start, and their reader has said so with a gap item. Whether that one comes out depends on the hub too.</summary>
     private bool _isMissingInFiles;
 
@@ -886,6 +892,7 @@ internal sealed class PartitionReader
     /// </summary>
     private bool PassesOver(PartitionItem item, List<EventHubsEvent> events, Gap gap)
     {
+        FollowGap(item, events, gap);
         EventPosition? missed = Lower(
             MissedOfHub(_wait.Remembered, item, events, gap),
             MissedOfHub(_wait.Searched, item, events, gap)
@@ -903,6 +910,30 @@ internal sealed class PartitionReader
         // Within a file or a batch of the hub, a gap item would have to come in the middle of these events. That isn't built yet.
         Failure = new PartitionFailure { Missed = missed, LastSequenceNumber = _last?.SequenceNumber };
         return true;
+    }
+
+    /// <summary>
+    /// Notes a gap item for events that the hub no longer has. It holds until the next event comes or is reported as unreadable. All that the reader knows of with a lower number than that
+    /// one's has then been told.
+    /// </summary>
+    private void FollowGap(PartitionItem item, List<EventHubsEvent> events, Gap gap)
+    {
+        EventPosition? next =
+            item is PartitionItem.Events ? PositionOf(events[0])
+            : item is PartitionItem.Gap ? gap.UnreadableEvent
+            : null;
+        if (next is not { } first)
+        {
+            // Only this reason is followed, also if the item names its next event. Covers settles what the reader remembers in front of that one.
+            _isGapOpen |= item is PartitionItem.Gap && gap.Reason is GapReason.LivePositionMissing;
+            return;
+        }
+        if (_isGapOpen)
+        {
+            _isGapOpen = false;
+            _wait.Given(first.SequenceNumber - 1);
+            _seen = _seen?.SequenceNumber < first.SequenceNumber ? null : _seen;
+        }
     }
 
     /// <summary>What becomes of an event of the hub that the reader remembers.</summary>
