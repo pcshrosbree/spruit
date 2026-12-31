@@ -10,7 +10,9 @@ use tokio::task::unconstrained;
 use tokio::time::Instant;
 
 use super::hub_question::{AfterNoRange, HubQuestion, NoRange};
+use super::silence::newest_of;
 use super::steps::Known;
+use crate::event::position::EventPosition;
 use crate::question::PartitionRange;
 use crate::retry::clock::passes;
 
@@ -39,6 +41,11 @@ pub(super) struct JumpCheck {
 pub(crate) struct Heard {
     greatest_oldest: Option<i64>,
     greatest_newest: Option<i64>,
+    /// Only events behind this number are still to come. `None` if all are.
+    behind: Option<i64>,
+    /// Of those that an answer has named as the newest one. What lies between the two is forgotten.
+    lowest_to_come: Option<EventPosition>,
+    highest_to_come: Option<EventPosition>,
 }
 
 impl Heard {
@@ -47,15 +54,51 @@ impl Heard {
         self.greatest_newest.is_some_and(|newest| newest > number)
     }
 
+    /// The greatest number that the hub has ever named.
+    pub(crate) fn greatest_newest(self) -> Option<i64> {
+        self.greatest_newest
+    }
+
+    /// The stream goes on behind this number.
+    pub(crate) fn goes_on_behind(&mut self, number: i64) {
+        self.behind = Some(number);
+        let is_ahead = |event: &EventPosition| event.sequence_number > number;
+        self.highest_to_come = self.highest_to_come.filter(is_ahead);
+        self.lowest_to_come = (self.lowest_to_come.filter(is_ahead)).or(self.highest_to_come);
+    }
+
+    /// The lowest and the highest event that are still to come and that the hub has named. They exist, whatever a later answer says.
+    pub(crate) fn still_to_come(self) -> impl Iterator<Item = EventPosition> {
+        [self.lowest_to_come, self.highest_to_come]
+            .into_iter()
+            .flatten()
+    }
+
     /// Gives the number of the newest event, if there has been one.
+    ///
+    /// This comes before a look can refute the answer (decision 0188, point 2). Only a start at a time has such looks, and it reads the hub alone, so it needs none of the
+    /// events that are to come. In a read that also goes on in files, a refuted one may not stay among them.
     pub(super) fn takes(&mut self, range: &PartitionRange) -> Option<i64> {
         let PartitionRange::HadEvents { oldest, newest, .. } = range else {
             return None;
         };
         self.has_named(*oldest, *newest);
+        if let Some(named) = newest_of(range)
+            && self.behind.is_none_or(|behind| *newest > behind)
+        {
+            let is_lower = |event: EventPosition| *newest < event.sequence_number;
+            let is_higher = |event: EventPosition| *newest > event.sequence_number;
+            if self.lowest_to_come.is_none_or(is_lower) {
+                self.lowest_to_come = Some(named);
+            }
+            if self.highest_to_come.is_none_or(is_higher) {
+                self.highest_to_come = Some(named);
+            }
+        }
         Some(*newest)
     }
 
+    /// The numbers alone, for a jump. Without its time, no event is known that a read of files could be held to.
     pub(super) fn has_named(&mut self, oldest: i64, newest: i64) {
         self.greatest_oldest = self.greatest_oldest.max(Some(oldest));
         self.greatest_newest = self.greatest_newest.max(Some(newest));
@@ -174,6 +217,11 @@ impl RepeatedQuestion {
             answer: Some(Box::pin(hub.asks())),
             so_far: NotUseful::NoneCame,
         }
+    }
+
+    /// Whether the hub has been asked for the whole of this time.
+    pub(super) fn has_run_out(&self, answer_time: Duration) -> bool {
+        self.began.elapsed() >= answer_time
     }
 
     /// Nobody needs an answer any more. One that is there by now is still heard, also by `each`, and no other question goes out.

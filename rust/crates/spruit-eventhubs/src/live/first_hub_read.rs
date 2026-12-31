@@ -165,8 +165,10 @@ pub enum FirstHubItem<'i> {
         /// The number of the first event after it, if one is known.
         next_found: Option<i64>,
     },
-    /// The read goes on from the files to the hub, since it has caught up. There is no other change of that kind yet.
+    /// The read goes on from the files to the hub. There is no other change of that kind yet.
     ModeChange {
+        /// The word that the specification has for the reason.
+        reason: &'static str,
         /// The number of the event by which the two were joined.
         reference: i64,
     },
@@ -182,7 +184,11 @@ impl fmt::Debug for FirstHubItem<'_> {
                 .field("is_live", is_live)
                 .finish_non_exhaustive(),
             Self::Gap { reason, .. } => f.debug_tuple("Gap").field(reason).finish(),
-            Self::ModeChange { reference } => f.debug_tuple("ModeChange").field(reference).finish(),
+            Self::ModeChange { reason, reference } => f
+                .debug_tuple("ModeChange")
+                .field(reason)
+                .field(reference)
+                .finish(),
         }
     }
 }
@@ -267,7 +273,6 @@ impl From<&JoinedReadError> for FirstHubEnd {
             | JoinedReadError::TwoEventsOneWithoutOffset { .. } => Self::of("two-events"),
             JoinedReadError::TwoHistories { .. } => Self::of("two-histories"),
             JoinedReadError::HubBehindTheFiles { .. } => Self::of("hub-behind-the-files"),
-            JoinedReadError::HubLacksTheLast { .. } => Self::of("hub-lacks-the-last"),
             JoinedReadError::WouldMiss { .. } => Self::of("would-miss"),
             JoinedReadError::PastUnreadable => Self::of("past-unreadable"),
         }
@@ -642,6 +647,7 @@ impl FirstHubOutcome {
                 });
             }
             JoinedItem::ModeChange(change) => each(FirstHubItem::ModeChange {
+                reason: change.reason.word(),
                 reference: change.reference,
             }),
         }

@@ -58,11 +58,11 @@ pub(crate) enum Checked {
 pub(crate) enum Ahead {
     /// It is not known to have held a later event.
     No,
-    /// It has held or named one, but no check has found one that the files haven't reached. An event that the read knows from its start counts here: that look
+    /// It has held or named one, but has given none in place of the last event of the files. An event that the read knows from its start counts here: that look
     /// didn't ask for the last event of the files, so it holds back no check (decision 0172, point 1).
     Known,
-    /// A check has found one, and the files haven't reached it.
-    FoundByACheck,
+    /// Asked for the last event of the files, in a check or at a switch after a stall, the hub has given a later one. The files haven't reached that.
+    HasLostTheLast,
 }
 
 /// See the module. It begins as the files run out.
@@ -73,7 +73,7 @@ pub(crate) struct BehindTheFiles {
     listed: Option<Instant>,
     /// When the last check ended. `None` if one is due at once.
     checked: Option<Instant>,
-    /// The event that a check has found is still ahead of the files. No check comes until they have reached it.
+    /// The event that a check has found, or a switch after a stall has brought, is still ahead of the files. No check comes until they have reached it.
     has_found_an_event: bool,
     counts: Option<Reason>,
     /// So long the program has waited in this silence, all waits together, while nothing was under way.
@@ -132,6 +132,13 @@ impl BehindTheFiles {
         Due::Nothing(others.into_iter().flatten().fold(listing, Duration::min))
     }
 
+    /// When the next listing is due, whatever else is: once so much time has passed since then. While a switch after a stall waits for the hub, the files are listed as before.
+    pub(crate) fn next_listing(&self, now: Instant) -> (Instant, Duration) {
+        (self.listed).map_or((now, Duration::ZERO), |listed| {
+            (listed, self.times.listing_interval)
+        })
+    }
+
     fn silence_left(&self) -> Duration {
         self.times.silence.saturating_sub(self.waited)
     }
@@ -160,9 +167,11 @@ impl BehindTheFiles {
         if self.counts == Some(Reason::HubIsAhead) && ahead == Ahead::No {
             self.counts = None;
         }
-        if self.has_found_an_event && ahead != Ahead::FoundByACheck {
+        if ahead == Ahead::HasLostTheLast {
+            self.has_found_an_event = true;
+        } else if self.has_found_an_event {
             self.has_found_an_event = false;
-            // That check had found a later event, so no interval holds for the next one (ITEM-18, "The next check").
+            // The hub had given a later event, so no interval holds for the next one (ITEM-18, "The next check").
             self.checked = None;
         }
     }
@@ -358,7 +367,7 @@ mod tests {
         let mut stage = behind(Checked::FoundALaterEvent);
         stage.waits(29 * SECOND);
         stage.rules.listing_begins();
-        stage.rules.events_came(Ahead::FoundByACheck);
+        stage.rules.events_came(Ahead::HasLostTheLast);
         assert_eq!(stage.lists_on(), (AHEAD, 30));
     }
 

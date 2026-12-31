@@ -16,7 +16,7 @@ use crate::live::live_read::{
 use crate::live::number_start::reference_of;
 use crate::live::steps::LiveStart;
 use crate::partition::files_error::{FilesError, Mismatch};
-use crate::partition::join::{Beginning, Remembered, beginning};
+use crate::partition::join::{Beginning, Known, beginning};
 use crate::partition::resume::{AtTheCheckpoint, EventBehind, Hiding, Reference, Resume, Side};
 use crate::partition::{FilesRead, Gap, GapReason};
 
@@ -94,6 +94,8 @@ where
         if resume.past_unreadable {
             return self.fails(JoinedReadError::PastUnreadable);
         }
+        let number = resume.event.position.sequence_number;
+        self.heard.goes_on_behind(number);
         let found = match files.looks_for_the_checkpoint(&resume) {
             Ok(found) => found,
             Err(error) => return self.fails(error),
@@ -223,11 +225,12 @@ where
         hub: &mut LiveRead<P>,
     ) {
         if let Some(position) = behind.position {
-            self.remembered = Remembered::new(position);
+            self.known.is_from_the_start(Known::Event(position), None);
             hub.remembers(position);
         } else {
-            self.remembered = Remembered::by_its_number(behind.number);
-            self.its_fault = files.has_no_time(behind).map(JoinedReadError::from);
+            let fault = files.has_no_time(behind).map(JoinedReadError::from);
+            self.known
+                .is_from_the_start(Known::Number(behind.number), fault);
         }
     }
 
@@ -293,7 +296,7 @@ where
     ) {
         let newest = match question.says() {
             Ok((newest, heard)) => {
-                self.heard = heard;
+                self.hears(heard);
                 newest
             }
             Err(error) => return self.fails(error),
@@ -373,17 +376,20 @@ where
                 });
             }
             if next.number > behind.number {
-                if let Some(position) = next.position {
-                    self.remembered = Remembered::new(position);
-                } else {
-                    self.remembered = Remembered::by_its_number(next.number);
-                    self.its_fault = hub.take_fault().map(JoinedReadError::from);
-                }
+                let (known, fault) = match next.position {
+                    Some(position) => (Known::Event(position), None),
+                    None => (Known::Number(next.number), hub.take_fault()),
+                };
+                self.known
+                    .is_from_the_start(known, fault.map(JoinedReadError::from));
             }
         }
         // The receiver closes before anything comes out.
         drop(hub);
-        self.ready.extend(gap.map(|gap| Ok(JoinedItem::Gap(gap))));
+        if let Some(gap) = gap {
+            self.known.named_ones_are_covered();
+            self.ready.push_back(Ok(JoinedItem::Gap(gap)));
+        }
         match files.goes_on_with(*behind) {
             Ok(()) => self.phase = Phase::InTheFiles(Box::new(FilesPart::FromAPlace(*files))),
             Err(error) => self.fails(error),

@@ -14,6 +14,8 @@ mod join;
 #[cfg(feature = "storage")]
 pub(crate) mod joined_read;
 #[cfg(feature = "storage")]
+mod known_events;
+#[cfg(feature = "storage")]
 pub(crate) mod later_read;
 pub(crate) mod listed_file;
 pub(crate) mod memory_read;

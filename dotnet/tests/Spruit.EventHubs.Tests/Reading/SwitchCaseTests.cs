@@ -27,7 +27,16 @@ public sealed class SwitchCaseTests
     private const string NeedsAGapInAFile = "a gap item between two blocks of one file";
     private const string NeedsLiveFirst = "a read that prefers the hub";
 
-    private static readonly Dictionary<string, string> s_notPlayed = new(StringComparer.Ordinal)
+    /// <summary>The hub brings nothing at a switch after a stall. The rows are those of decision 0187, point 1.</summary>
+    private static readonly Dictionary<string, string> s_endsAtTheSwitch = new(StringComparer.Ordinal)
+    {
+        ["the-files-fall-silent-and-a-file-comes-while-the-switch-waits"] = "a file ends the switch (row E)",
+        ["the-files-fall-silent-and-an-event-comes-while-the-switch-waits"] =
+            "a second receiver, and an event that comes there (rows C and B)",
+        ["the-files-fall-silent-and-the-hub-holds-nothing"] = "a gap item after a second silent receiver (row D)",
+    };
+
+    private static readonly Dictionary<string, string> s_notPlayed = new(s_endsAtTheSwitch, StringComparer.Ordinal)
     {
         ["at-an-offset-and-a-check-finds-another-event"] = NeedsAGapInAFile,
         ["at-an-offset-and-the-file-lacks-the-hubs-other-event"] = NeedsAGapInABlock,
@@ -79,6 +88,52 @@ public sealed class SwitchCaseTests
         {
             await PlayAsync(name, most);
         }
+    }
+
+    public static TheoryData<string> CasesThatEndAtTheSwitch() => [.. s_endsAtTheSwitch.Keys];
+
+    /// <summary>
+    /// The reader gives a switch after a stall one answer time. If the hub brings nothing in it, the read ends with that. Once the reader goes on there, as decision 0187 has it, this fails, and the case has
+    /// to be played as a whole.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CasesThatEndAtTheSwitch))]
+    public async Task Read_TheHubBringsNothingAfterAStall_EndsSinceItIsSilent(string name)
+    {
+        string folder = Path.Combine(LiveCaseTests.s_root, name);
+        JsonElement question = LiveCaseTests.JsonOf(folder, "case.json");
+        HubStandIn hub = HubOf(folder);
+        List<StoredEntry> files = [.. FilesOf(folder)];
+        List<JsonNode> lines = [];
+        SetClock clock = new();
+        PartitionRead how = new()
+        {
+            Start = LiveCaseTests.StartOf(question),
+            HubStrategy = LiveCaseTests.OneMoreTry(),
+            HubQuestion = hub,
+        };
+        await StoredPartition.JoinAsync(files, how, hub, most: 1, clock, async (found, _) =>
+        {
+            PartitionReader reader = found.ShouldNotBeNull();
+            Task reading = ReadAllAsync(reader, lines, includeOffset: false);
+            await SignInStage.UntilAsync(() => LiveCaseTests.CountOf(lines) is 2 && WaitsInTheFiles(clock));
+            Queue<JsonElement> steps = new(LiveCaseTests.ItemsOf(question.GetProperty("steps")));
+            hub.Partition().ArriveAndAgeOut(steps.Dequeue().GetProperty(LiveCaseTests.AgesOut).GetInt64());
+            $"{steps.Dequeue().GetProperty("time_runs_out")}".ShouldBe("silence-of-the-files");
+            await PassSilenceAsync(clock, reading, () => LiveCaseTests.CountOf(lines).ShouldBe(2));
+            await SignInStage.UntilAsync(() => hub.OpenCalls == 1);
+            if (steps.Dequeue().TryGetProperty("file_comes", out JsonElement path))
+            {
+                files.Add(FileAt(files.Count, folder, $"{path}"));
+            }
+
+            clock.Advance(StoredPartition.AnswerTime);
+            await SignInStage.SoonAsync(reading);
+
+            reader.Failure.ShouldBe(new PartitionFailure { IsHubSilent = true, LastSequenceNumber = 2 });
+        });
+        LiveCaseTests.CountOf(lines).ShouldBe(3, "the two events, and the end");
+        hub.OpenReceivers.ShouldBe(0);
     }
 
     /// <summary>The files of a case, in the order of its list.</summary>

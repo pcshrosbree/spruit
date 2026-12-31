@@ -8,13 +8,14 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::joined_checkpoint_tests::{AFTER, AT, checkpoint, file, numbers, reads};
+use super::joined_checkpoint_tests::{AFTER, AT, checkpoint, file, hidden, numbers, reads};
 use super::joined_number_tests::{ANSWER_TIME, SECOND, Stage, TIMES, without_a_time};
 use super::made_files::FileMaker;
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
+use crate::live::live_read::LiveReadError;
 use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of};
 use crate::live::tests::stand_in::questions::{range, range_at};
@@ -35,9 +36,12 @@ fn made(file: &Value) -> Result<Vec<u8>, Unavailable> {
     FileMaker::new().make(file)
 }
 
-fn with(them: &[i64]) -> Result<Vec<u8>, Unavailable> {
+pub(super) fn with(them: &[i64]) -> Result<Vec<u8>, Unavailable> {
     made(&numbers(them))
 }
+
+/// What the stream gives for that once the files have been silent. No event has come before, so there is no mode change.
+const LOST: &str = "live-position-missing[5..7] 7l 8l ";
 
 /// The hub lacks event 5 and has 7 and 8. So the first check finds 7, and no other one comes.
 fn behind_a_later_event() -> Stage {
@@ -177,7 +181,7 @@ async fn a_late_file_and_another_version_of_the_last_one_stay_out() {
     assert!(stage.shelf.fetched().is_empty());
     assert_eq!(stage.read.files_that_stay_out(), 2);
     // The same for a file that has come since.
-    stage.hub.has_given(6);
+    stage.hub.has_had(6, &message(6));
     stage.shelf.gets(with(&[6]));
     // A look at the hub can be under way each time.
     assert_eq!(stage.waits(FIRST_CHECK * 2).await, "6f ");
@@ -273,17 +277,13 @@ async fn if_that_search_cannot_fetch_a_file_the_first_error_stands() {
 
 /// The checks stop, and the lists go on.
 #[tokio::test(start_paused = true)]
-async fn behind_a_found_event_the_read_ends_once_the_silence_is_over() {
+async fn behind_a_found_event_the_read_goes_live_once_the_silence_is_over() {
     let mut stage = behind_a_later_event();
     assert_eq!(stage.waits(SILENCE - SECOND).await, "");
     assert_eq!((stage.hub.openings(), stage.hub.still_open()), (1, 0));
     assert!(stage.shelf.listings() >= 29);
-    assert_eq!(stage.waits(SECOND).await, "hub-lacks-the-last");
-    let error = stage.error();
-    assert!(
-        error.contains("number 5; its first later one has the number 7"),
-        "{error}"
-    );
+    assert_eq!(stage.waits(SECOND).await, LOST);
+    assert_eq!((stage.hub.openings(), stage.hub.still_open()), (2, 1));
 }
 
 /// A program that is away for an hour hasn't waited.
@@ -293,7 +293,7 @@ async fn the_silence_counts_only_while_the_program_waits() {
     assert_eq!(stage.waits(SILENCE / 2).await, "");
     tokio::time::advance(Duration::from_secs(3_600)).await;
     assert_eq!(stage.waits(SILENCE / 2 - SECOND).await, "");
-    assert_eq!(stage.waits(SECOND).await, "hub-lacks-the-last");
+    assert_eq!(stage.waits(SECOND).await, LOST);
 }
 
 /// Storage gives no answer for longer than the silence. That isn't Capture's doing.
@@ -305,7 +305,7 @@ async fn the_silence_pauses_during_a_request_to_storage() {
     assert_eq!(stage.waits(SILENCE * 2).await, "");
     stage.shelf.is_silent(false);
     assert_eq!(stage.waits(SILENCE / 2 - SECOND * 2).await, "");
-    assert_eq!(stage.waits(SECOND * 2).await, "hub-lacks-the-last");
+    assert_eq!(stage.waits(SECOND * 2).await, LOST);
 }
 
 #[tokio::test(start_paused = true)]
@@ -315,12 +315,13 @@ async fn events_from_a_file_begin_the_silence_anew() {
     stage.shelf.gets(with(&[6]));
     assert_eq!(stage.waits(SECOND).await, "6f ");
     assert_eq!(stage.waits(SILENCE - SECOND * 2).await, "");
-    assert_eq!(stage.waits(SECOND * 2).await, "hub-lacks-the-last");
+    let words = stage.waits(SECOND * 2).await;
+    assert_eq!(words, "stalled-at-6 live-position-missing[6..7] 7l 8l ");
 }
 
 /// One that comes at the last moment is in the list that begins after the silence.
 #[tokio::test(start_paused = true)]
-async fn before_the_read_ends_it_lists_the_files_once_more() {
+async fn before_the_read_goes_live_it_lists_the_files_once_more() {
     let mut stage = behind_a_later_event();
     assert_eq!(stage.waits(SILENCE - SECOND / 2).await, "");
     let before = stage.shelf.listings();
@@ -352,6 +353,68 @@ async fn while_the_hub_disagrees_the_read_stays_and_says_so_once() {
     assert_eq!(stage.waits(LONG).await, "6f live-at-6 ");
 }
 
+/// Behind each check that finds the other event, the hub is asked for its newest one. Until that is a later one, no silence counts, also if the question fails.
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_disagrees_is_asked_for_its_newest_event_behind_each_check() {
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
+    let another = message_with(5, time_of(5) + 1, "secret");
+    stage.hub.holds_another(5, another);
+    stage.hub.is_told_to_say([Err(NoRange::RightRefused)]);
+    assert_eq!(stage.waits(LONG * 2).await, "position-mismatch[5..-] ");
+    let checks = stage.hub.openings();
+    assert!(checks > 10, "{checks}");
+    assert_eq!(stage.hub.questions(), usize::try_from(checks).unwrap());
+    // The silence begins with the next answer, and no check brings the event itself.
+    stage.hub.gets(6, message(6));
+    assert_eq!(stage.waits(SILENCE).await, "");
+    assert_eq!(
+        stage.waits(TIMES.waits.check_interval + SECOND).await,
+        "hub"
+    );
+}
+
+/// Two checks bring nothing, and the hub names 6 and then 9. One file has the first and lacks the second. Once 6 has come, its place is free for 12.
+#[tokio::test(start_paused = true)]
+async fn the_lowest_and_the_highest_event_that_checks_have_named_are_remembered() {
+    let names = |newest| range_at(6, newest, time_of(newest));
+    for (rest, expected) in [
+        (&[7, 8, 9, 10, 11, 13][..], "7f 8f 9f 10f 11f would-miss"),
+        (&[7, 8, 10], "7f 8f would-miss"),
+        (&[7, 8, 9, 10, 11, 12, 13], "7f 8f 9f 10f 11f 12f 13f "),
+    ] {
+        let mut stage = behind_a_quiet_hub();
+        stage.hub.is_told_to_say([names(6)]);
+        // From the second question on, it names its last event.
+        stage.hub.has_had(9, &message(9));
+        let words = stage
+            .waits(TIMES.waits.check_interval + ANSWER_TIME * 2)
+            .await;
+        assert_eq!(words, "");
+        assert!(stage.hub.questions() >= 2);
+        stage.shelf.gets(with(&[6]));
+        assert_eq!(stage.waits(ANSWER_TIME * 2).await, "6f ");
+        let before = stage.hub.questions();
+        stage.hub.has_had(12, &message(12));
+        assert_eq!(stage.waits(TIMES.waits.check_interval * 2).await, "");
+        assert!(stage.hub.questions() > before);
+        stage.hub.has_had(13, &message(13));
+        stage.shelf.gets(with(rest));
+        assert_eq!(stage.waits(ANSWER_TIME * 2).await, expected, "{rest:?}");
+    }
+
+    // Both come and go in one file.
+    let mut stage = behind_a_quiet_hub();
+    stage.hub.is_told_to_say([names(6)]);
+    stage.hub.has_had(9, &message(9));
+    let words = stage
+        .waits(TIMES.waits.check_interval + ANSWER_TIME * 2)
+        .await;
+    assert_eq!(words, "");
+    stage.shelf.gets(with(&[6, 7, 8, 10]));
+    let words = stage.waits(ANSWER_TIME * 2).await;
+    assert_eq!(words, "6f 7f 8f would-miss");
+}
+
 /// Nothing of the hub's is remembered until a check finds the last event of the files, so the files may go past 7. But the hub is ahead.
 #[tokio::test(start_paused = true)]
 async fn a_later_event_of_a_hub_that_disagrees_is_not_remembered() {
@@ -363,7 +426,8 @@ async fn a_later_event_of_a_hub_that_disagrees_is_not_remembered() {
     // Also once it has removed them, and gives no answer to a question.
     let mut stage = finds_as_it_disagrees([7, 8]).await;
     holds_and_says_nothing(&stage);
-    assert_eq!(stage.waits(LONG).await, "hub-lacks-the-last");
+    assert_eq!(stage.waits(LONG).await, "");
+    assert_eq!(ends_at_its_next_event(&mut stage).await, "hub");
 }
 
 /// It gave 8 first, and then 7, or 7 alone. The files come as far as 7.
@@ -374,12 +438,14 @@ async fn the_greatest_number_of_a_hub_that_disagrees_shows_that_it_is_ahead() {
     assert_eq!(stage.waits(TIMES.waits.check_interval).await, "");
     holds_and_says_nothing(&stage);
     stage.shelf.gets(with(&[6, 7]));
-    assert_eq!(stage.waits(LONG).await, "6f 7f hub-lacks-the-last");
+    assert_eq!(stage.waits(LONG).await, "6f 7f ");
+    assert_eq!(ends_at_its_next_event(&mut stage).await, "hub");
 
     let mut stage = finds_as_it_disagrees([7]).await;
     holds_and_says_nothing(&stage);
     stage.shelf.gets(with(&[6, 7]));
     assert_eq!(stage.waits(LONG).await, "6f 7f ");
+    assert_eq!(ends_at_its_next_event(&mut stage).await, "");
 }
 
 /// It gave 7 as it disagreed. Then it has the files' last event, 6, and 8 behind it. The 7 was no event of this stream, so none is missing.
@@ -409,6 +475,12 @@ async fn finds_as_it_disagrees(later: impl IntoIterator<Item = i64>) -> Stage {
     stage
 }
 
+/// If the read waits at a switch after a stall, it hears of this event at once. A hub that disagrees ends it then. Behind the files, it only looks from time to time.
+async fn ends_at_its_next_event(stage: &mut Stage) -> String {
+    stage.hub.gets(9, message(9));
+    stage.waits(SECOND).await
+}
+
 fn holds_and_says_nothing(stage: &Stage) {
     stage.hub.removes_up_to(8);
     let refused = || Err(NoRange::RightRefused);
@@ -426,7 +498,11 @@ async fn a_hub_that_disagrees_and_is_ahead_ends_the_read_after_the_silence() {
         .hub
         .finds_again(5, message_with(5, time_of(5) + 1, "secret"));
     let words = stage.waits(LONG).await;
-    assert_eq!(words, "position-mismatch[5..-] hub-lacks-the-last");
+    assert_eq!(words, "position-mismatch[5..-] hub");
+    let Some(JoinedReadError::Hub(LiveReadError::PositionMismatch(both))) = &stage.error else {
+        panic!("{:?}", stage.error);
+    };
+    assert_eq!(both.found.offset, "secret");
 }
 
 /// A right that is refused, and a hub that can't be reached, end no check by choice.
@@ -510,7 +586,7 @@ async fn a_needed_hub_that_can_be_reached_again_is_looked_at_as_in_any_check() {
     stage.hub.answers_openings();
     assert_eq!(stage.waits(SILENCE - SECOND).await, "");
     let words = stage.waits(ANSWER_TIME + SECOND * 2).await;
-    assert_eq!(words, "hub-lacks-the-last");
+    assert_eq!(words, format!("stalled-at-5 {LOST}"));
 
     // It gives nothing, and names no later one. So the read waits.
     let mut stage = needs([6, 5]).await;
@@ -548,13 +624,57 @@ async fn its_link_asks(mut stage: Stage, hears: Result<PartitionRange, NoRange>)
 #[tokio::test(start_paused = true)]
 async fn what_a_look_has_heard_counts_also_if_it_gave_nothing() {
     let nine = || range_at(6, 9, time_of(9));
+    // So the silence has counted. The read waits in the hub now, and not behind the files.
     let mut stage = a_look_whose_link_asks(nine()).await;
-    assert_eq!(stage.waits(LONG).await, "hub-lacks-the-last");
+    assert_eq!(stage.waits(LONG).await, "");
+    stage.hub.gets(9, message(9));
+    assert_eq!(stage.waits(SECOND).await, "live-position-missing[5..9] 9l ");
+
+    // The files may not go past it without a word.
+    let mut stage = a_look_whose_link_asks(nine()).await;
+    assert_eq!(stage.waits(SECOND).await, "");
+    stage.shelf.gets(with(&[6, 7, 8, 10]));
+    assert_eq!(stage.waits(ANSWER_TIME * 2).await, "6f 7f 8f would-miss");
 
     // The same for the look at the start, since the files don't hold the checkpoint's event.
     let mut stage = its_link_asks(reads(AFTER, [numbers(&[6])], [7, 6]), nine()).await;
     let words = stage.waits(LONG).await;
-    assert!(words.ends_with("6f hub-lacks-the-last"), "{words}");
+    assert!(words.ends_with("6f "), "{words}");
+    stage.hub.gets(9, message(9));
+    let words = stage.waits(SECOND).await;
+    assert_eq!(words, "stalled-at-6 live-position-missing[6..9] 9l ");
+
+    // And there the files may not go past it either.
+    let mut stage = its_link_asks(reads(AFTER, [numbers(&[6])], [7, 6]), nine()).await;
+    stage
+        .hub
+        .is_told_to_say((0..20).map(|_| Err(NoRange::RightRefused)));
+    stage.shelf.gets(with(&[7, 8, 10]));
+    let words = stage.waits(ANSWER_TIME * 2).await;
+    assert!(words.ends_with("6f 7f 8f would-miss"), "{words}");
+}
+
+/// The link of the look at the start names an event. One in front of the checkpoint's is none of the read. One in front of the files' first event is covered by the item.
+#[tokio::test(start_paused = true)]
+async fn an_event_that_the_look_at_the_start_has_named_can_be_over_by_the_first_event() {
+    for (number, files, hub, expected) in [
+        // The checkpoint's file can't be read, and the next one begins with the next number. So there is no item that could cover the event.
+        (4, vec![hidden(), numbers(&[6])], [7, 6], "6f "),
+        (
+            7,
+            vec![numbers(&[8])],
+            [9, 8],
+            "files-position-missing[5..8] 8f ",
+        ),
+    ] {
+        let named = range_at(0, number, time_of(number));
+        let mut stage = its_link_asks(reads(AFTER, files, hub), named).await;
+        stage
+            .hub
+            .is_told_to_say((0..20).map(|_| Err(NoRange::RightRefused)));
+        let words = stage.waits(ANSWER_TIME * 2).await;
+        assert_eq!(words, expected, "{number}");
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -606,7 +726,10 @@ async fn an_event_known_from_the_start_counts_also_if_the_hub_is_away() {
     let mut stage = reads(AFTER, [numbers(&[6])], [7, 9]);
     has_the_item_and_an_event(&mut stage).await;
     stage.hub.answers_no_opening();
-    assert_eq!(stage.waits(LONG).await, "hub-lacks-the-last");
+    assert_eq!(stage.waits(LONG).await, "");
+    stage.hub.answers_openings();
+    let words = stage.waits(SECOND).await;
+    assert_eq!(words, "stalled-at-6 live-position-missing[6..7] 7l 8l 9l ");
 }
 
 /// The hub disagrees about 6, so what it said about 7 at the start counts no more. The files may go past that one.

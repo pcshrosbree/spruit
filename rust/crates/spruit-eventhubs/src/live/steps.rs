@@ -150,8 +150,8 @@ pub(crate) struct LiveSteps {
     begins_behind: Option<EventPosition>,
     /// The number of the last event that has come. One that can't be read counts like any other (ITEM-18, "An unreadable event").
     last_number: Option<i64>,
-    /// The stream ends if it would go past this event without it (ITEM-18, "The remembered event").
-    remembered: Option<EventPosition>,
+    /// The stream ends if it would go past one of these events without it (ITEM-18, "The remembered event"). There are four at most.
+    remembered: Vec<EventPosition>,
     /// After a break, until it is known where the read stands.
     awaited: Option<Awaited>,
     /// Nothing had come before the break, and the start is made again. The event of the checkpoint has to come back then as well.
@@ -206,7 +206,7 @@ impl LiveSteps {
             last_had,
             begins_behind,
             last_number: None,
-            remembered: None,
+            remembered: Vec::new(),
             awaited: None,
             starts_again: false,
             absence: Absence::Loses,
@@ -215,7 +215,7 @@ impl LiveSteps {
 
     /// Whoever takes the items ends the stream if it would go past this event without it. No jump over it has to be explained then.
     pub(crate) fn remembers(&mut self, event: EventPosition) {
-        self.remembered = Some(event);
+        self.remembered.push(event);
     }
 
     /// The hub is opened again, and one of these is there. Until they have come back, no event is a new one.
@@ -361,7 +361,7 @@ impl LiveSteps {
     }
 
     fn goes_past_the_remembered(&self, last_number: i64, event: EventPosition) -> bool {
-        self.remembered.is_some_and(|remembered| {
+        self.remembered.iter().any(|&remembered| {
             remembered != event
                 && last_number < remembered.sequence_number
                 && remembered.sequence_number <= event.sequence_number
@@ -489,7 +489,7 @@ impl LiveSteps {
             };
             let last = last?.position.sequence_number;
             let seen = self.last_number.unwrap_or(last);
-            let ends_the_stream = (self.remembered).is_some_and(|event| {
+            let ends_the_stream = self.remembered.iter().any(|event| {
                 let is_back =
                     number == event.sequence_number && enqueued_time == Some(event.enqueued_time);
                 !is_back && seen < event.sequence_number && event.sequence_number <= number

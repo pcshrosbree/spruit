@@ -57,8 +57,8 @@ pub(super) fn look(first: i64, oldest: Option<i64>) -> Look {
     }
 }
 
-/// The first event of the source in which the read did not begin. The stream may not go past it without it, whichever source it is in by
-/// then: a source can have lost it since (ITEM-18, "The remembered event").
+/// An event that the read knows of and hasn't given. The stream may not go past it without it, whichever source it is in by then: a source can have lost it since
+/// (ITEM-18, "The remembered event").
 #[derive(Debug, Default)]
 pub(super) struct Remembered {
     event: Option<Known>,
@@ -70,7 +70,7 @@ pub(super) struct Remembered {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Known {
     Event(EventPosition),
-    /// Its time can't be used.
+    /// Its time can't be used. Any other one with its number counts as this one.
     Number(i64),
 }
 
@@ -84,19 +84,16 @@ impl Known {
 }
 
 impl Remembered {
-    pub(super) fn new(event: EventPosition) -> Self {
+    pub(super) fn of(event: Known) -> Self {
         Self {
-            event: Some(Known::Event(event)),
+            event: Some(event),
             is_covered: false,
         }
     }
 
-    /// An event whose time can't be used. Any other one with its number counts as that one.
-    pub(super) fn by_its_number(number: i64) -> Self {
-        Self {
-            event: Some(Known::Number(number)),
-            is_covered: false,
-        }
+    /// `None` if the stream has had it, or if there never was one.
+    pub(super) fn known(&self) -> Option<Known> {
+        self.event
     }
 
     /// `None` if the stream has had it, if there never was one, or if its time can't be used.
@@ -105,20 +102,6 @@ impl Remembered {
             Known::Event(event) => Some(event),
             Known::Number(_) => None,
         }
-    }
-
-    /// From here on, it is this event. The one before is forgotten.
-    pub(super) fn is(&mut self, event: EventPosition) {
-        *self = Self::new(event);
-    }
-
-    /// The same for one whose time can't be used.
-    pub(super) fn is_known_by_its_number(&mut self, number: i64) {
-        *self = Self::by_its_number(number);
-    }
-
-    pub(super) fn is_forgotten(&mut self) {
-        *self = Self::default();
     }
 
     /// Whether there is one that the stream hasn't come to.

@@ -130,7 +130,7 @@ impl Stage {
 /// The item behind the event 0.
 const GONE: &str = "live-position-missing[0..-] ";
 
-fn written(next: &Result<Item, LiveReadError>, words: &mut String) {
+pub(super) fn written(next: &Result<Item, LiveReadError>, words: &mut String) {
     let number = |event: Option<EventPosition>| {
         event.map_or_else(|| "-".to_owned(), |event| event.sequence_number.to_string())
     };
@@ -162,7 +162,7 @@ fn uses_up_the_turn(most: usize) -> usize {
 }
 
 /// The hub's newest event is this one of the tests' own.
-fn names(newest: i64) -> Result<PartitionRange, NoRange> {
+pub(super) fn names(newest: i64) -> Result<PartitionRange, NoRange> {
     range_at(0, newest, time_of(newest))
 }
 

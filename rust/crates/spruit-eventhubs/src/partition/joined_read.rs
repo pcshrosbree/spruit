@@ -4,9 +4,11 @@
 //! receiver is open at most. Whatever does not fit ends the read with an error. Once it is live, it never goes back to the files.
 //!
 //! What is different at a start at a sequence number stands in `joined_read/at_a_number.rs`, and at a checkpoint in
-//! `joined_read/from_a_checkpoint.rs`. What the read does once the files have run out stands in `joined_read/at_the_end.rs`.
+//! `joined_read/from_a_checkpoint.rs`. What the read does once the files have run out stands in `joined_read/at_the_end.rs`, and once Capture has stalled, in
+//! `joined_read/at_a_stall.rs`.
 
 mod at_a_number;
+mod at_a_stall;
 pub(crate) mod at_the_end;
 mod from_a_checkpoint;
 
@@ -18,7 +20,8 @@ use tokio::time::Instant;
 
 use super::behind_the_files::{BehindTheFiles, WaitTimes};
 use super::files_error::{FilesError, copied};
-use super::join::{Beginning, Known, Remembered, beginning};
+use super::join::{Beginning, Known, beginning};
+use super::known_events::KnownEvents;
 use super::memory_read::MemoryRead;
 use super::resume::{Reference, Resume};
 use super::search::LastInTheFiles;
@@ -31,12 +34,13 @@ use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
 use crate::live::jump_check::Heard;
-use crate::live::live_read::{LiveRead, LiveReadError, Trouble};
+use crate::live::live_read::{HubMismatch, LiveRead, LiveReadError, Trouble};
 use crate::live::number_start::{NumberStart, SoughtStart};
 use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
 use crate::storage::partition_files::NotFetched;
 use at_a_number::{FirstOfTheFiles, FirstOfTheHub, FoundInTheFiles, HowFar, Purpose};
+use at_a_stall::are_there_beside;
 use at_the_end::{LaterFiles, Listing, NewFiles, Waiting};
 use from_a_checkpoint::{AskedForTheNewest, Checkpoint};
 
@@ -59,10 +63,30 @@ pub(crate) enum JoinedItem {
     ModeChange(ModeChange),
 }
 
-/// The stream goes on in the other source (ITEM-9 to ITEM-12). So far, that is always from the files to the hub, with the reason `caught-up`.
+/// Why the stream goes on in the hub (ITEM-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WhyLive {
+    /// The hub has the last event of the files, and nothing says that it is ahead of them for good.
+    CaughtUp,
+    /// The hub has been ahead for the silence time of the files, and no file has brought an event.
+    FilesStalled,
+}
+
+impl WhyLive {
+    /// The word that the specification has for it.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::CaughtUp => "caught-up",
+            Self::FilesStalled => "files-stalled",
+        }
+    }
+}
+
+/// The stream goes on in the other source (ITEM-9 to ITEM-12). So far, that is always from the files to the hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ModeChange {
-    /// The number of the event by which the two sources were joined.
+    pub(crate) reason: WhyLive,
+    /// The number of the last event of the files. The two sources were joined by it, unless a gap item follows that says that the hub has lost it.
     pub(crate) reference: i64,
 }
 
@@ -119,14 +143,6 @@ pub(crate) enum JoinedReadError {
     TwoHistories {
         files: EventPosition,
         hub: EventPosition,
-    },
-    #[error(
-        "the hub no longer holds the last event of the files, with the sequence number {}{}",
-        .last.sequence_number, .next.map(|next| format!("; its first later one has the number {}", next.sequence_number)).unwrap_or_default()
-    )]
-    HubLacksTheLast {
-        last: EventPosition,
-        next: Option<EventPosition>,
     },
     /// So far, only a read of files alone can do that (decision 0076).
     #[error("a read of files and hub can't go past files that can't be read; this isn't built yet")]
@@ -270,6 +286,12 @@ enum Phase<'f, P: HubPartition> {
         last: Box<Last>,
         hub: Box<Asked<P>>,
     },
+    /// Capture has stalled, and the hub is to be read from the last event of the files on. It isn't known yet whether it still has that one.
+    Forces {
+        last: Box<Last>,
+        hub: Box<Asked<P>>,
+        listing: Option<Box<Listing>>,
+    },
     InTheHub(Box<LiveRead<P>>),
     Over,
 }
@@ -282,16 +304,11 @@ pub(crate) struct JoinedRead<'f, P: HubPartition> {
     max_map_entries: u64,
     file_count: usize,
     phase: Phase<'f, P>,
-    remembered: Remembered,
-    /// Why the remembered event can't be used, if its time can't be. That ends the read if the stream would go past it.
-    its_fault: Option<JoinedReadError>,
-    /// The later event of the hub that a check at the end of the files has found, beside the one above: a file can have the one and go past the other.
-    found: Remembered,
-    /// As `its_fault`, for that one.
-    fault_of_the_found: Option<JoinedReadError>,
-    /// A check has found another event of the hub under the number of the files' last one, and none has found the last one since.
-    disagrees: bool,
-    /// The greatest number of a later event that the hub has given meanwhile. It shows that the hub is ahead of the files, and nothing else: once the read is live, such
+    /// The events that the read knows of and hasn't given, each with why it can't be used, if it can't. That ends the read if the stream would go past it.
+    known: KnownEvents<JoinedReadError>,
+    /// The two events, if a check has found another one of the hub under the number of the files' last one, and none has found the last one since.
+    disagrees: Option<Box<HubMismatch>>,
+    /// The greatest number of a later event that the hub has given or named meanwhile. It shows that the hub is ahead of the files, and nothing else: once the read is live, such
     /// an event is not missing.
     named_as_it_disagreed: Option<i64>,
     later: LaterFiles,
@@ -426,11 +443,8 @@ where
             max_map_entries,
             file_count,
             phase,
-            remembered: Remembered::default(),
-            its_fault: None,
-            found: Remembered::default(),
-            fault_of_the_found: None,
-            disagrees: false,
+            known: KnownEvents::default(),
+            disagrees: None,
             named_as_it_disagreed: None,
             later,
             rules: BehindTheFiles::new(times.waits, false),
@@ -461,7 +475,8 @@ where
                 | Phase::NeedsTheHub { hub, .. } => {
                     let has_answered = hub.answers(self.times.answer).await;
                     // It counts for the whole read, whatever comes of this look.
-                    self.heard = hub.read.what_the_hub_said();
+                    let heard = hub.read.what_the_hub_said();
+                    self.hears(heard);
                     has_answered
                 }
                 Phase::AsksForTheNewest { question, .. }
@@ -473,6 +488,12 @@ where
                     question.is_told(&self.partition, self.times.answer).await;
                     true
                 }
+                Phase::Forces { hub, listing, .. } => {
+                    hub.decides(listing, &self.rules).await;
+                    let heard = hub.read.what_the_hub_said();
+                    self.hears(heard);
+                    true
+                }
                 Phase::StaysBehind { .. } => {
                     let waiting = Waiting::begins(&mut self.rules);
                     passes(waiting.since(), waiting.left()).await;
@@ -482,8 +503,12 @@ where
                     listing.is_there().await;
                     true
                 }
-                Phase::ReadsNewFiles { files, .. } => {
-                    files.are_there().await;
+                Phase::ReadsNewFiles { files, hub } => {
+                    are_there_beside(files, hub.as_deref_mut()).await;
+                    if let Some(hub) = hub.as_mut().filter(|hub| hub.read.is_deciding()) {
+                        let heard = hub.read.what_the_hub_said();
+                        self.hears(heard);
+                    }
                     true
                 }
                 Phase::InTheHub(read) => {
@@ -501,6 +526,19 @@ where
                 | Phase::Over => false,
             };
             self.goes_on(has_answered);
+        }
+    }
+
+    /// Takes over all that the hub has said by now, whatever it was asked for. An event that it has named exists, so the files may not go past it without a word
+    /// (decision 0187, point 6). While it disagrees, nothing of it is remembered, and once the read is live, an event of another history isn't missing.
+    fn hears(&mut self, heard: Heard) {
+        if self.disagrees.is_some() {
+            self.named_as_it_disagreed = self.named_as_it_disagreed.max(heard.greatest_newest());
+            return;
+        }
+        self.heard = heard;
+        for named in heard.still_to_come() {
+            self.known.is_named(named);
         }
     }
 
@@ -550,11 +588,12 @@ where
             }
             Phase::StaysBehind { last } => self.goes_on_behind(last),
             Phase::Lists { last, listing, hub } => self.has_listed(last, *listing, hub),
-            Phase::ReadsNewFiles { files, hub } => self.reads_new_files(files, hub),
+            Phase::ReadsNewFiles { files, hub } => self.reads_beside_the_switch(files, hub),
             Phase::NeedsTheHub { last, hub } if !has_answered => {
                 self.still_needs_the_hub(last, hub);
             }
             Phase::NeedsTheHub { last, hub } => self.joins(last, hub.read, true),
+            Phase::Forces { last, hub, listing } => self.decides_the_switch(last, hub, listing),
             // Neither comes here.
             hub @ Phase::InTheHub(_) => self.phase = hub,
             Phase::Over => {}
@@ -576,7 +615,7 @@ where
             self.times.answer,
             access,
         );
-        if let Some(event) = self.remembered.event() {
+        for event in self.known.events() {
             read.remembers(event);
         }
         read.has_heard(self.heard);
@@ -634,12 +673,13 @@ where
             Beginning::InTheFiles => {
                 // The receiver closes before the first event comes out.
                 drop(hub);
-                self.remembered = Remembered::new(in_the_hub);
+                self.known.is_from_the_start(Known::Event(in_the_hub), None);
                 self.phase = Phase::InTheFiles(files);
                 self.gives(Origin::Files, Item::Events(first));
             }
             Beginning::InTheHub => {
-                self.remembered = Remembered::new(in_the_files);
+                self.known
+                    .is_from_the_start(Known::Event(in_the_files), None);
                 // No event behind the hub's first one has been looked at yet.
                 hub.remembers(in_the_files);
                 self.phase = Phase::InTheHub(Box::new(hub));
@@ -685,21 +725,26 @@ where
 
     /// Hands an item on, up to where the stream would go past the remembered event without it.
     fn gives(&mut self, origin: Origin, item: Item) {
+        if origin == Origin::Live {
+            self.known.named_ones_are_the_hubs();
+        }
         let mut events = match item {
             Item::Events(events) => events,
             Item::Gap(gap) => {
                 if let GapReason::EventUnreadable { event } = gap.reason
-                    && let Err((missing, fault)) = self.meets(event)
+                    && let Err((missing, fault)) = self.known.meets(event)
                 {
                     self.misses(missing, fault);
                 } else {
                     // What the hub has lost, the files can still hold, and the read doesn't look there again yet (ITEM-18, "A lost place"). So an item that names the next
                     // event doesn't cover one of the files that is known by its number alone. The error for its time would never come out.
-                    let is_of_the_files = matches!(self.its_fault, Some(JoinedReadError::Files(_)));
-                    if gap.reason == GapReason::LivePositionMissing
-                        && (gap.next_found.is_none() || !is_of_the_files)
-                    {
-                        self.remembered.is_covered();
+                    let is_of_the_files = matches!(
+                        self.known.fault_from_the_start(),
+                        Some(JoinedReadError::Files(_))
+                    );
+                    if gap.reason == GapReason::LivePositionMissing {
+                        self.known
+                            .are_covered(gap.next_found.is_none() || !is_of_the_files);
                     }
                     self.ready.push_back(Ok(JoinedItem::Gap(gap)));
                 }
@@ -710,7 +755,7 @@ where
         let mut missing = None;
         let mut last = None;
         for event in events.events() {
-            if let Err(remembered) = self.meets(place_of(&event)) {
+            if let Err(remembered) = self.known.meets(place_of(&event)) {
                 missing = Some(remembered);
                 break;
             }
@@ -735,19 +780,6 @@ where
         }
         if let Some((missing, fault)) = missing {
             self.misses(missing, fault);
-        }
-    }
-
-    /// The next event of the stream. An error has the first event that it would go past, and why that can't be used, if it can't.
-    fn meets(&mut self, event: EventPosition) -> Result<(), (Known, Option<JoinedReadError>)> {
-        let remembered = self.remembered.meets(event);
-        match (remembered, self.found.meets(event)) {
-            (Ok(()), Ok(())) => Ok(()),
-            (Err(known), Err(found)) if found.number() < known.number() => {
-                Err((found, self.fault_of_the_found.take()))
-            }
-            (Err(known), _) => Err((known, self.its_fault.take())),
-            (Ok(()), Err(found)) => Err((found, self.fault_of_the_found.take())),
         }
     }
 

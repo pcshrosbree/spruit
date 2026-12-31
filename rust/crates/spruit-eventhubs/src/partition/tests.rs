@@ -1,6 +1,10 @@
 //! The partition cases in `testdata/partition/`, which both languages share, and what a case cannot show.
 
 #[cfg(feature = "storage")]
+mod at_a_stall_random_tests;
+#[cfg(feature = "storage")]
+mod at_a_stall_tests;
+#[cfg(feature = "storage")]
 mod at_the_end_tests;
 #[cfg(feature = "storage")]
 mod behind_the_files_random_tests;
@@ -10,6 +14,8 @@ mod join_tests;
 mod joined_checkpoint_tests;
 #[cfg(feature = "storage")]
 mod joined_number_tests;
+#[cfg(feature = "storage")]
+mod known_events_tests;
 #[cfg(feature = "storage")]
 mod later_read_tests;
 mod made_files;

@@ -31,7 +31,9 @@ use crate::partition::FilesRead;
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::join::{Look, look};
 use crate::partition::joined_read::at_the_end::LaterFiles;
-use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
+use crate::partition::joined_read::{
+    JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
+};
 use crate::partition::listed_file::ListedFile;
 use crate::partition::search::Start;
 use crate::question::PartitionRange;
@@ -200,7 +202,13 @@ pub(super) fn written(item: &JoinedItem, words: &mut String) {
             let (last, next) = (number(gap.last_known), number(gap.next_found));
             write!(words, "{}[{last}..{next}] ", gap.reason.word()).unwrap();
         }
-        JoinedItem::ModeChange(change) => write!(words, "live-at-{} ", change.reference).unwrap(),
+        JoinedItem::ModeChange(change) => {
+            let word = match change.reason {
+                WhyLive::CaughtUp => "live",
+                WhyLive::FilesStalled => "stalled",
+            };
+            write!(words, "{word}-at-{} ", change.reference).unwrap();
+        }
     }
 }
 
@@ -217,7 +225,6 @@ fn kind_of(error: &JoinedReadError) -> &'static str {
         JoinedReadError::TwoEventsOneWithoutOffset { .. } => "two-events-one-offset",
         JoinedReadError::TwoHistories { .. } => "two-histories",
         JoinedReadError::HubBehindTheFiles { .. } => "hub-behind",
-        JoinedReadError::HubLacksTheLast { .. } => "hub-lacks-the-last",
         JoinedReadError::WouldMiss { .. } => "would-miss",
         JoinedReadError::PastUnreadable => "past-unreadable",
     }
@@ -231,7 +238,10 @@ fn names(oldest: i64, newest: i64) -> Answer {
 /// The hub has named an event 8, and has removed it since. The files can still bring it, but not for ever.
 #[tokio::test(start_paused = true)]
 async fn a_read_that_has_heard_of_a_later_event_does_not_stay_behind_the_files_for_ever() {
-    for (newest, expected) in [(8, "5f 6f hub-lacks-the-last"), (6, "5f 6f ")] {
+    for (newest, expected) in [
+        (8, "5f 6f stalled-at-6 live-position-missing[6..-] "),
+        (6, "5f 6f "),
+    ] {
         let mut stage = Stage::new(3, &[&[5, 6]], [newest + 1, newest]);
         let words = stage.waits(ANSWER_TIME * 8).await;
         assert!(words.ends_with(expected), "{words}");
@@ -246,7 +256,11 @@ async fn what_the_hub_said_at_the_start_counts_behind_the_files_too() {
     assert!(words.ends_with("5f 6f "), "{words}");
     stage.says((0..100).map(|_| names(6, 6)));
     // Each check asks again and again for its whole answer time, since the answers are too old.
-    assert_eq!(stage.waits(ANSWER_TIME * 12).await, "hub-lacks-the-last");
+    // They show nothing at the switch either, so the read waits in the hub.
+    assert_eq!(stage.waits(ANSWER_TIME * 12).await, "");
+    stage.hub.gets(9, message(9));
+    let words = stage.waits(SECOND).await;
+    assert_eq!(words, "stalled-at-6 live-position-missing[6..9] 9l ");
 }
 
 /// The reader can't use the time of this message.
@@ -605,6 +619,53 @@ async fn an_old_answer_can_show_that_the_hub_had_an_event_before_that_of_the_fil
     }
 }
 
+/// The hub names 8 at one of the two questions of such a start, and nothing any more after that. The read begins in the files, and they lack 8. Events in front of the
+/// start are not part of the read, so the 2 of the third row means nothing.
+#[tokio::test(start_paused = true)]
+async fn an_event_that_the_hub_has_named_at_the_start_is_remembered_in_the_files() {
+    for (answers, holds, rest, expected) in [
+        (vec![names(5, 8)], [9, 6], &[7, 9][..], "7f would-miss"),
+        (
+            vec![names(4, 6), names(6, 8)],
+            [6, 6],
+            &[7, 9],
+            "7f would-miss",
+        ),
+        (
+            vec![names(0, 2), names(5, 8)],
+            [9, 6],
+            &[7, 8, 9],
+            "7f 8f 9f ",
+        ),
+        (vec![names(5, 8)], [9, 6], &[7, 8, 9], "7f 8f 9f "),
+        // The files hold events in front of the start, so no item covers the 2.
+        (
+            vec![names(0, 2), names(5, 5), names(5, 8)],
+            [9, 6],
+            &[7, 8, 9],
+            "7f 8f 9f ",
+        ),
+    ] {
+        let has_an_item = answers.len() < 3;
+        let files: &[&[i64]] = if has_an_item {
+            &[&[5, 6]]
+        } else {
+            &[&[1, 2], &[5, 6]]
+        };
+        let mut stage = Stage::new(3, files, holds);
+        stage.says(answers.into_iter().chain((0..100).map(|_| REFUSED)));
+        stage.shelf.gets(super::at_the_end_tests::with(rest));
+        stage.hub.has_given(9);
+        let words = stage.waits(ANSWER_TIME * 2).await;
+        let item = if has_an_item {
+            "start-unavailable[-..5] "
+        } else {
+            ""
+        };
+        assert_eq!(words, format!("{item}5f 6f {expected}"));
+    }
+}
+
 /// The hub says that it begins with 5, and gives nothing.
 #[tokio::test(start_paused = true)]
 async fn the_files_begin_if_the_hub_does_not_give_the_same_event_in_time() {
@@ -828,9 +889,9 @@ async fn an_event_of_the_hub_that_cannot_be_used_does_not_hold_up_that_of_the_fi
             stage.says([names(0, 6), names(second, 6)]);
             assert_eq!(stage.now().await, format!("{item}{end}"));
         }
-        for (six, missed) in [
-            (without_an_offset(6), "would-miss"),
-            (without_a_time(6), "hubs-event"),
+        for (six, missed, next) in [
+            (without_an_offset(6), "would-miss", "6"),
+            (without_a_time(6), "hubs-event", "-"),
         ] {
             for (files, end) in [
                 // The files hold it whole. Or they go past it, in a block or from file to file.
@@ -841,7 +902,10 @@ async fn an_event_of_the_hub_that_cannot_be_used_does_not_hold_up_that_of_the_fi
                     format!("5f files-continuity-unproven[5..7] {missed}"),
                 ),
                 // The hub no longer holds the files' last event, and says so in any case.
-                (&[&[5]], "5f hub-lacks-the-last".to_owned()),
+                (
+                    &[&[5]],
+                    format!("5f stalled-at-5 live-position-missing[5..{next}] hubs-event"),
+                ),
             ] {
                 let mut stage = Stage::new(3, files, [6, 7]);
                 stage.hub.holds_another(6, six.clone());

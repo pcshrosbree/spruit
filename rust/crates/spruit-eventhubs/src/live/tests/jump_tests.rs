@@ -9,10 +9,12 @@ use super::live_read_tests::{
     AFTER, BOTH_WAYS, all, call, first_gap, from, gets, position, read_of,
 };
 use super::messages::{message, message_with, time_of, unreadable};
-use super::stand_in::questions::range;
+use super::stand_in::questions::{range, range_at};
 use super::stand_in::{HandsOver, StandIn};
+use crate::Timestamp;
 use crate::live::hub::{EndingKind, Place};
 use crate::live::hub_question::{AfterNoRange, NoRange};
+use crate::live::jump_check::Heard;
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::steps::LiveStart;
 use crate::partition::resume::Side;
@@ -760,4 +762,29 @@ async fn an_answer_with_the_same_newest_number_counts() {
     gets(&hub, [20]);
     assert_eq!(words_of(&mut read), "20 ");
     assert_eq!(hub.questions(), 2);
+}
+
+/// Several answers can come before the read of the files hears of them. Of the events that they name, the lowest and the highest are kept, each with its time.
+#[test]
+fn the_lowest_and_the_highest_named_event_are_kept() {
+    for order in [[6, 8, 9], [9, 8, 6], [8, 9, 6]] {
+        let mut heard = Heard::default();
+        for number in order {
+            heard.takes(&range_at(0, number, number * 10).unwrap());
+        }
+        let kept = |heard: Heard| {
+            let events = heard.still_to_come();
+            let kept = events.map(|event| (event.sequence_number, event.enqueued_time));
+            kept.collect::<Vec<_>>()
+        };
+        let named = |numbers: [i64; 2]| {
+            let events = numbers.map(|number| (number, Timestamp::new(number * 10)));
+            events.to_vec()
+        };
+        assert_eq!(kept(heard), named([6, 9]), "{order:?}");
+        // Once the lowest is over, the highest takes its place, and a new one can come behind it.
+        heard.goes_on_behind(6);
+        heard.takes(&range_at(0, 12, 120).unwrap());
+        assert_eq!(kept(heard), named([9, 12]), "{order:?}");
+    }
 }
