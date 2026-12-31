@@ -272,7 +272,8 @@ dependency. A program can't turn the feature off if a crate in between leaves it
 
 ## What is coming
 
-- **A check for missing and repeated events,** which follows the numbers of each run and reports what it finds.
+- **A check for missing and repeated events,** in [a package of its own](https://github.com/pcshrosbree/spruit/blob/main/docs/decisions/0173-how-a-program-uses-the-check-and-how-it-compares-events.md). It follows the numbers of each run, and reports the losses that it can find.
+  It leaves an event out only if it has delivered the same one before in that read, and counts those that it leaves out.
 - **A writer** that gives each event these fields when it sends. The first release requires a .NET writer. When a Rust writer will ship is
   open.
 

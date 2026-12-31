@@ -250,7 +250,8 @@ An event is refused with `EnvelopeRefusedException` if it couldn't be stored or 
 
 ## What is coming
 
-- **The check:** which events are missing, and which came twice. It leaves the repeats out.
+- **A check for missing and repeated events,** in [a package of its own](https://github.com/pcshrosbree/spruit/blob/main/docs/decisions/0173-how-a-program-uses-the-check-and-how-it-compares-events.md). It follows the numbers of each run, and reports the losses that it can find.
+  It leaves an event out only if it has delivered the same one before in that read, and counts those that it leaves out.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#6-an-identifier-and-a-counter-in-each-event) has the order of the parts.
 
