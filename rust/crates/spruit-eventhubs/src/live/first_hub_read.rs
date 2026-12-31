@@ -276,7 +276,9 @@ impl From<&LiveReadError> for FirstHubEnd {
                 Self::of(format!("message: {fault:?}"))
             }
             LiveReadError::Message(LiveError::Memory(_)) => Self::of("out-of-memory"),
+            LiveReadError::NotStarted { why, .. } => Self::of(format!("not-started: {why:?}")),
             LiveReadError::PositionMismatch(_) => Self::of("position-mismatch"),
+            LiveReadError::HasGoneBack(_) => Self::of("has-gone-back"),
         }
     }
 }

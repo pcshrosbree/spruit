@@ -190,6 +190,7 @@ decisions/0172-a-check-of-the-hub-after-the-search-for-an-offset.html
 decisions/0173-how-a-program-uses-the-check-and-how-it-compares-events.html
 decisions/0174-the-limit-for-the-hub-runs-until-the-place-is-proven.html
 decisions/0176-the-hub-is-asked-again-at-a-start.html
+decisions/0180-what-settles-a-look-at-the-newest-event.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

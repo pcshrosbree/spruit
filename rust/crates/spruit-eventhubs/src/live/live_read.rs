@@ -9,6 +9,10 @@
 //!
 //! It also asks if a receiver brings nothing: after the silence time, and after a break once the answer time is over (decision 0166). If the hub names an
 //! event that the read hasn't got, a new receiver shows whether the link has stalled or the event has gone. `silence.rs` has the rules.
+//!
+//! What is different at a start at a sequence number stands in `live_read/at_a_number.rs`.
+
+mod at_a_number;
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -21,7 +25,8 @@ use tokio::time::Instant;
 use super::hub::{Ending, EndingKind, HubPartition, HubReceiver, Message, Place};
 use super::hub_question::{HubQuestion, NoRange};
 use super::hub_tries::{HubAccess, HubTries, NextTry, words_of};
-use super::jump_check::{JumpCheck, RepeatedQuestion, Useful};
+use super::jump_check::{JumpCheck, NotUseful, RepeatedQuestion, Useful};
+use super::number_start::NumberStart;
 use super::reader::{
     LiveError, LiveEventReader, LiveFault, LiveReading, UnreadableEvent, copied, event_of,
     number_of, position_of,
@@ -37,6 +42,7 @@ use crate::retry::RetryFailure;
 use crate::retry::clock::passes;
 use crate::retry::run::SharedPanic;
 use crate::retry::steps::RequestEnd;
+use at_a_number::{FirstEvent, hears};
 
 /// After so long with an open receiver at the right place, the connection counts as repaired, also if nothing new has come (decision 0110, point 3).
 const REPAIRED_AFTER: Duration = Duration::from_secs(30);
@@ -80,12 +86,23 @@ pub(crate) enum LiveReadError {
         /// Of the last event that came out.
         last_sequence_number: Option<i64>,
     },
+    /// At a sequence number. Nothing has come out.
+    #[error("the read could not start at the sequence number {requested}{}: {why}", unasked(*.first_found))]
+    NotStarted {
+        requested: i64,
+        /// Of the first event from there on, if one had come. The hub had to be asked whether events are missing before it.
+        first_found: Option<i64>,
+        why: NotUseful,
+    },
     /// A message says of itself what the read can't go on with, or there is no memory for it.
     #[error(transparent)]
     Message(#[from] LiveError),
     /// The hub holds another event under the number of one that the read knows (ITEM-18, "A mismatch").
     #[error(transparent)]
     PositionMismatch(#[from] Box<HubMismatch>),
+    /// The hub has gone back behind an event that it had named (decision 0166, point 8).
+    #[error(transparent)]
+    HasGoneBack(#[from] Box<HubHasGoneBack>),
     /// After a break. The hub holds neither this event nor a later one.
     #[error("after a break, the hub refused to go on at the event with the sequence number {}, enqueued at {}", .place.sequence_number, .place.enqueued_time)]
     PlaceRefused {
@@ -118,6 +135,30 @@ fn behind(number: Option<i64>) -> String {
     number.map_or_else(String::new, |number| {
         format!(" behind the event with the sequence number {number}")
     })
+}
+
+fn unasked(first_found: Option<i64>) -> String {
+    first_found.map_or_else(
+        || ", since the hub did not say how far the partition goes".to_owned(),
+        |number| {
+            format!(", since the hub did not say whether events are missing before the first one, which has the number {number}")
+        },
+    )
+}
+
+/// The hub hasn't come to the event that was its newest one. The words leave the offsets out: the hub's can be any text.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the hub has another history than before: its newest event was the one with the sequence number {}, enqueued at {}, and {}",
+    .before.position.sequence_number, .before.position.enqueued_time,
+    .now.as_ref().map_or_else(|| "now it has never had one".to_owned(), |now| {
+        format!("now it is the one with the number {}, enqueued at {}", now.position.sequence_number, now.position.enqueued_time)
+    })
+)]
+pub(crate) struct HubHasGoneBack {
+    pub(crate) before: Reference,
+    /// `None` if it says that the partition never had one.
+    pub(crate) now: Option<Reference>,
 }
 
 /// Two different events under one number. The words leave the offsets out: the hub's can be any text.
@@ -191,7 +232,7 @@ enum Came {
     /// Nor will it, for all tries together.
     TimeIsUp,
     /// Nothing, but the hub has said how far the partition goes, or gives no useful answer.
-    Answer(Result<Option<Useful>, NoRange>),
+    Answer(Result<Result<Useful, NotUseful>, NoRange>),
 }
 
 /// What the hub has named, and what that means.
@@ -233,11 +274,15 @@ pub(crate) struct LiveRead<P: HubPartition> {
     messages: VecDeque<Message>,
     /// No other message is worked off before this has come out.
     held: Option<Held>,
+    /// What there is only at a start at a number, until its first event has come out.
+    number: Option<NumberStart>,
+    /// What follows from that event. It waits like the one behind a jump.
+    first_event: Option<FirstEvent>,
     jumps: JumpCheck,
     silence: Silence,
     /// It counts once the program takes items. Whoever only looks whether the hub has a place has a time of their own for that (decision 0067, point 2).
     silence_counts: bool,
-    /// Why the hub is silent. It is never under way together with the one at a jump.
+    /// Why the hub is silent, or where a start at a number is. It is never under way together with the one at a jump.
     question: Option<RepeatedQuestion>,
     /// It failed in a way that ends the read, but something came from the receiver at the same moment. That comes out first.
     failed_question: Option<NoRange>,
@@ -307,6 +352,8 @@ where
             answer_time,
             messages: VecDeque::new(),
             held: None,
+            number: None,
+            first_event: None,
             jumps: JumpCheck::new(answer_time),
             reader: LiveEventReader::new(max_map_entries),
             state,
@@ -374,6 +421,10 @@ where
             self.settles_the_jump().await;
             return;
         }
+        if self.first_event.is_some() {
+            self.settles_the_first_event().await;
+            return;
+        }
         if let Some(message) = self.messages.pop_front() {
             if let Err(error) = self.look_at(message) {
                 self.fails(error);
@@ -382,6 +433,10 @@ where
         }
         if let Some(why) = self.failed_question.take() {
             self.is_not_told(why);
+            return;
+        }
+        if (self.number.as_ref()).is_some_and(|number| !number.is_found()) {
+            self.looks_for_the_start().await;
             return;
         }
         match &mut self.link {
@@ -406,7 +461,7 @@ where
 
     /// Whether the open receiver has to bring something within the answer time.
     fn is_looking(&self) -> bool {
-        self.sought.is_some() || self.steps.looks_for_its_place()
+        self.sought.is_some() || self.doubted().is_some() || self.steps.looks_for_its_place()
     }
 
     /// Waits for the receiver that is open, and does what follows.
@@ -428,7 +483,7 @@ where
                 biased;
                 came = open.receiver.receive(&mut self.messages) => Came::Messages(came),
                 () = ends(repaired) => Came::Nothing,
-                answer = question.ends(&self.partition, self.answer_time, self.jumps.heard()) => Came::Answer(answer),
+                answer = question.ends(&self.partition, self.answer_time, self.jumps.heard(), hears(&mut self.number)) => Came::Answer(answer),
             }
         } else if looks {
             let end_of_tries = self.tries.end();
@@ -482,7 +537,7 @@ where
                 Some(why) => self.is_not_told(why),
                 None => self.has_ended(ending),
             },
-            Came::Nothing if looks => match self.sought.take() {
+            Came::Nothing if looks => match self.sought.take().or_else(|| self.doubted()) {
                 Some(said) => match self.last_event() {
                     Ok(last) => self.looked_in_vain(last, Some(said)),
                     Err(error) => self.fails(error.into()),
@@ -494,7 +549,7 @@ where
             Came::Answer(answer) => {
                 self.question = None;
                 match answer {
-                    Ok(answer) => self.has_been_told(answer, looks),
+                    Ok(answer) => self.has_been_told(answer.ok(), looks),
                     Err(why) => self.is_not_told(why),
                 }
             }
@@ -509,7 +564,9 @@ where
     /// read, if the question has come to one.
     fn lets_go_of_the_question(&mut self) -> Option<NoRange> {
         self.sought = None;
-        self.question.take()?.gives_up(self.jumps.heard()).err()
+        (self.question.take()?)
+            .gives_up(self.jumps.heard(), hears(&mut self.number))
+            .err()
     }
 
     /// The question has failed in a way that ends the read.
@@ -550,10 +607,15 @@ where
             Ok(last) => last,
             Err(error) => return self.fails(error.into()),
         };
-        let said = answer.map(|answer| {
-            let means = self.silence.judges(last, &answer.range);
-            (means, newest_of(&answer.range))
-        });
+        let range = answer.map(|answer| answer.range);
+        if let Some(events) = range
+            .as_ref()
+            .and_then(|range| self.finds_another_history(range))
+        {
+            self.is_another_history(events);
+            return;
+        }
+        let said = (range.as_ref()).map(|range| (self.judges(last, range), newest_of(range)));
         if looks {
             self.looked_in_vain(last, said);
             return;
@@ -572,13 +634,15 @@ where
                     self.has_failed(RetryFailure::NoAnswer, Trouble::NothingCame);
                 }
                 self.sought = said;
+                self.doubts(said, range);
             }
         }
     }
 
     /// The receiver has brought nothing for the answer time.
     fn looked_in_vain(&mut self, last: Option<LastEvent>, said: Option<Said>) {
-        match self.silence.looked_in_vain(last, said) {
+        let has_named_a_place = last.is_some() || self.number.is_some();
+        match self.silence.looked_in_vain(has_named_a_place, said) {
             EmptyLook::Failed => {
                 if self.tries.has_no_time() {
                     self.trouble = Some(Trouble::NothingCame);
@@ -589,10 +653,16 @@ where
                 return;
             }
             EmptyLook::Gone => {
-                let gap = self.steps.everything_has_gone();
+                let gap = match &mut self.number {
+                    Some(number) => number.everything_has_gone(),
+                    None => self.steps.everything_has_gone(),
+                };
                 self.ready.push_back(Ok(Item::Gap(gap)));
             }
             EmptyLook::Waits => {
+                if let Some(number) = &mut self.number {
+                    number.doubts_no_more();
+                }
                 if matches!(said, Some((Newest::Known, _))) {
                     self.steps.is_confirmed();
                 }
@@ -650,6 +720,10 @@ where
             .filter(|event| Some(event.position) != position)
             .map(copy_of)
             .transpose()?;
+        if let Some(number) = &mut self.number {
+            number.is_opened();
+            self.place = number.place();
+        }
         let place = (last.as_ref().or(unreadable.as_ref())).map_or(self.place, |event| {
             Place::AtNumber(event.position.sequence_number)
         });
@@ -689,6 +763,9 @@ where
         ) {
             // The hub has said nothing. No other try follows, since the read is over.
             self.tries.has_failed(RetryFailure::Unknown);
+        }
+        if ending.kind == EndingKind::PlaceRefused && self.has_gone_back() {
+            return;
         }
         let was_open = matches!(self.link, Link::Open(_));
         // Without memory for it, the ending itself still says that the place was refused.
@@ -772,7 +849,10 @@ where
     /// Whether it still holds a message of the program's data.
     #[cfg(test)]
     pub(crate) fn holds_messages(&self) -> bool {
-        self.kept.last.is_some() || self.kept.unreadable.is_some() || !self.messages.is_empty()
+        self.kept.last.is_some()
+            || self.kept.unreadable.is_some()
+            || self.first_event.is_some()
+            || !self.messages.is_empty()
     }
 
     /// As if there were none for the event with this number.
@@ -797,6 +877,8 @@ where
             (self.tries.has_answered()).map_or_else(LiveReadError::StrategyPanicked, |()| error)
         };
         self.kept = Kept::default();
+        self.number = None;
+        self.first_event = None;
         self.question = None;
         self.failed_question = None;
         self.sought = None;
@@ -817,6 +899,9 @@ where
             ..
         } = error
         {
+            if self.number.is_some() {
+                return self.cannot_use_at_the_start(error);
+            }
             self.has_answered()?;
             let gap = self.steps.cannot_be_placed(sequence_number, enqueued_time);
             self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
@@ -828,7 +913,7 @@ where
     fn look_at(&mut self, message: Message) -> Result<(), LiveReadError> {
         // Each event has memory of its own, since the program can keep it.
         let mut batch = EventBatch::new();
-        let compares = self.steps.compares();
+        let compares = self.steps.compares() || self.number.is_some();
         let has_been_opened_again = self.steps.has_been_opened_again();
         let last_sequence_number = self.state.last_sequence_number();
         // An event that may not come out must not count for the merge time.
@@ -843,6 +928,10 @@ where
             Err(error) => return self.cannot_use(error),
         };
         let arrival = arrival_of(&reading, &batch)?;
+        let position = arrival.position;
+        if self.number.is_some() && !self.comes_to_the_start(arrival)? {
+            return Ok(());
+        }
         if !compares && !self.steps.has_met_an_event() {
             self.first = Some(Reference {
                 position: arrival.position,
@@ -892,7 +981,15 @@ where
                 return Err(why_it_ends(outcome.then, arrival));
             }
         };
-        self.gives(item, outcome.jump, last_sequence_number);
+        if self.number.is_some() {
+            self.first_event = Some(FirstEvent {
+                number: position.sequence_number,
+                next_found: Some(position),
+                item: Ok(item),
+            });
+        } else {
+            self.gives(item, outcome.jump, last_sequence_number);
+        }
         Ok(())
     }
 

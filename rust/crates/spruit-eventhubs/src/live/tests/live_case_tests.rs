@@ -20,18 +20,14 @@ use crate::live::hub::{EndingKind, HubPartition, Room};
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::{LiveRead, LiveReadError};
+use crate::live::number_start::NumberStart;
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
 use crate::partition::Item;
 use crate::partition::resume::Side;
 
 /// The cases that no run plays yet because of their start: the reader first has to ask the hub, or to look for the event.
-const LEFT_OUT: [&str; 36] = [
-    "a-start-that-has-gone-before-a-missing-time",
-    "a-start-that-has-gone-before-a-wrong-offset",
-    "a-start-that-has-gone-before-an-unreadable-message",
-    "after-a-number",
-    "after-a-number-that-has-gone",
+const LEFT_OUT: [&str; 23] = [
     "after-an-offset",
     "after-an-offset-before-an-unreadable-message",
     "after-an-offset-without-a-time",
@@ -39,12 +35,6 @@ const LEFT_OUT: [&str; 36] = [
     "an-offset-with-a-number-that-cannot-be-used",
     "an-offset-with-the-number-of-the-next-event",
     "an-unreadable-message-while-the-read-waits",
-    "at-a-number",
-    "at-a-number-further-ahead",
-    "at-a-number-that-cannot-be-read",
-    "at-a-number-that-goes-while-the-reader-waits",
-    "at-a-number-that-has-gone",
-    "at-a-number-that-the-hub-leaves-out",
     "at-a-time",
     "at-a-time-ahead",
     "at-a-time-ahead-and-events-go",
@@ -55,14 +45,12 @@ const LEFT_OUT: [&str; 36] = [
     "at-an-offset",
     "at-an-offset-that-the-hub-has-twice",
     "at-an-offset-with-its-number",
-    "at-the-next-number",
     "newest",
     "newest-and-everything-goes",
     "newest-on-a-partition-without-events",
     "newest-when-events-go-while-the-reader-waits",
     "newest-when-every-event-has-gone",
     "newest-without-events-when-the-first-ones-go",
-    "right-after-a-number-that-has-gone",
 ];
 
 /// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
@@ -84,11 +72,16 @@ pub(crate) fn breaks(asked: &Value) -> usize {
         .count()
 }
 
-/// `None` for a start that needs more than a receiver.
-fn start_of(asked: &Value) -> Option<LiveStart> {
+enum Begins {
+    At(LiveStart),
+    AtNumber(NumberStart),
+}
+
+/// `None` for a start that Rust doesn't have yet.
+fn start_of(asked: &Value) -> Option<Begins> {
     let start = &asked["start"];
     if let Some(word) = start.as_str() {
-        return (word == "earliest").then_some(LiveStart::Earliest);
+        return (word == "earliest").then_some(Begins::At(LiveStart::Earliest));
     }
     let (kind, event) = start.as_object().unwrap().iter().next().unwrap();
     let side = match &**kind {
@@ -97,12 +90,17 @@ fn start_of(asked: &Value) -> Option<LiveStart> {
             merge_time: Some(milliseconds(&event["merge_time"])),
         },
         "after_undelivered_event" => Side::After { merge_time: None },
+        "at_sequence_number" => return NumberStart::at(event.as_i64()).map(Begins::AtNumber),
+        "after_sequence_number" => {
+            let next = event.as_i64().unwrap().checked_add(1);
+            return NumberStart::at(next).map(Begins::AtNumber);
+        }
         _ => return None,
     };
-    Some(LiveStart::Event {
+    Some(Begins::At(LiveStart::Event {
         event: reference(event),
         side,
-    })
+    }))
 }
 
 /// The hub of a case, and the messages that it has not got yet.
@@ -188,6 +186,9 @@ fn error_name(error: &LiveReadError) -> &'static str {
             LiveFault::SequenceNumberNotRising => "sequence-number-not-rising",
         },
         LiveReadError::PositionMismatch(_) => "position-mismatch",
+        LiveReadError::HasGoneBack(_) | LiveReadError::NotStarted { .. } => {
+            panic!("no case has this: {error}")
+        }
         LiveReadError::Message(LiveError::Memory(_))
         | LiveReadError::NotOpened { .. }
         | LiveReadError::GaveUp { .. }
@@ -271,7 +272,12 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         silence: silence(silence_time),
         ..at_once()
     };
-    let mut read = LiveRead::new(partition, start, limit, answer_time, access);
+    let mut read = match start {
+        Begins::At(start) => LiveRead::new(partition, start, limit, answer_time, access),
+        Begins::AtNumber(start) => {
+            LiveRead::at_a_number(partition, start, limit, answer_time, access)
+        }
+    };
     let timed = TIMED.iter().find(|(case, ..)| folder.ends_with(case));
     assert_eq!(
         timed.is_some(),

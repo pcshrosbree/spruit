@@ -2,6 +2,8 @@
 
 mod amqp_library_tests;
 mod amqp_tests;
+#[cfg(feature = "storage")]
+mod at_a_number_tests;
 pub(super) mod bytes;
 mod convert_tests;
 mod cursor_tests;
@@ -28,6 +30,8 @@ pub(crate) mod live_case_tests;
 mod live_read_tests;
 #[cfg(feature = "storage")]
 pub(crate) mod messages;
+#[cfg(feature = "storage")]
+mod number_start_tests;
 #[cfg(feature = "storage")]
 mod open_again_random_tests;
 #[cfg(feature = "storage")]
