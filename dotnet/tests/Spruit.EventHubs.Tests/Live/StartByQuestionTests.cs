@@ -34,9 +34,9 @@ public sealed class StartByQuestionTests
 
     private HubReader Reader(Start start) => Reader(start, _question);
 
-    private HubReader Reader(Start start, IHubQuestion question, IHubConnector? hub = null) =>
+    private HubReader Reader(Start start, IHubQuestion question, IHubConnector? hub = null, TimeSpan? limit = null) =>
         new(
-            new HubAccess(hub ?? _hub, _strategy, Limit: null, new StorageMemory(), _clock, question),
+            new HubAccess(hub ?? _hub, _strategy, limit, new StorageMemory(), _clock, question),
             new ReceiverRequest(
                 "example.servicebus.windows.net",
                 "hub",
@@ -81,6 +81,10 @@ public sealed class StartByQuestionTests
 
     private void HubFails(QuestionFailure why, RequestEnd? token = null) =>
         _question.Answer(new RangeReply(QuestionWay.Https, why) { Token = token });
+
+    /// <summary>The time for the answer is over, and this came of the last try before that.</summary>
+    private static LiveFailure TimeIsOver(QuestionFailure last) =>
+        LiveFailure.Of(new RangeReply(QuestionWay.Https, QuestionFailure.GivenUp) { LastFailure = last });
 
     private static Task<PartitionItem> ReadAsync(HubReader reader) => SoonAsync(reader.ReadAsync(Cancel).AsTask());
 
@@ -129,11 +133,48 @@ public sealed class StartByQuestionTests
         return (reader, reading);
     }
 
+    /// <summary>A read at the number 7. The hub has not said yet how far the partition goes.</summary>
+    private (HubReader Reader, Task<PartitionItem> Reading) AskedFirst()
+    {
+        HubReader reader = Reader(new Start.AtNumber(7));
+        return (reader, ReadAsync(reader));
+    }
+
     private static Gap Gone(long requested, long next) =>
         new(GapReason.StartUnavailable, LastKnown: null, new EventPosition(next, s_time), Requested: requested);
 
-    public static TheoryData<string> Failures() =>
-        [.. Enum.GetNames<QuestionFailure>().Where(static name => name is not nameof(QuestionFailure.GivenUp))];
+    /// <summary>Another try can help after these.</summary>
+    private static readonly QuestionFailure[] s_passing =
+    [
+        QuestionFailure.NoConnection,
+        QuestionFailure.BrokenOff,
+        QuestionFailure.Busy,
+        QuestionFailure.InternalError,
+        QuestionFailure.InvalidAnswer,
+    ];
+
+    public static TheoryData<string> PassingFailures() => [.. s_passing.Select(static why => why.ToString())];
+
+    public static TheoryData<string> LastingFailures() =>
+        [
+            .. Enum.GetValues<QuestionFailure>()
+                .Except([.. s_passing, QuestionFailure.GivenUp])
+                .Select(static why => why.ToString()),
+        ];
+
+    /// <summary>The next try is due then, if the one before has just begun.</summary>
+    private TimeSpan NextTry => TimeSpan.FromTicks(_clock.GetTimestamp()) + RepeatedQuestion.Between;
+
+    /// <summary>The reader waits before it asks again. That time passes now, and the question goes out.</summary>
+    private async Task ShouldAskAgainAsync()
+    {
+        int asked = _question.Asked;
+        TimeSpan due = NextTry;
+        await UntilAsync(() => _clock.WaitsFor(due));
+        _question.Asked.ShouldBe(asked);
+        _clock.Advance(RepeatedQuestion.Between);
+        await UntilAsync(() => _question.Asked == asked + 1);
+    }
 
     /// <summary>The caller gives up the question that has to reach 9. The look for the place goes on with the same one, and takes no answer that ends with 8.</summary>
     [Fact]
@@ -156,6 +197,7 @@ public sealed class StartByQuestionTests
         HubSays(1, 9);
         (await SoonAsync(checking)).Outcome.ShouldBe(PlaceOutcome.Passed);
         reader.Range.ShouldNotBeNull().NewestNumber.ShouldBe(9);
+        reader.HasNamedOneBefore(9).ShouldBeTrue(); // Event 8 is part of a read from 7 on.
         reader.Close();
     }
 
@@ -315,8 +357,8 @@ public sealed class StartByQuestionTests
     }
 
     [Theory]
-    [MemberData(nameof(Failures))]
-    public async Task Read_TheFirstQuestionFails_EndsWithTheReason(string failure)
+    [MemberData(nameof(LastingFailures))]
+    public async Task Read_TheFirstQuestionFailsForGood_EndsWithTheReason(string failure)
     {
         QuestionFailure why = Enum.Parse<QuestionFailure>(failure);
         HubReader reader = Reader(new Start.AtNumber(7));
@@ -328,8 +370,8 @@ public sealed class StartByQuestionTests
     }
 
     [Theory]
-    [MemberData(nameof(Failures))]
-    public async Task Read_TheSecondQuestionFails_EndsWithTheReason(string failure)
+    [MemberData(nameof(LastingFailures))]
+    public async Task Read_TheSecondQuestionFailsForGood_EndsWithTheReason(string failure)
     {
         QuestionFailure why = Enum.Parse<QuestionFailure>(failure);
         (HubReader reader, Task<PartitionItem> reading) = await AskedAgainAsync();
@@ -341,15 +383,136 @@ public sealed class StartByQuestionTests
         reader.Events.ShouldBeEmpty();
     }
 
+    [Theory]
+    [MemberData(nameof(PassingFailures))]
+    public async Task Read_TheFirstQuestionFailsOnce_IsAskedAgain(string failure)
+    {
+        HubReader reader = Reader(new Start.AtNumber(7));
+        HubFails(Enum.Parse<QuestionFailure>(failure));
+        Task<PartitionItem> reading = ReadAsync(reader);
+
+        await ShouldAskAgainAsync();
+        _hub.Openings.ShouldBe(0);
+        HubSays(1, 7);
+        _hub.Give(Message(7));
+
+        await ShouldGiveAsync(reader, reading, 7);
+        reader.Close();
+    }
+
+    [Theory]
+    [InlineData("the newest event")]
+    [InlineData("a time")]
+    public async Task Read_TheFirstQuestionFailsOnceAtAnotherStart_IsAskedAgain(string at)
+    {
+        HubReader reader = Reader(at is "a time" ? new Start.AtTime(s_time) : new Start.Newest());
+        HubFails(QuestionFailure.Busy);
+        Task<PartitionItem> reading = ReadAsync(reader);
+
+        await ShouldAskAgainAsync();
+        _hub.Openings.ShouldBe(0);
+        HubSaysNever();
+        _hub.Give(Message(0));
+
+        await ShouldGiveAsync(reader, reading, 0);
+        reader.Close();
+    }
+
+    /// <summary>The hub is busy for eight seconds. The read has five for its connection, and those begin with the first opening (decision 0176, point 1).</summary>
+    [Fact]
+    public async Task Read_TheFirstQuestionTakesLongerThanTheLimit_StillOpensTheHub()
+    {
+        HubReader reader = Reader(new Start.AtNumber(7), _question, limit: TimeSpan.FromSeconds(5));
+        Task<PartitionItem> reading = ReadAsync(reader);
+        for (int tries = 0; tries < 8; tries++)
+        {
+            HubFails(QuestionFailure.Busy);
+            await ShouldAskAgainAsync();
+        }
+
+        HubSays(1, 7);
+        _hub.Give(Message(7));
+
+        await ShouldGiveAsync(reader, reading, 7);
+        reader.Close();
+    }
+
+    [Theory]
+    [MemberData(nameof(PassingFailures))]
+    public async Task Read_TheSecondQuestionFailsOnce_IsAskedAgain(string failure)
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await AskedAgainAsync();
+        HubFails(Enum.Parse<QuestionFailure>(failure));
+
+        await ShouldAskAgainAsync();
+        HubSays(1, 9);
+
+        await ShouldGiveAsync(reader, reading, 9);
+        reader.Close();
+    }
+
+    /// <summary>All tries of one question have one answer time together. The error says also what came of the last one (decision 0110, point 20).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_AQuestionFailsAgainAndAgain_EndsAfterTheAnswerTime(bool isFirst)
+    {
+        (HubReader reader, Task<PartitionItem> reading) = isFirst ? AskedFirst() : await AskedAgainAsync();
+        await UntilAsync(() => _question.Asked == (isFirst ? 1 : 2));
+        for (TimeSpan left = s_answerTime; left > RepeatedQuestion.Between; left -= RepeatedQuestion.Between)
+        {
+            // The last one is another failure than those before it.
+            HubFails(left > 2 * RepeatedQuestion.Between ? QuestionFailure.Busy : QuestionFailure.BrokenOff);
+            await ShouldAskAgainAsync();
+        }
+        reading.IsCompleted.ShouldBeFalse();
+        _clock.Advance(RepeatedQuestion.Between);
+
+        await ShouldFailAsync(reader, reading, TimeIsOver(QuestionFailure.BrokenOff));
+        reader.Failure.ShouldNotBeNull().LastQuestionFailure.ShouldBe(QuestionFailure.BrokenOff);
+        reader.Events.ShouldBeEmpty();
+    }
+
     /// <summary>
-    /// An answer from before the event in hand can't say what was removed before it. Null: the partition never had an event. At the event's own number, the answer counts.
+    /// The time ends while the reader waits before the next try. What came last was an answer from before the event in hand. The first try took longer than a second, so the next one
+    /// follows at once.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheTimeIsOverAfterAnAnswerThatIsTooOld_SaysSo()
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await AskedAgainAsync();
+        TimeSpan late = TimeSpan.FromSeconds(1.5);
+        _clock.Advance(late);
+        HubFails(QuestionFailure.Busy);
+        await UntilAsync(() => _clock.WaitsFor(late));
+        _clock.Advance(TimeSpan.Zero); // This clock runs a timer only when it moves, also one that is due already.
+        await UntilAsync(() => _question.Asked == 3);
+        for (int tries = 0; tries < 8; tries++)
+        {
+            HubFails(QuestionFailure.Busy);
+            await ShouldAskAgainAsync();
+        }
+        TimeSpan due = NextTry;
+        HubSays(1, 6);
+        await UntilAsync(() => _clock.WaitsFor(due));
+        reading.IsCompleted.ShouldBeFalse();
+        _clock.Advance(TimeSpan.FromSeconds(0.5));
+
+        await ShouldFailAsync(reader, reading, TimeIsOver(QuestionFailure.InvalidAnswer));
+        reader.Failure.ShouldNotBeNull().LastQuestionFailure.ShouldBe(QuestionFailure.InvalidAnswer);
+        reader.Events.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// An answer from before the event in hand can't say what was removed before it, so the hub is asked again. Null: the partition never had an event. What such an answer has named
+    /// was there all the same: here that is event 8, and the receiver has gone past it (decision 0164, point 8).
     /// </summary>
     [Theory]
     [InlineData(null, 0, false)]
-    [InlineData(8L, 1, false)]
-    [InlineData(8L, 8, false)]
-    [InlineData(9L, 1, true)]
-    public async Task Read_ASecondAnswerThatDoesNotReachTheEvent_CountsAsNone(long? newest, long oldest, bool counts)
+    [InlineData(6L, 1, false)]
+    [InlineData(8L, 1, true)]
+    [InlineData(8L, 8, true)]
+    public async Task Read_ASecondAnswerThatDoesNotReachTheEvent_CountsAsNone(long? newest, long oldest, bool isGap)
     {
         (HubReader reader, Task<PartitionItem> reading) = await AskedAgainAsync();
         if (newest is { } last)
@@ -361,15 +524,35 @@ public sealed class StartByQuestionTests
             HubSaysNever();
         }
 
-        if (counts)
+        await ShouldAskAgainAsync();
+        HubSays(1, 9);
+
+        if (isGap)
         {
-            await ShouldGiveAsync(reader, reading, 9);
-            reader.Close();
+            await ShouldReportAsync(reader, reading, Gone(requested: 7, next: 9));
+            reading = ReadAsync(reader);
         }
-        else
-        {
-            await ShouldFailAsync(reader, reading, LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null));
-        }
+        await ShouldGiveAsync(reader, reading, 9);
+        reader.Close();
+    }
+
+    /// <summary>The first answer named 12. One that names 10 is older than that, though it reaches the event in hand.</summary>
+    [Fact]
+    public async Task Read_ASecondAnswerThatNamesLessThanTheFirst_CountsAsNone()
+    {
+        HubReader reader = Reader(new Start.AtNumber(7));
+        HubSays(1, 12);
+        _hub.Give(Message(9));
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _question.Asked == 2);
+        HubSays(1, 10);
+
+        await ShouldAskAgainAsync();
+        HubSays(7, 12);
+
+        await ShouldReportAsync(reader, reading, Gone(requested: 7, next: 9));
+        await ShouldGiveAsync(reader, 9);
+        reader.Close();
     }
 
     /// <summary>The program's own exception must not pass for a missing token (decision 0093, point 21).</summary>
@@ -1003,19 +1186,20 @@ public sealed class StartByQuestionTests
             reading.IsCompleted.ShouldBeFalse();
             _clock.Advance(s_answerTime);
         }
-        if (fault is QuestionFault.None or QuestionFault.Delay)
+        else if (fault is not QuestionFault.None)
+        {
+            await UntilAsync(() => _clock.WaitsFor(RepeatedQuestion.Between));
+            reading.IsCompleted.ShouldBeFalse();
+            layer.Set(QuestionFault.None);
+            _clock.Advance(RepeatedQuestion.Between);
+        }
+        if (fault is not QuestionFault.LoseReply)
         {
             await ShouldGiveAsync(reader, reading, 9);
             reader.Close();
             return;
         }
-        QuestionFailure why = fault switch
-        {
-            QuestionFault.Refuse => QuestionFailure.Busy,
-            QuestionFault.CutOff => QuestionFailure.BrokenOff,
-            _ => QuestionFailure.GivenUp,
-        };
-        await ShouldFailAsync(reader, reading, LiveFailure.Of(why, token: null));
+        await ShouldFailAsync(reader, reading, LiveFailure.Of(QuestionFailure.GivenUp, token: null));
         hub.OpenReceivers.ShouldBe(0);
     }
 

@@ -121,6 +121,12 @@ internal sealed record RangeReply
     public QuestionFailure? Failure { get; }
 
     /// <summary>
+    /// With <see cref="QuestionFailure.GivenUp"/>: what came of the last try that was over before the time was. An answer that was too old counts as
+    /// <see cref="QuestionFailure.InvalidAnswer"/>. Null if there was none.
+    /// </summary>
+    public QuestionFailure? LastFailure { get; init; }
+
+    /// <summary>
     /// The number of the AMQP connection, as a receiver has it. Null if the question went over HTTPS, or did not get as far as a connection.
     /// </summary>
     public long? Connection { get; }

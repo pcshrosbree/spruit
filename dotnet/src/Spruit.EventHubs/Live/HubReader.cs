@@ -30,18 +30,16 @@ internal sealed class HubReader
     private readonly SilentLink _silence;
     private readonly int _maxMapEntries;
 
-    /// <summary>Asks how far the partition goes. Null if the start doesn't need that.</summary>
-    private LastingQuestion? _question;
+    /// <summary>Asks how far the partition goes, before the hub is opened and once more about the time before the first event. Null if the start doesn't need that.</summary>
+    private readonly LastingQuestion? _question;
 
     /// <summary>
-    /// Asks again until an answer reaches a number. At a start at a time, the first question and the one about the first event go through it. At the other starts by a question, that is so
-    /// once a caller has asked with <see cref="AskAsync"/>, and it is null before that.
+    /// What <see cref="_question"/> goes through: it asks again after a failure that another try can help, and after an answer that is too old. Null if there is no such question.
     /// </summary>
-    private RepeatedQuestion? _repeated;
+    private readonly RepeatedQuestion? _repeated;
 
     /// <summary>The number of the caller's own first event. 0 if the caller has named none.</summary>
     private long _own;
-    private readonly HubAccess _access;
     private readonly RangeQuestion _range;
     private readonly JumpCheck _jumps;
 
@@ -119,7 +117,6 @@ internal sealed class HubReader
         _look = new LiveEventReader(new EventResolver(), maxMapEntries);
         _lastHad = LivePlace.LastHad(start);
         _behind = (start as Start.Resume)?.LastKnown;
-        _access = access;
         _range = new RangeQuestion(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition);
         _jumps = new JumpCheck(access, _range, answerTime);
         _silence = new SilentLink(access, _range, answerTime, Hear)
@@ -134,12 +131,18 @@ internal sealed class HubReader
         {
             _from = (start as Start.AtNumber)?.Number;
             ArgumentOutOfRangeException.ThrowIfNegative(_from.GetValueOrDefault(), nameof(start));
-            _question = new LastingQuestion(access.Question, _range, answerTime, access.Clock);
+            if (_from is { } number)
+            {
+                _jumps.StartAt(number);
+            }
         }
         if (start is Start.AtTime(var time))
         {
             _time = new TimeStart(time);
             _jumps.StartAt(time);
+        }
+        if (start is Start.Newest or Start.AtNumber or Start.AtTime)
+        {
             _repeated = new RepeatedQuestion(access.Question, access.Clock) { Shown = _jumps.Shown };
             _question = new LastingQuestion(_repeated, _range, answerTime, access.Clock);
         }
@@ -223,22 +226,15 @@ internal sealed class HubReader
         {
             return known;
         }
-        if (_ended || _question is null)
+        if (_ended || _question is null || _repeated is null)
         {
             return default;
         }
         try
         {
-            if (_repeated is null)
+            if (_repeated.Reach is null)
             {
-                _own = own;
-                _repeated = new RepeatedQuestion(_access.Question, _clock)
-                {
-                    Reach = reach,
-                    Shown = new ShownNumbers(Newest: null, Oldest: 0, _from),
-                };
-                _question.Close();
-                _question = new LastingQuestion(_repeated, _range, _answerTime, _clock);
+                (_own, _repeated.Reach) = (own, reach);
             }
             PlaceCheck asked = await AskFirstAsync(_question, stop).ConfigureAwait(false);
             if (asked.Outcome is PlaceOutcome.Failed && asked.Failure?.Question is QuestionFailure.GivenUp)
@@ -452,22 +448,17 @@ internal sealed class HubReader
             _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
         }
         // Then nothing of the hub lies in front of the caller's own event, and what comes out there is the caller's to say (decision 0164, point 4).
-        bool beginsWithTheCallers = _repeated is not null && _own > from && Oldest == _own;
+        bool beginsWithTheCallers = _own > from && Oldest == _own;
         if (canMissSome && !beginsWithTheCallers)
         {
             if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
             {
                 return false;
             }
-            if (reply.Answer is not { } answer)
+            // An answer that doesn't know of the event in hand is older, and says nothing of what was removed before that. It counts as none, so what comes here reaches it.
+            if (reply.Answer?.Range is not { } range)
             {
                 _due = LiveFailure.Of(reply);
-                return true;
-            }
-            if (answer.Range is not { } range || range.NewestNumber < number)
-            {
-                // It doesn't know of the event in hand. So it is older, and says nothing of what was removed before that event.
-                _due = LiveFailure.Of(QuestionFailure.InvalidAnswer, token: null);
                 return true;
             }
             NoteStartGone(from, number, position, range);

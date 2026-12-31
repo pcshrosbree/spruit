@@ -330,3 +330,5 @@
   href: ../../../decisions/0173-how-a-program-uses-the-check-and-how-it-compares-events.md
 - name: "0174. The limit for the hub runs until the place is proven"
   href: ../../../decisions/0174-the-limit-for-the-hub-runs-until-the-place-is-proven.md
+- name: "0176. The hub is asked again at a start"
+  href: ../../../decisions/0176-the-hub-is-asked-again-at-a-start.md

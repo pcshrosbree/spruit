@@ -30,6 +30,7 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
     /// <returns>An answer that reaches the number, or why there is none.</returns>
     public async Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
     {
+        QuestionFailure? last = null;
         try
         {
             while (true)
@@ -38,8 +39,9 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
                 RangeReply reply = await hub.AskAsync(question, stop).ConfigureAwait(false);
                 if (reply.Answer is { } answer ? Counts(answer.Range) : !CanHelp(reply.Failure))
                 {
-                    return reply;
+                    return reply.Failure is QuestionFailure.GivenUp ? reply with { LastFailure = last } : reply;
                 }
+                last = reply.Failure ?? QuestionFailure.InvalidAnswer;
                 Shown = Shown.With(reply.Answer?.Range);
                 Short = reply.Answer ?? Short;
                 RequestWait wait = new(clock, began, Between, countsSilence: false, stop);
@@ -47,7 +49,7 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
                 {
                     if (await wait.SettledAsync().ConfigureAwait(false) is WaitEnd.Cancelled)
                     {
-                        return new RangeReply(reply.Way, QuestionFailure.GivenUp);
+                        return new RangeReply(reply.Way, QuestionFailure.GivenUp) { LastFailure = last };
                     }
                 }
             }
