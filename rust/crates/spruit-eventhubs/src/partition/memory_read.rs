@@ -48,7 +48,7 @@ impl<'f> MemoryRead<'f> {
     }
 
     #[cfg(feature = "storage")]
-    pub(super) fn file_count(&self) -> usize {
+    pub(crate) fn file_count(&self) -> usize {
         self.files.len()
     }
 

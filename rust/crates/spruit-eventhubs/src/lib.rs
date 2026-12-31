@@ -105,7 +105,7 @@ mod read_error;
 mod retry;
 #[cfg(feature = "storage")]
 #[cfg_attr(
-    not(test),
+    not(any(test, spruit_first_read)),
     expect(dead_code, reason = "no public read has such a setting yet")
 )]
 mod setting;
@@ -137,6 +137,14 @@ pub use timestamp::Timestamp;
 #[doc(hidden)]
 pub use storage::first_read::{
     FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, first_read,
+};
+
+/// The same for a real hub.
+#[cfg(all(feature = "storage", spruit_first_read))]
+#[doc(hidden)]
+pub use live::first_hub_read::{
+    FirstHubEnd, FirstHubItem, FirstHubOutcome, FirstHubSource, FirstHubStart, HeardFromTheHub,
+    first_hub_read, first_joined_read,
 };
 
 #[cfg(fuzzing)]

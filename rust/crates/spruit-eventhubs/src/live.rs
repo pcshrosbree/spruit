@@ -14,6 +14,8 @@ mod amqp;
 mod connect;
 mod convert;
 mod cursor;
+#[cfg(all(feature = "storage", any(test, spruit_first_read)))]
+pub(crate) mod first_hub_read;
 pub(crate) mod hub;
 mod hub_fields;
 #[cfg(feature = "storage")]
