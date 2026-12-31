@@ -131,7 +131,7 @@ where
             }
         };
         let (first, last) = if let Some((event, last, block)) = found {
-            let files = Box::new(FilesPart::FromANumber(*files));
+            let files = Box::new(FilesPart::FromAPlace(*files));
             if start.wanted() == Wanted::Number(event.position.sequence_number) {
                 return self.begins_in_the_files(files, None, block);
             }
@@ -375,7 +375,7 @@ where
                     // Its time can't be used.
                     None => Remembered::by_its_number(number),
                 };
-                self.its_fault = fault;
+                self.its_fault = fault.map(JoinedReadError::from);
                 self.begins_in_the_files(first.files, gap, first.block);
                 return;
             }

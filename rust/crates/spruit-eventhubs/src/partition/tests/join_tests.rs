@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tokio::time;
 
 use super::made_files::FileMaker;
-use super::{EventPosition, Files, Timestamp};
+use super::{EventPosition, Files, Timestamp, start_of};
 use crate::canonical_form::{cases, json_of, written, written_gap};
 use crate::capture::limits::Limits;
 use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step};
@@ -28,6 +28,7 @@ use crate::live::tests::messages::{message, message_with, time_of, unreadable, w
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
 use crate::live::tests::strategies::{Call, Noting, asking, at_once, silence, usual};
+use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, Known, Remembered, beginning};
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
 use crate::partition::memory_read::MemoryRead;
@@ -173,7 +174,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 46] = [
+const LEFT_OUT: [(&str, &str); 34] = [
     ("a-file-comes-behind-the-remembered-event", NEW_FILES),
     ("a-file-comes-with-the-remembered-event", NEW_FILES),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
@@ -217,19 +218,7 @@ const LEFT_OUT: [(&str, &str); 46] = [
     ("live-first-and-both-hold-the-start", LIVE_FIRST),
     ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
     ("newest-when-the-files-hold-events-too", START),
-    ("resume-and-both-go-on-with-the-same-event", START),
-    ("resume-and-only-files-of-an-older-hub-go-on", START),
-    ("resume-and-only-the-hub-holds-the-event", START),
-    ("resume-and-the-files-are-behind", START),
-    ("resume-and-the-files-are-from-an-older-hub", START),
-    ("resume-and-the-files-fall-silent-before-the-hub", START),
-    ("resume-and-the-files-go-on-before-the-hub", START),
-    ("resume-and-the-files-go-on-with-the-next-number", START),
-    ("resume-and-the-hub-goes-on-before-the-files", START),
-    ("resume-and-the-hub-has-another-event", START),
-    ("resume-at-the-end-of-the-files", START),
-    ("resume-in-the-files-and-caught-up", START),
-    ("resume-in-the-files-and-only-the-offset-differs", START),
+    ("resume-and-the-files-fall-silent-before-the-hub", NEW_FILES),
     (
         "the-files-fall-silent-and-the-hub-has-another-event",
         NEW_FILES,
@@ -239,7 +228,7 @@ const LEFT_OUT: [(&str, &str); 46] = [
         NEW_FILES,
     ),
 ];
-const START: &str = "it begins at the earliest event or at a sequence number alone";
+const START: &str = "it begins at no time and no offset, and not at the newest event";
 const NEW_FILES: &str =
     "it does not stay in the files once they have run out, and looks for no new ones";
 const LIVE_FIRST: &str = "it knows no read that is live first";
@@ -259,12 +248,19 @@ fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
     match error {
         JoinedReadError::TwoEvents { hub, .. } => ("position-mismatch", Some(hub)),
         JoinedReadError::HubBehindTheFiles { hub, .. } => ("position-mismatch", hub.as_ref()),
+        JoinedReadError::Files(FilesError::PositionMismatch(both)) => {
+            ("position-mismatch", Some(&both.found))
+        }
+        JoinedReadError::Hub(LiveReadError::PositionMismatch(both)) => {
+            ("position-mismatch", Some(&both.found))
+        }
         JoinedReadError::Files(_)
         | JoinedReadError::Hub(_)
         | JoinedReadError::NoAnswer { .. }
         | JoinedReadError::TwoEventsOneWithoutOffset { .. }
         | JoinedReadError::TwoHistories { .. }
         | JoinedReadError::HubLacksTheLast { .. }
+        | JoinedReadError::PastUnreadable
         | JoinedReadError::WouldMiss { .. } => panic!("no case has this: {error}"),
     }
 }
@@ -316,7 +312,16 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
     let number = start["at_sequence_number"]
         .as_i64()
         .or_else(|| Some(start["after_sequence_number"].as_i64()? + 1));
-    let mut read = if let Some(number) = number {
+    let resume = start
+        .as_object()
+        .filter(|start| start.keys().any(|kind| kind.ends_with("_event")));
+    let mut read = if resume.is_some() {
+        let Start::Resume(resume) = start_of(asked) else {
+            panic!("{name}");
+        };
+        let files = FilesRead::new(&listed, Start::Earliest, limits);
+        JoinedRead::from_a_checkpoint(files, resume, stand_in, entries, ANSWER_TIME, at_once())
+    } else if let Some(number) = number {
         let files = FilesRead::new(&listed, Start::AtNumber(number), limits);
         let number = SoughtStart::at(Some(number)).unwrap();
         JoinedRead::at_a_number(files, number, stand_in, entries, ANSWER_TIME, at_once())
@@ -352,7 +357,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_cases_with_files_from_the_earliest_event_or_a_number_give_their_streams() {
+async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_streams() {
     let left_out: BTreeSet<_> = LEFT_OUT.iter().map(|(name, _)| *name).collect();
     let mut played = 0;
     let mut not_met = left_out.clone();
@@ -363,13 +368,15 @@ async fn the_cases_with_files_from_the_earliest_event_or_a_number_give_their_str
             continue;
         }
         for hands_over in BOTH_WAYS {
+            // Each read has a turn of the runtime to itself.
+            tokio::task::yield_now().await;
             play(&folder, &asked, hands_over).await;
         }
         played += 1;
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 27, "{played}");
+    assert!(played >= 39, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
