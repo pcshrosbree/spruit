@@ -332,3 +332,5 @@
   href: ../../../decisions/0174-the-limit-for-the-hub-runs-until-the-place-is-proven.md
 - name: "0176. The hub is asked again at a start"
   href: ../../../decisions/0176-the-hub-is-asked-again-at-a-start.md
+- name: "0177. A resume in the files and the hub"
+  href: ../../../decisions/0177-a-resume-in-the-files-and-the-hub.md

@@ -212,6 +212,13 @@ internal sealed class HubReader
     /// </summary>
     public ShownNumbers Named => _jumps.Shown with { Start = null, FromStart = null };
 
+    /// <summary>
+    /// The caller has asked the hub itself, since it can't wait for a silence, and the hub has named the event of the checkpoint as its newest one. That counts like the answer after a silence: for as
+    /// long as this receiver is open, its first event needs no gap item for the checkpoint's place. If only the offset differs, the caller gives the item for that. Only for a start after that event, not at it.
+    /// To be called once <see cref="CheckAsync"/> has found nothing, and before the first <see cref="ReadAsync"/>.
+    /// </summary>
+    public void Confirm() => _silence.IsConfirmed = true;
+
     /// <summary>Takes over what the hub has said to an earlier reader of the same read, from its <see cref="Named"/>. To be called before anything else.</summary>
     public void Remember(ShownNumbers named) => _jumps.Hear(named);
 

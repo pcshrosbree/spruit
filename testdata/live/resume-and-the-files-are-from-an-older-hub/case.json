@@ -1,0 +1,17 @@
+{
+  "about": "A hub was made again under its name. The files still hold events 6 and 7 of the old one, from an hour before the checkpoint's event 5. The new hub holds 5, and events of its own under 6 and 7. The read goes on live. The old events aren't behind event 5, although their numbers are higher.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Goes on with the old event 6 from the files",
+    "Remembers the old event 6, and ends when the hub gives another one under that number",
+    "Ends, although the hub holds the checkpoint's event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T10:00:05.035Z", "merge_time": "2026-12-17T10:00:05.035Z"}},
+  "first_checkpoint": {"after_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T10:00:05.035Z", "merge_time": "2026-12-17T10:00:05.035Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 7], "last_given": 7},
+  "steps": [],
+  "lines_at_rest": [2]
+}

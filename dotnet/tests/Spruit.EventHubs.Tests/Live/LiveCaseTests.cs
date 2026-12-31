@@ -476,6 +476,7 @@ public sealed class LiveCaseTests
             ["reason"] = gap.Reason switch
             {
                 GapReason.LivePositionMissing => "live-position-missing",
+                GapReason.FilesPositionMissing => "files-position-missing",
                 GapReason.LiveContinuityUnproven => "live-continuity-unproven",
                 GapReason.EventUnreadable => "event-unreadable",
                 GapReason.PositionUnproven => "position-unproven",

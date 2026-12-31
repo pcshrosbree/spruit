@@ -151,7 +151,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 45] = [
+const LEFT_OUT: [(&str, &str); 57] = [
     ("a-file-comes-behind-the-remembered-event", NEW_FILES),
     ("a-file-comes-with-the-remembered-event", NEW_FILES),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
@@ -212,7 +212,19 @@ const LEFT_OUT: [(&str, &str); 45] = [
     ("live-first-and-both-hold-the-start", LIVE_FIRST),
     ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
     ("newest-when-the-files-hold-events-too", START),
+    ("resume-and-both-go-on-with-the-same-event", START),
+    ("resume-and-only-files-of-an-older-hub-go-on", START),
+    ("resume-and-only-the-hub-holds-the-event", START),
+    ("resume-and-the-files-are-behind", START),
+    ("resume-and-the-files-are-from-an-older-hub", START),
+    ("resume-and-the-files-fall-silent-before-the-hub", START),
+    ("resume-and-the-files-go-on-before-the-hub", START),
+    ("resume-and-the-files-go-on-with-the-next-number", START),
+    ("resume-and-the-hub-goes-on-before-the-files", START),
+    ("resume-and-the-hub-has-another-event", START),
+    ("resume-at-the-end-of-the-files", START),
     ("resume-in-the-files-and-caught-up", START),
+    ("resume-in-the-files-and-only-the-offset-differs", START),
     (
         "the-files-fall-silent-and-the-hub-has-another-event",
         NEW_FILES,

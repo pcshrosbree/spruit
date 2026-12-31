@@ -21,9 +21,8 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class SwitchCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more.</summary>
-    private const int AtLeast = 153;
+    private const int AtLeast = 165;
 
-    private const string NeedsAnotherStart = "a start at an event, in a read with files";
     private const string NeedsAGapInABlock = "a gap item in the middle of a block";
     private const string NeedsAGapInAFile = "a gap item between two blocks of one file";
     private const string NeedsLiveFirst = "a read that prefers the hub";
@@ -34,7 +33,6 @@ public sealed class SwitchCaseTests
         ["at-an-offset-and-the-file-lacks-the-hubs-other-event"] = NeedsAGapInABlock,
         ["live-first-and-both-hold-the-start"] = NeedsLiveFirst,
         ["live-first-and-the-hub-lacks-the-start"] = NeedsLiveFirst,
-        ["resume-in-the-files-and-caught-up"] = NeedsAnotherStart,
     };
 
     public static TheoryData<string> Cases() =>
@@ -57,7 +55,10 @@ public sealed class SwitchCaseTests
                 or "after_sequence_number"
                 or "at_time"
                 or "at_offset"
-                or "after_offset";
+                or "after_offset"
+                or "after_event"
+                or "after_undelivered_event"
+                or "at_event";
 
     [Fact]
     public void Cases_AllOfTheFolder_ArePlayedOrNamedWithAReason()
@@ -332,7 +333,10 @@ public sealed class SwitchCaseTests
 
     private static string NameOf(PartitionFailure failure) =>
         failure.Offset is not null ? "offset-not-found"
-        : failure.Beginnings is not null || failure.Behind is not null || failure.Hub?.Mismatch is not null
+        : failure.Beginnings is not null
+        || failure.Behind is not null
+        || failure.Histories is not null
+        || failure.Hub?.Mismatch is not null
             ? "position-mismatch"
         : $"{failure}";
 
@@ -347,6 +351,24 @@ public sealed class SwitchCaseTests
             offset.Files.UnreadCount.ShouldBe(question.GetProperty("unread").GetArrayLength());
             JsonElement number = question.GetProperty("other_number");
             offset.OtherNumber.ShouldBe(number.ValueKind is JsonValueKind.Number ? number.GetInt64() : null);
+            return;
+        }
+        if (LiveCaseTests.StartOf(question) is Start.Resume resume)
+        {
+            Reference another = other.ShouldNotBeNull();
+            if (failure.Hub is { } inHubAlone)
+            {
+                inHubAlone.Mismatch.ShouldBe(new Mismatch(resume.Event, another));
+                // Nothing has come out.
+                failure.LastSequenceNumber.ShouldBeNull();
+                return;
+            }
+            failure.ShouldBe(
+                new PartitionFailure
+                {
+                    Histories = new HistoriesDiffer(resume.Event, KnownIn: null, another, ReadOrigin.Files),
+                }
+            );
             return;
         }
         Reference[] events =
