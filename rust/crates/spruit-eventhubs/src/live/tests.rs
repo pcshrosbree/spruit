@@ -6,6 +6,8 @@ pub(super) mod bytes;
 mod convert_tests;
 mod cursor_tests;
 #[cfg(feature = "storage")]
+mod first_hub_read_tests;
+#[cfg(feature = "storage")]
 pub(super) mod frames;
 mod hub_fields_tests;
 #[cfg(feature = "storage")]

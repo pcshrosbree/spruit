@@ -60,7 +60,7 @@ impl<'b> EventHubsEvent<'b> {
 
     /// The greatest enqueued time so far in this read (MERGE-2). It travels with the event and is not a part of it (EVENT-3).
     #[cfg_attr(
-        not(test),
+        not(any(test, all(feature = "storage", spruit_first_read))),
         expect(dead_code, reason = "the merge, its user, is not written yet")
     )]
     pub(crate) fn merge_time(&self) -> Timestamp {

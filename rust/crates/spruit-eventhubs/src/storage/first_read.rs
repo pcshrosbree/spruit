@@ -11,7 +11,7 @@ use azure_core::credentials::TokenCredential;
 use super::answer_head::AnswerHead;
 use super::container::{Container, NoContainer};
 use super::file_part::NotAsked;
-use super::partition_files::{NotFetched, Storage, WhichFiles};
+use super::partition_files::{NotFetched, PartitionFiles, Storage, WhichFiles};
 use super::token_keeper::TokenKeeper;
 use crate::capture::limits::Limits;
 use crate::date_clock::since_1970;
@@ -132,6 +132,15 @@ pub async fn first_read(
     credential: Arc<dyn TokenCredential>,
     each: impl FnMut(FirstReadItem<'_>),
 ) -> Result<FirstReadCounts, FirstReadError> {
+    let storage = storage_of(source.container, credential)?;
+    reads(&storage, source, each).await
+}
+
+/// Storage as a program gets it that chooses nothing.
+pub(crate) fn storage_of(
+    container: &str,
+    credential: Arc<dyn TokenCredential>,
+) -> Result<Storage, FirstReadError> {
     let hub = Arc::<StorageMemory>::default();
     let strategy: Arc<dyn RetryStrategy> = Arc::<Backoff>::default();
     let keeper = TokenKeeper::new(
@@ -140,17 +149,16 @@ pub async fn first_read(
         Arc::clone(&hub),
         since_1970,
     );
-    let container = Container::at(source.container, Arc::new(keeper)).map_err(|why| match why {
+    let container = Container::at(container, Arc::new(keeper)).map_err(|why| match why {
         NoContainer::Address(fault) => FirstReadError::of_setting("address", fault),
         NoContainer::Client => FirstReadError::of("no-client", None),
     })?;
-    let storage = Storage {
+    Ok(Storage {
         container,
         hub,
         strategy: Shared::of(strategy),
         limit: Some(LIMIT),
-    };
-    reads(&storage, source, each).await
+    })
 }
 
 /// The same for a server in a test.
@@ -159,25 +167,7 @@ pub(super) async fn reads(
     source: FirstReadSource<'_>,
     mut each: impl FnMut(FirstReadItem<'_>),
 ) -> Result<FirstReadCounts, FirstReadError> {
-    // With another name, the read would look like that of an empty partition.
-    check_namespace(source.namespace)
-        .map_err(|fault| FirstReadError::of_setting("namespace", fault))?;
-    check_hub(source.hub).map_err(|fault| FirstReadError::of_setting("hub", fault))?;
-    // The same holds for the partition: Capture writes no zero in front.
-    let number = source
-        .partition
-        .parse::<u32>()
-        .map(|number| number.to_string());
-    if number.as_deref() != Ok(source.partition) {
-        return Err(FirstReadError::of("partition", None));
-    }
-    let which = WhichFiles {
-        format: DEFAULT,
-        namespace: source.namespace,
-        hub: source.hub,
-        partition: source.partition,
-    };
-    let files = storage.files_of(which).await.map_err(|error| of(&error))?;
+    let files = files_of(storage, source).await?;
     let listed = files.listed();
     let mut counts = FirstReadCounts {
         files: listed.len(),
@@ -206,6 +196,32 @@ pub(super) async fn reads(
         }
     }
     Ok(counts)
+}
+
+/// Fetches the files of the partition.
+pub(crate) async fn files_of(
+    storage: &Storage,
+    source: FirstReadSource<'_>,
+) -> Result<PartitionFiles, FirstReadError> {
+    // With another name, the read would look like that of an empty partition.
+    check_namespace(source.namespace)
+        .map_err(|fault| FirstReadError::of_setting("namespace", fault))?;
+    check_hub(source.hub).map_err(|fault| FirstReadError::of_setting("hub", fault))?;
+    // The same holds for the partition: Capture writes no zero in front.
+    let number = source
+        .partition
+        .parse::<u32>()
+        .map(|number| number.to_string());
+    if number.as_deref() != Ok(source.partition) {
+        return Err(FirstReadError::of("partition", None));
+    }
+    let which = WhichFiles {
+        format: DEFAULT,
+        namespace: source.namespace,
+        hub: source.hub,
+        partition: source.partition,
+    };
+    storage.files_of(which).await.map_err(|error| of(&error))
 }
 
 fn of(error: &NotFetched) -> FirstReadError {
@@ -242,7 +258,7 @@ fn of(error: &NotFetched) -> FirstReadError {
     }
 }
 
-fn kind_of(error: &FilesError) -> String {
+pub(crate) fn kind_of(error: &FilesError) -> String {
     match error {
         FilesError::Read(ReadError::Capture(error)) => format!("capture: {:?}", error.kind()),
         FilesError::Read(ReadError::OutOfMemory) => "out-of-memory".to_owned(),
