@@ -35,7 +35,7 @@ Spruit can't send events yet. For the first release, we plan that it writes an i
 
 ## Networks
 
-In both libraries, AMQP over TCP and HTTPS for storage are *built, not yet exposed*. Only .NET can ask the hub over HTTPS so far. All the rest is *designed*, and we haven't tried WebSockets, a proxy, a private endpoint or a gateway yet. [Decision 0101](../../../decisions/0101-how-spruit-connects.md) has the details.
+In both libraries, AMQP over TCP is *built, not yet exposed*, and so is HTTPS for storage and for questions to the hub. In Rust, all of this has met only the stand-ins of our own tests so far. WebSockets, proxies, private endpoints and gateways are *designed*. We haven't tried them yet. [Decision 0101](../../../decisions/0101-how-spruit-connects.md) has the details.
 
 | Question | Answer |
 | --- | --- |

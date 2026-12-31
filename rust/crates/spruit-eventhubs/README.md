@@ -97,7 +97,7 @@ damaged files, errors, asynchronous programs and tests.
 - reads a partition's files one after the other from memory;
 - signs in to Azure Storage, renews the token in time, and gets the files of a small partition from there, at most 64 MiB each and 256 MiB together;
 - makes an event from the bytes of a live message;
-- reads the hub's answer on how far a partition goes;
+- asks a hub over HTTPS how far a partition goes, and reads the answer;
 - opens an encrypted connection to a hub, with AMQP on it;
 - gets a token for the hub from your credential, hands it to the hub on that connection, and tries to renew it before it runs out;
 - receives the messages of one partition from a hub, and tries to open the hub again after a break;
