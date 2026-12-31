@@ -156,6 +156,7 @@ fn places(finding: &Finding) -> (Vec<Place>, Option<bool>) {
         Finding::GivenUp { run, numbers } => (run, numbers, Some(false)),
         Finding::NotChecked { run, numbers } => (run, numbers, None),
         Finding::MoreRuns { .. } => return (Vec::new(), None),
+        Finding::NumberUsedTwice { .. } => panic!("the first step finds none"),
         Finding::CannotTell(reason) => panic!("{reason:?}"),
     };
     let places = (numbers.first..=numbers.last).map(|number| (run.to_string(), number));

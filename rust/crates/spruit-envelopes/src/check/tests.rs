@@ -17,6 +17,7 @@ mod lists_tests;
 mod model;
 mod numbers_tests;
 mod properties_tests;
+mod repeats;
 #[cfg(feature = "numbering")]
 mod sender_tests;
 mod storage_tests;

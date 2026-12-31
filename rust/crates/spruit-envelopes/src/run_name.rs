@@ -39,6 +39,12 @@ impl RunName {
         Ok(Self(u128::from_ne_bytes(bytes)))
     }
 
+    /// One byte for each two digits, from left to right.
+    #[cfg(test)]
+    pub(crate) fn to_bytes(self) -> [u8; 16] {
+        self.0.to_be_bytes()
+    }
+
     /// The text that stands in the event, made without the heap.
     pub(crate) fn to_text(self) -> ShortText<DIGITS> {
         digits::to_small_hexadecimal(self.0)

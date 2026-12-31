@@ -19,6 +19,8 @@ pub(crate) enum Finding {
     NotChecked { run: RunName, numbers: Span },
     /// The first event of this run says that more runs ended before it than it names. The page counts this as *not checked*.
     MoreRuns { run: RunName },
+    /// Another event with this run and number was delivered before. Nobody knows which of the two is honest.
+    NumberUsedTwice { run: RunName, number: i64 },
     /// The event itself has failed, for this reason. Its place is that of the event that was given.
     CannotTell(EnvelopeFailure),
 }

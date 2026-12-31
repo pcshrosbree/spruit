@@ -11,6 +11,8 @@ mod finding;
 mod held_run;
 mod held_runs;
 mod holes;
+#[cfg(test)]
+mod repeats;
 mod report;
 
 use crate::ended::Statement;
@@ -70,6 +72,17 @@ impl Check {
         envelope: &Envelope<'_>,
         findings: &mut Vec<Finding>,
     ) -> Option<Answer> {
+        self.take_known(envelope, false, findings)
+    }
+
+    /// As [`Self::take`], for a caller that knows whether another event with this run and number was delivered. That is a finding, which
+    /// stands behind those on earlier runs and before those on the event's own run (CHECK-8).
+    fn take_known(
+        &mut self,
+        envelope: &Envelope<'_>,
+        is_used_twice: bool,
+        findings: &mut Vec<Finding>,
+    ) -> Option<Answer> {
         findings.clear();
         match envelope {
             Envelope::Ordinary => self.counts.add_ordinary(),
@@ -80,7 +93,7 @@ impl Check {
                 findings.push(Finding::CannotTell(*reason));
             }
             Envelope::Numbered(event) => {
-                let answer = self.take_numbered(event, findings);
+                let answer = self.take_numbered(event, is_used_twice, findings);
                 self.counts.add_answer(answer);
                 return Some(answer);
             }
@@ -88,7 +101,12 @@ impl Check {
         None
     }
 
-    fn take_numbered(&mut self, event: &NumberedEvent<'_>, findings: &mut Vec<Finding>) -> Answer {
+    fn take_numbered(
+        &mut self,
+        event: &NumberedEvent<'_>,
+        is_used_twice: bool,
+        findings: &mut Vec<Finding>,
+    ) -> Answer {
         let run = event.run;
         if let Some(statement) = event.ended
             && !self.runs.has_first_event(run)
@@ -97,6 +115,10 @@ impl Check {
                 findings.push(Finding::MoreRuns { run });
             }
             self.take_statement(statement, findings);
+        }
+        if is_used_twice {
+            let number = event.number;
+            findings.push(Finding::NumberUsedTwice { run, number });
         }
         let mut report = Report::new(run, self.has_failed, findings);
         // No event has the number 0, so there is a number before this one.
