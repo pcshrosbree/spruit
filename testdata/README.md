@@ -15,8 +15,8 @@ mode changes and gap items, the case's format says what may differ.
 | `partition-lists/failed-requests.jsonl` | all | not yet |
 | `partition-lists/failed-blocks.jsonl` | not yet | not yet |
 | `live/`: each message by itself | all | all |
-| `live/`: whole streams that need the hub alone | all | not those that start at or after an offset, or at a time |
-| `live/`: whole streams that read files first | all, but not two that need a gap item inside a file | those that start at the earliest event, at or after a sequence number, or from the event of a checkpoint, but not those in which the reader has to stay in the files once they have run out |
+| `live/`: whole streams that need the hub alone | all | all |
+| `live/`: whole streams that read files first | all, but not two that need a gap item inside a file | those that start at the earliest event, at or after a sequence number, or from the event of a checkpoint, but not the three in which the silence time of the files runs out, and not one that needs a gap item for a known event that the files don't bring |
 | `live/`: the other whole streams | not yet | not yet |
 | `message-limits/`, `pairs/` | all | all |
 | `names/` | all, but not `warnings.json` | all, but not `warnings.json` |

@@ -114,7 +114,7 @@ In C# and F#, put the same three paragraphs in the test's XML doc comment, insid
 > [`testdata/partition-lists/`](../../testdata/partition-lists/README.md), whose streams a function works out from the rules. Both run `lists.jsonl`, and only .NET runs `failed-requests.jsonl`. No library runs `failed-blocks.jsonl` yet. The first cases for the live hub are in
 > [`testdata/live/`](../../testdata/live/README.md). The tests of both libraries read each message of these cases. In both, tests with a stand-in for the hub also run whole streams.
 > Both libraries run all the cases that need the hub alone.
-> Of the cases that read files first, .NET runs all but two, which need a gap item inside a file. Rust runs those that start at the earliest event, at or after a sequence number, or from the event of a checkpoint, without those in which the reader has to go live because the files have fallen silent, and without one that needs an item for a known event that the files don't bring.
+> Of the cases that read files first, .NET runs all but two, which need a gap item inside a file. Rust runs those that start at the earliest event, at or after a sequence number, or from the event of a checkpoint, without the three in which the silence time of the files runs out, and without one that needs a gap item for a known event that the files don't bring.
 > [`testdata/pairs/`](../../testdata/pairs/README.md) has 59 recorded events, each as a message and in one of Capture's files. Both libraries read both.
 > Both libraries still need tests of the other switches and of merging partitions.
 
