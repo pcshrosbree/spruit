@@ -75,6 +75,10 @@ pub(crate) struct Manner {
     pub(crate) behind_the_opening: Vec<u8>,
     /// It gives no sign of life any more.
     pub(crate) is_silent: bool,
+    /// It has no link for tokens, for want of a right.
+    pub(crate) refuses_token_links: bool,
+    /// It ends the session for tokens right behind each answer, so the next token needs new links.
+    pub(crate) ends_token_sessions: bool,
 }
 
 /// What it has seen.
@@ -109,6 +113,8 @@ impl SpeakingHub {
                 behind_a_message: Vec::new(),
                 behind_the_opening: Vec::new(),
                 is_silent: false,
+                refuses_token_links: false,
+                ends_token_sessions: false,
             })),
             seen: Arc::default(),
         }
@@ -213,6 +219,8 @@ struct Session {
     next_of_the_other: u32,
     /// The hub may send frames with the numbers before this one.
     may_go_to: u32,
+    /// The hub has said its `end`.
+    has_ended: bool,
 }
 
 type Opening = Pin<Box<dyn Future<Output = Result<StandInReceiver, Ending>> + Send>>;
@@ -241,6 +249,8 @@ struct Conversation<B> {
     to_go: VecDeque<Vec<u8>>,
     answers: u32,
     heard_at: Instant,
+    /// It has said its `open`. From then on, it gives signs of life.
+    is_open: bool,
 }
 
 /// Whether the conversation goes on.
@@ -272,6 +282,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
             to_go: VecDeque::new(),
             answers: 0,
             heard_at: Instant::now(),
+            is_open: false,
         }
     }
 
@@ -330,7 +341,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
                     // A receiver has to keep its connection alive, whatever the program does.
                     let is_heard = self.heard_at.elapsed() < ITS_PATIENCE;
                     assert!(is_heard || is_deaf, "it was silent");
-                    self.tokens.is_none() || self.peer.says(&frame(0, 0, &[])).await
+                    !self.is_open || self.peer.says(&frame(0, 0, &[])).await
                 }
             };
         }
@@ -371,6 +382,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
             Command::Open(_) => {
                 let name = container_of(contents);
                 self.hub.seen().containers.push(name);
+                self.is_open = true;
                 self.peer.says(&open()).await
             }
             Command::Begin(begin) => {
@@ -380,6 +392,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
                     next_message: u32::MAX,
                     next_of_the_other: begin.next_outgoing_id,
                     may_go_to: u32::MAX.wrapping_add(begin.incoming_window),
+                    has_ended: false,
                 };
                 let answer = command(
                     session.channel,
@@ -417,6 +430,9 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
             Command::Detach(_) => panic!("a receiver ends its connection as a whole"),
             Command::End(_) => {
                 let session = self.session(channel).take().unwrap();
+                if session.has_ended {
+                    return true;
+                }
                 self.peer
                     .says(&command(session.channel, 0x17, &[NULL]))
                     .await
@@ -445,7 +461,16 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
     }
 
     async fn hears_a_token_link(&mut self, attach: &Attach<'_>) -> GoesOn {
-        let channel = self.tokens.as_ref().unwrap().channel;
+        let session = self.tokens.as_mut().unwrap();
+        let channel = session.channel;
+        if session.has_ended {
+            return true;
+        }
+        if self.hub.manner().refuses_token_links {
+            session.has_ended = true;
+            let end = command(channel, 0x17, &[&error("amqp:unauthorized-access")]);
+            return self.peer.says(&end).await;
+        }
         let node = |code| described(code, &[&string("$cbs")]);
         // The receiver of our questions has the role `true`, and the sender of the answers a count.
         let (handle, is_receiver, source, target, count) = match attach.role {
@@ -539,7 +564,12 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
             false,
             &answer(question, &int(status)),
         );
-        let behind = std::mem::take(&mut self.hub.manner().behind_an_answer);
+        let mut behind = std::mem::take(&mut self.hub.manner().behind_an_answer);
+        if self.hub.manner().ends_token_sessions {
+            let session = self.tokens.as_mut().unwrap();
+            session.has_ended = true;
+            behind.extend(command(session.channel, 0x17, &[NULL]));
+        }
         self.peer.says(&[answer, behind].concat()).await
     }
 
@@ -854,6 +884,29 @@ impl TokenCredential for Credential {
             let until = OffsetDateTime::from_unix_timestamp(until).unwrap();
             Ok(AccessToken::new(text, until))
         })
+    }
+}
+
+/// It gives one token again and again.
+#[derive(Debug)]
+pub(crate) struct Same;
+
+impl TokenCredential for Same {
+    fn get_token<'this, 'scopes, 'scope, 'options, 'answer>(
+        &'this self,
+        _: &'scopes [&'scope str],
+        _: Option<TokenRequestOptions<'options>>,
+    ) -> Pin<Box<dyn Future<Output = azure_core::Result<AccessToken>> + Send + 'answer>>
+    where
+        Self: 'answer,
+        'this: 'answer,
+        'scopes: 'answer,
+        'scope: 'answer,
+        'options: 'answer,
+    {
+        let runs_out = i64::try_from(START).unwrap() + 36_000;
+        let runs_out = OffsetDateTime::from_unix_timestamp(runs_out).unwrap();
+        Box::pin(async move { Ok(AccessToken::new("same", runs_out)) })
     }
 }
 

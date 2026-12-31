@@ -686,6 +686,66 @@ fn an_answer_that_is_no_message_costs_the_exchange() {
     assert_eq!(line.talk.token_outcome(), expected);
 }
 
+/// Our question has gone out settled, so a word on it is one too many. It does no harm.
+#[test]
+fn a_word_on_our_question_is_passed_over() {
+    let mut line = Line::asked();
+    let accepts = command(
+        HUBS,
+        0x15,
+        &[TRUE, &uint(0), &uint(0), TRUE, &described(0x24, &[])],
+    );
+    line.after(&accepts, &[]);
+    line.after(&piece(9, true, false, &answer("token-1", &int(200))), &[]);
+    assert_eq!(line.talk.token_outcome(), TAKEN);
+}
+
+#[test]
+fn only_the_connection_has_an_open_and_a_close() {
+    for (code, field) in [(0x10, string("hub")), (0x18, NULL.to_vec())] {
+        let mut line = Line::asked();
+        let on_the_session = command(HUBS, code, &[&field]);
+        let found = line.hears(&on_the_session);
+        if code == 0x10 {
+            assert_eq!(found, Err(Fault::BROKEN_ANSWER));
+        } else {
+            // A `close` ends the connection wherever it comes.
+            assert_eq!(found, Err(Fault::of(EndingKind::ClosedWithoutReason)));
+        }
+    }
+}
+
+/// The token has been let go of, and the hub has no link for the next one either.
+#[test]
+fn a_refused_link_is_no_news_if_no_token_waits() {
+    let mut line = Line::opened();
+    line.frames();
+    line.hears(&begin(100)).unwrap();
+    line.frames();
+    line.talk.lets_go_of_the_token();
+    line.after(&attach("c-tokens-0", QUESTIONS, true, NULL, NULL), &[]);
+    line.after(&gives_answers(0), &[]);
+    line.after(
+        &detach(QUESTIONS, &error("amqp:not-found")),
+        &["0: end None"],
+    );
+    assert_eq!(line.talk.token_outcome(), None);
+    // The next one gets a session of its own.
+    line.after(&end(NULL), &[]);
+    line.talk.takes_a_token(token(TOKEN, RUNS_OUT));
+    line.says(&["0: begin None"]);
+}
+
+/// Its time was over before the hub's `open` had come.
+#[test]
+fn a_session_can_be_given_up_before_it_begins() {
+    let mut line = Line::opened();
+    line.talk.gives_the_token_up();
+    line.says(&[]);
+    line.talk.takes_a_token(token(TOKEN, RUNS_OUT));
+    line.says(&["0: begin None"]);
+}
+
 /// The hub's refusal of a link has two parts. The token never goes out.
 #[test]
 fn a_link_that_the_hub_refuses_gets_no_token() {

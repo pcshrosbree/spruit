@@ -41,9 +41,9 @@ pub(crate) struct HubToken {
 }
 
 impl HubToken {
-    /// Whether it is this one.
+    /// Whether it is this one. A credential can name another time for the same text.
     pub(crate) fn is(&self, other: &Self) -> bool {
-        self.runs_out == other.runs_out && self.token.secret() == other.token.secret()
+        self.token.secret() == other.token.secret()
     }
 }
 
@@ -138,6 +138,8 @@ pub(super) struct TokenExchange {
     /// How many tokens have gone out. It is the name of the last one.
     question: u64,
     outcome: Option<TokenOutcome>,
+    /// Whether the last token had gone out when its outcome came. Otherwise, a refusal is none of that token.
+    had_gone_out: bool,
 }
 
 impl TokenExchange {
@@ -165,6 +167,7 @@ impl TokenExchange {
             handing: Handing::Nothing,
             question: 0,
             outcome: None,
+            had_gone_out: false,
         }
     }
 
@@ -181,7 +184,19 @@ impl TokenExchange {
 
     #[cfg(test)]
     pub(super) fn holds_a_token(&self) -> bool {
-        matches!(self.handing, Handing::Waits(_))
+        self.waiting_token().is_some()
+    }
+
+    /// The token that is still to go out.
+    pub(super) const fn waiting_token(&self) -> Option<&HubToken> {
+        match &self.handing {
+            Handing::Waits(token) => Some(token),
+            Handing::Nothing | Handing::IsRefused | Handing::IsOut { .. } => None,
+        }
+    }
+
+    pub(super) const fn had_gone_out(&self) -> bool {
+        self.had_gone_out
     }
 
     /// Whether the hub has just taken a token.
@@ -209,6 +224,7 @@ impl TokenExchange {
         // Without a token under way, a link that ends is no news. The next token gets a new one.
         if !matches!(self.handing, Handing::Nothing) {
             self.outcome = Some(TokenOutcome::NotTaken(fault));
+            self.had_gone_out = matches!(self.handing, Handing::IsOut { .. });
         }
         self.gives_up();
     }
@@ -511,6 +527,7 @@ impl TokenExchange {
                 self.fails(fault);
                 return self.session.next_frame(most);
             }
+            // Memory has run out. No test shows it, since none can make that happen.
             Err(fault) => return Err(fault),
         };
         self.sent = self.sent.wrapping_add(1);

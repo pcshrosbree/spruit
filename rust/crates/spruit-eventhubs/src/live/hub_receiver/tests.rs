@@ -20,7 +20,7 @@ use crate::live::talk::token_exchange::HubToken;
 use crate::live::tests::bytes::{NULL, TRUE};
 use crate::live::tests::frames::{SECRET, command, error, uint};
 use crate::live::tests::speaking_hub::{
-    Credential, NAMESPACE, Peer, SpeakingHub, Way, date, good_tokens, looks, passes, settles,
+    Credential, NAMESPACE, Peer, Same, SpeakingHub, Way, date, good_tokens, looks, passes, settles,
 };
 use crate::live::tests::stand_in::{HandsOver, StandIn};
 
@@ -382,24 +382,295 @@ async fn a_token_that_has_run_out_as_it_comes_is_fetched_once_more() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_good_token_is_used_again_and_a_refused_one_is_not() {
+async fn a_good_token_is_used_again() {
     let hub = hub();
     let credential = Credential::doing(&[Way::GivesFor(3_600)]);
     let tokens = tokens_from(&credential);
-    let first = opens(&hub, &tokens).await.unwrap();
-    let second = opens(&hub, &tokens).await.unwrap();
+    let _first = opens(&hub, &tokens).await.unwrap();
+    let _second = opens(&hub, &tokens).await.unwrap();
     assert_eq!(tokens_of(&hub), ["made-up-token-1", "made-up-token-1"]);
-    drop((first, second));
+}
 
+/// A token that no credential of these tests has given.
+fn held(tokens: &HubTokens, text: &'static str, good_for: Duration) {
+    tokens.was_taken(&HubToken {
+        token: Secret::new(text),
+        runs_out: date() + good_for,
+    });
+}
+
+/// Polls the opening, with all that goes on beside it, until this holds.
+async fn opens_until(
+    mut opening: Pin<&mut impl Future<Output = Result<RealReceiver, Ending>>>,
+    holds: impl Fn() -> bool,
+) {
+    for _ in 0..3_000 {
+        if holds() {
+            return;
+        }
+        let polled = opening
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()));
+        assert!(polled.is_pending());
+        tokio::task::yield_now().await;
+    }
+    panic!("it never came to that");
+}
+
+/// The opening goes on to its end, however many steps that takes.
+async fn ends(
+    mut opening: Pin<&mut impl Future<Output = Result<RealReceiver, Ending>>>,
+) -> Result<RealReceiver, Ending> {
+    for _ in 0..100 {
+        if let Some(end) = looks(opening.as_mut()).await {
+            return end;
+        }
+    }
+    panic!("it never ends");
+}
+
+/// It has been withdrawn, perhaps. A new one goes out on the same connection.
+#[tokio::test(start_paused = true)]
+async fn a_held_token_that_the_hub_refuses_is_followed_by_a_new_one() {
+    let hub = hub();
     hub.manner().statuses = VecDeque::from([401, 200]);
-    let refused = opens(&hub, &tokens).await.err();
-    let expected = Ending {
-        connection: Some(ConnectionNumber(3)),
-        ..ending(EndingKind::TokenRefused, Step::SigningIn, None)
-    };
+    let credential = Credential::doing(&[Way::GivesFor(1_800)]);
+    let tokens = tokens_from(&credential);
+    held(&tokens, "held", HOUR);
+    let mut receiver = opens(&hub, &tokens).await.unwrap();
+    assert_eq!(tokens_of(&hub), ["held", "made-up-token-1"]);
+    assert_eq!(hub.seen().connections, 1);
+    hub.stand_in.gets(0, vec![0]);
+    assert_eq!(call(&mut receiver).await, Some(Ok(vec![0])));
+    // The next receiver gets the new one, although the old one would have lasted longer.
+    let _second = opens(&hub, &tokens).await.unwrap();
+    assert_eq!(tokens_of(&hub)[2..], ["made-up-token-1"]);
+    assert_eq!(credential.calls().len(), 1);
+}
+
+/// Another receiver has brought a second one meanwhile. After the third, it is over.
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_refuses_everything_hears_three_tokens() {
+    let hub = hub();
+    // Each byte is a step of its own, so the test can come between the token and its answer.
+    hub.manner().on_the_way = 1;
+    hub.manner().statuses = VecDeque::from([401]);
+    let credential = Credential::doing(&[Way::GivesFor(3_600)]);
+    let tokens = tokens_from(&credential);
+    held(&tokens, "first", HOUR);
+    let partition = hub.partition(tokens.clone(), room(3));
+    let mut opening = pin!(partition.open(Place::Beginning));
+    opens_until(opening.as_mut(), || hub.seen().tokens.len() == 1).await;
+    held(&tokens, "second", 2 * HOUR);
+    let refused = ends(opening).await.err();
+    let expected = ending(EndingKind::TokenRefused, Step::SigningIn, None);
     assert_eq!(refused, Some(expected));
+    assert_eq!(tokens_of(&hub), ["first", "second", "made-up-token-1"]);
+    assert_eq!(credential.calls().len(), 1);
+}
+
+/// The second one lasts longest. The next receiver doesn't get it all the same.
+#[tokio::test(start_paused = true)]
+async fn each_token_that_a_try_has_used_up_is_let_go_of() {
+    let hub = hub();
+    hub.manner().on_the_way = 1;
+    hub.manner().statuses = VecDeque::from([401, 401, 200]);
+    let credential = Credential::doing(&[Way::GivesFor(1_800)]);
+    let tokens = tokens_from(&credential);
+    held(&tokens, "first", HOUR);
+    let partition = hub.partition(tokens.clone(), room(3));
+    let mut opening = pin!(partition.open(Place::Beginning));
+    opens_until(opening.as_mut(), || hub.seen().tokens.len() == 1).await;
+    held(&tokens, "second", 2 * HOUR);
+    let _receiver = ends(opening).await.unwrap();
+    assert_eq!(tokens_of(&hub), ["first", "second", "made-up-token-1"]);
+    let next = tokens.for_an_opening(&[]).await.unwrap();
+    assert_eq!(next.token.token.secret(), "made-up-token-1");
+}
+
+/// Another token wouldn't help.
+#[tokio::test(start_paused = true)]
+async fn another_no_than_a_refused_token_ends_the_try() {
+    let hub = hub();
+    hub.manner().statuses = VecDeque::from([404, 200]);
+    let tokens = good_tokens();
+    held(&tokens, "held", HOUR);
+    let refused = opens(&hub, &tokens).await.err();
+    let expected = ending(EndingKind::NotFound, Step::SigningIn, None);
+    assert_eq!(refused, Some(expected));
+    assert_eq!(tokens_of(&hub), ["held"]);
+    // It says nothing about the token.
     let _receiver = opens(&hub, &tokens).await.unwrap();
-    assert_eq!(tokens_of(&hub)[2..], ["made-up-token-1", "made-up-token-2"]);
+    assert_eq!(tokens_of(&hub), ["held", "held"]);
+}
+
+/// The other one's hub has refused it, after this one got it and before it went out.
+#[tokio::test(start_paused = true)]
+async fn a_token_that_another_receiver_shares_does_not_go_out_once_it_is_refused() {
+    let hub = hub();
+    hub.manner().on_the_way = 1;
+    let credential = Credential::doing(&[Way::GivesFor(3_600)]);
+    let tokens = tokens_from(&credential);
+    held(&tokens, "held", HOUR);
+    let shared = tokens.for_an_opening(&[]).await.unwrap().token;
+    let partition = hub.partition(tokens.clone(), room(3));
+    let mut opening = pin!(partition.open(Place::Beginning));
+    opens_until(opening.as_mut(), || hub.seen().connections == 1).await;
+    assert_eq!(tokens_of(&hub), [""; 0]);
+    tokens.was_refused(&shared);
+    assert!(ends(opening).await.is_ok());
+    assert_eq!(tokens_of(&hub), ["made-up-token-1"]);
+}
+
+/// The credential has a memory of its own, and gives the same one again.
+#[tokio::test(start_paused = true)]
+async fn the_same_token_once_more_ends_the_try() {
+    let hub = hub();
+    hub.manner().statuses = VecDeque::from([401, 200]);
+    let credential = Credential::doing(&[Way::GivesFor(3_600)]);
+    let tokens = tokens_from(&credential);
+    // The credential's first one.
+    held(&tokens, "made-up-token-1", HOUR);
+    let refused = opens(&hub, &tokens).await.err();
+    let expected = ending(EndingKind::TokenRefused, Step::SigningIn, None);
+    assert_eq!(refused, Some(expected));
+    assert_eq!(tokens_of(&hub), ["made-up-token-1"]);
+    let _receiver = opens(&hub, &tokens).await.unwrap();
+    assert_eq!(tokens_of(&hub)[1..], ["made-up-token-2"]);
+}
+
+/// The hub refuses it for a while alone. A later opening may go out with it, since the credential gives it again.
+#[tokio::test(start_paused = true)]
+async fn a_later_opening_may_use_a_refused_token_that_the_credential_gives_again() {
+    let hub = hub();
+    hub.manner().statuses = VecDeque::from([200, 401, 200]);
+    let tokens = HubTokens::new(Arc::new(Same), date);
+    let _first = opens(&hub, &tokens).await.unwrap();
+    // It is held now. In the same try, the credential has no other one.
+    let refused = opens(&hub, &tokens).await.err();
+    assert_eq!(refused.map(|it| it.kind), Some(EndingKind::TokenRefused));
+    assert_eq!(tokens_of(&hub), ["same", "same"]);
+    let _third = opens(&hub, &tokens).await.unwrap();
+    assert_eq!(tokens_of(&hub), ["same", "same", "same"]);
+}
+
+/// Another receiver's hub refuses it before it goes out. The next attempt fetches a new one.
+#[tokio::test(start_paused = true)]
+async fn a_renewal_does_not_send_a_token_that_was_refused_meanwhile() {
+    let hub = hub();
+    hub.manner().on_the_way = 1;
+    let credential = Credential::doing(&[Way::GivesFor(3_600)]);
+    let tokens = tokens_from(&credential);
+    let partition = hub.partition(tokens.clone(), room(3));
+    let _receiver = ends(pin!(partition.open(Place::Beginning))).await.unwrap();
+    held(&tokens, "newer", 2 * HOUR);
+    let newer = tokens.for_an_opening(&[]).await.unwrap().token;
+    let last_step = Duration::from_secs(5);
+    passes(55 * MINUTE - last_step).await;
+    tokio::time::advance(last_step).await;
+    // The receiver has it after one turn, and its links aren't there yet. The time of the next fetch below shows that this attempt has failed.
+    tokio::task::yield_now().await;
+    tokens.was_refused(&newer);
+    passes(MINUTE).await;
+    assert_eq!(tokens_of(&hub), ["made-up-token-1", "made-up-token-2"]);
+    assert_eq!(call_times(&credential), [0, 3_330]);
+}
+
+/// The 30 seconds stand still while the credential is asked, and go on behind it.
+#[tokio::test(start_paused = true)]
+async fn a_try_waits_for_its_second_token() {
+    let four = Way::GivesAfter(4 * MINUTE, 3_600);
+    let kind = |kind| Some(ending(kind, Step::SigningIn, None));
+    for (way, status, waits, expected) in [
+        (four, 200, 4 * MINUTE, None),
+        // The hub never answers the second one.
+        (
+            four,
+            0,
+            4 * MINUTE + seconds(30),
+            kind(EndingKind::OpeningTookTooLong),
+        ),
+        (Way::Fails, 200, Duration::ZERO, kind(EndingKind::NoToken)),
+    ] {
+        let hub = hub();
+        hub.manner().statuses = VecDeque::from([401, status]);
+        let tokens = HubTokens::new(Credential::doing(&[way]), date);
+        held(&tokens, "held", 10 * HOUR);
+        let partition = hub.partition(tokens, room(3));
+        let mut opening = pin!(partition.open(Place::Beginning));
+        if !waits.is_zero() {
+            assert!(looks(opening.as_mut()).await.is_none());
+            passes(waits - seconds(1)).await;
+            assert!(looks(opening.as_mut()).await.is_none());
+            passes(seconds(1)).await;
+        }
+        assert_eq!(looks(opening).await.unwrap().err(), expected);
+    }
+}
+
+/// Whoever opens the receiver has a limit, and drops the opening then.
+#[tokio::test(start_paused = true)]
+async fn a_try_has_no_limit_while_the_credential_is_silent() {
+    let hub = hub();
+    hub.manner().statuses = VecDeque::from([401, 200]);
+    let tokens = HubTokens::new(Credential::doing(&[Way::IsSilent]), date);
+    held(&tokens, "held", 10 * HOUR);
+    let partition = hub.partition(tokens, room(3));
+    let mut opening = Box::pin(partition.open(Place::Beginning));
+    assert!(looks(opening.as_mut()).await.is_none());
+    passes(20 * MINUTE).await;
+    assert!(looks(opening.as_mut()).await.is_none());
+    drop(opening);
+    settles().await;
+    assert_eq!(hub.seen().are_there, 0);
+}
+
+/// Ten seconds have gone by as the hub refuses the first token, so the second one has twenty.
+#[tokio::test(start_paused = true)]
+async fn the_time_before_a_refusal_counts() {
+    let hub = hub();
+    // Each byte is a step of its own, so the test can come between the token and its answer.
+    hub.manner().on_the_way = 1;
+    hub.manner().statuses = VecDeque::from([401, 0]);
+    let tokens = good_tokens();
+    held(&tokens, "held", HOUR);
+    let partition = hub.partition(tokens, room(3));
+    let mut opening = pin!(partition.open(Place::Beginning));
+    opens_until(opening.as_mut(), || hub.seen().tokens.len() == 1).await;
+    tokio::time::advance(seconds(10)).await;
+    opens_until(opening.as_mut(), || hub.seen().tokens.len() == 2).await;
+    passes(seconds(19)).await;
+    assert!(looks(opening.as_mut()).await.is_none());
+    passes(seconds(1)).await;
+    let end = looks(opening).await.unwrap().err();
+    let expected = ending(EndingKind::OpeningTookTooLong, Step::SigningIn, None);
+    assert_eq!(end, Some(expected));
+}
+
+/// That says nothing of the token, which never went out.
+#[tokio::test(start_paused = true)]
+async fn a_hub_without_a_link_for_tokens_refuses_none() {
+    let hub = hub();
+    hub.manner().refuses_token_links = true;
+    let credential = Credential::doing(&[Way::GivesFor(3_600)]);
+    let tokens = tokens_from(&credential);
+    held(&tokens, "held", 2 * HOUR);
+    let refused = opens(&hub, &tokens).await.err();
+    let kinds = refused.map(|ending| (ending.kind, ending.step));
+    assert_eq!(kinds, Some((EndingKind::TokenRefused, Step::SigningIn)));
+    hub.manner().refuses_token_links = false;
+    hub.manner().ends_token_sessions = true;
+    let _receiver = opens(&hub, &tokens).await.unwrap();
+    assert_eq!(tokens_of(&hub), ["held"]);
+    // Nor at a renewal.
+    hub.manner().refuses_token_links = true;
+    held(&tokens, "newer", 4 * HOUR);
+    passes(2 * HOUR).await;
+    assert_eq!(tokens_of(&hub), ["held"]);
+    hub.manner().refuses_token_links = false;
+    passes(MINUTE).await;
+    assert_eq!(tokens_of(&hub), ["held", "newer"]);
+    assert_eq!(credential.calls(), []);
 }
 
 /// The hub ends the receiver in the same bytes in which it opens it. That is an open receiver with an ending, as if the two had come apart.
@@ -434,7 +705,7 @@ async fn a_message_counts_although_the_end_came_with_it() {
     assert_eq!(call(&mut receiver).await, Some(Err(expected)));
 }
 
-/// Another receiver has renewed it, and its hub took it. If ours refuses it, nobody tries with it again. After any other answer, it stays.
+/// Another receiver has renewed it, and its hub took it. If ours refuses it, it isn't held any longer. After any other answer, it stays.
 #[tokio::test(start_paused = true)]
 async fn a_held_token_that_is_refused_at_a_renewal_goes_too() {
     for (status, third, calls) in [(401, "made-up-token-2", 2), (500, "made-up-other", 1)] {
@@ -443,10 +714,7 @@ async fn a_held_token_that_is_refused_at_a_renewal_goes_too() {
         let credential = Credential::doing(&[Way::GivesFor(3_600)]);
         let tokens = tokens_from(&credential);
         let _receiver = opens(&hub, &tokens).await.unwrap();
-        tokens.was_taken(&HubToken {
-            token: Secret::new("made-up-other"),
-            runs_out: date() + 2 * HOUR,
-        });
+        held(&tokens, "made-up-other", 2 * HOUR);
         passes(HOUR).await;
         assert_eq!(tokens_of(&hub), ["made-up-token-1", "made-up-other", third]);
         assert_eq!(credential.calls().len(), calls);
@@ -554,10 +822,13 @@ async fn a_token_with_little_time_is_followed_by_a_pause() {
     let hub = hub();
     let credential =
         Credential::doing(&[Way::GivesFor(100), Way::GivesFor(200), Way::GivesFor(3_600)]);
-    let _receiver = opens(&hub, &tokens_from(&credential)).await.unwrap();
+    let tokens = tokens_from(&credential);
+    let _receiver = opens(&hub, &tokens).await.unwrap();
     settles().await;
-    // The hub has taken the second one, so what follows is no pause after a failure.
     assert_eq!(tokens_of(&hub), ["made-up-token-1", "made-up-token-2"]);
+    // The hub has taken the second one, so what follows is no pause after a failure.
+    let shared = tokens.for_an_opening(&[]).await.unwrap().token;
+    assert_eq!(shared.runs_out, date() + seconds(200));
     passes(2 * MINUTE).await;
     assert_eq!(call_times(&credential), [0, 0, 30]);
 }

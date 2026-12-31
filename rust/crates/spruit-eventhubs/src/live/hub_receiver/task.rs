@@ -15,7 +15,7 @@ use super::desk::Desk;
 use super::line::{Broken, Line, Moved};
 use super::renewal::{Due, Renewal};
 use crate::live::hub::{Ending, EndingKind, Step};
-use crate::live::hub_tokens::HubTokens;
+use crate::live::hub_tokens::{Given, HubTokens};
 use crate::live::talk::event_link::Wanted;
 use crate::live::talk::token_exchange::{HubToken, TokenOutcome};
 use crate::live::talk::written::Written;
@@ -58,7 +58,7 @@ impl<D: Dial> Task<D> {
         let progress = self.desk.progress();
         let failed = |kind| progress.ending(kind, None);
         // It has no limit of its own: whoever opens the receiver has one for all tries, and drops the opening then.
-        let token = self.tokens.for_an_opening().await.map_err(failed)?;
+        let Given { token, is_fresh } = self.tokens.for_an_opening(&[]).await.map_err(failed)?;
         let began = Instant::now();
         let ends_at = began.checked_add(LONGEST_TRY).unwrap_or(began);
         let bytes = timeout_at(ends_at, self.dial.dial(progress))
@@ -70,7 +70,13 @@ impl<D: Dial> Task<D> {
         Ok(Talking {
             line,
             talk: Talk::new(self.names, self.wanted, token.clone(), now),
-            opening: Some(Opening { ends_at, token }),
+            opening: Some(Opening {
+                ends_at,
+                token,
+                is_fresh,
+                refused: Vec::new(),
+                asks_since: None,
+            }),
             renewal: None,
             fetch: None,
             tokens: self.tokens,
@@ -82,11 +88,24 @@ impl<D: Dial> Task<D> {
 /// An opening that isn't done.
 struct Opening {
     ends_at: Instant,
-    /// The one that it began with.
+    /// The one that the hub has to take now.
     token: HubToken,
+    /// Whether it was fetched for this try.
+    is_fresh: bool,
+    /// The ones before it in this try, two at most.
+    refused: Vec<HubToken>,
+    /// Since when it has been waiting for the credential, once the hub has refused its token. The try's time stands still.
+    asks_since: Option<Instant>,
 }
 
-type Fetch = Pin<Box<dyn Future<Output = Option<HubToken>> + Send>>;
+impl Opening {
+    /// When it has to be done. While the credential is asked, only whoever opens the receiver has a limit.
+    fn limit(&self) -> Option<Instant> {
+        self.asks_since.is_none().then_some(self.ends_at)
+    }
+}
+
+type Fetch = Pin<Box<dyn Future<Output = Result<Given, EndingKind>> + Send>>;
 
 /// A connection, from the login on.
 struct Talking<B> {
@@ -96,7 +115,7 @@ struct Talking<B> {
     opening: Option<Opening>,
     /// `None` until the hub has taken the first token.
     renewal: Option<Renewal>,
-    /// Of the next token.
+    /// Of the next token, for the opening or for a renewal.
     fetch: Option<Fetch>,
     tokens: HubTokens,
     desk: Arc<Desk>,
@@ -107,7 +126,7 @@ enum Came {
     /// The desk has something new, or it is time to look.
     ALook,
     Bytes(Result<Moved, Broken>),
-    Token(Option<HubToken>),
+    Token(Result<Given, EndingKind>),
 }
 
 impl<B: AsyncRead + AsyncWrite + Unpin> Talking<B> {
@@ -131,10 +150,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin> Talking<B> {
                 Came::ALook | Came::Bytes(Ok(Moved::Wrote)) => Ok(()),
                 Came::Bytes(Ok(Moved::Read)) => self.hears(Instant::now()),
                 Came::Bytes(Err(Broken)) => Err(Fault::of(EndingKind::ConnectionFailed)),
-                Came::Token(token) => {
-                    self.token_came(token);
-                    Ok(())
-                }
+                Came::Token(token) => self.token_came(token, Instant::now()),
             };
             if let Err(fault) = done {
                 return Some(self.ending(fault));
@@ -150,10 +166,11 @@ impl<B: AsyncRead + AsyncWrite + Unpin> Talking<B> {
         if is_over(self.line.end_of_the_wait()) {
             return Err(Fault::of(EndingKind::ConnectionFailed));
         }
-        if is_over(self.opening.as_ref().map(|opening| opening.ends_at)) {
+        if is_over(self.opening.as_ref().and_then(Opening::limit)) {
             return Err(Fault::of(EndingKind::OpeningTookTooLong));
         }
         self.renews(now);
+        self.sends_no_refused_token(now)?;
         self.talk.wants(self.desk.goal());
         if self.line.is_free()
             && let Some(frame) = self.talk.next_frame(now)?
@@ -171,7 +188,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin> Talking<B> {
         let moments = [
             self.talk.wakes_at(self.line.is_free()),
             self.line.end_of_the_wait(),
-            self.opening.as_ref().map(|opening| opening.ends_at),
+            self.opening.as_ref().and_then(Opening::limit),
             renewal,
         ];
         // The connection's silence always has an end.
@@ -194,17 +211,58 @@ impl<B: AsyncRead + AsyncWrite + Unpin> Talking<B> {
         }
     }
 
-    fn token_came(&mut self, token: Option<HubToken>) {
-        self.fetch = None;
-        let Some(renewal) = &mut self.renewal else {
-            return;
-        };
-        if let Some(token) = token {
-            self.talk.takes_a_token(token.clone());
-            renewal.goes_to_the_hub(token);
-        } else {
-            renewal.has_failed(Instant::now());
+    /// Another receiver's hub can have refused the token since this one got it.
+    fn sends_no_refused_token(&mut self, now: Instant) -> Result<(), Fault> {
+        let is_refused = |token: &HubToken| self.tokens.is_refused(token);
+        if !self.talk.waiting_token().is_some_and(is_refused) {
+            return Ok(());
         }
+        self.talk.lets_go_of_the_token();
+        if let Some(renewal) = &mut self.renewal {
+            renewal.has_failed(now);
+            return Ok(());
+        }
+        self.asks_for_another(Fault::of(EndingKind::TokenRefused), now)
+    }
+
+    /// The hub has refused the token of the opening. If that wasn't fetched for this try, another one can help (ITEM-25).
+    fn asks_for_another(&mut self, fault: Fault, now: Instant) -> Result<(), Fault> {
+        let Some(opening) = &mut self.opening else {
+            return Err(fault);
+        };
+        self.tokens.was_refused(&opening.token);
+        if opening.is_fresh {
+            return Err(fault);
+        }
+        opening.refused.push(opening.token.clone());
+        opening.asks_since = Some(now);
+        let (tokens, refused) = (self.tokens.clone(), opening.refused.clone());
+        self.fetch = Some(Box::pin(
+            async move { tokens.for_an_opening(&refused).await },
+        ));
+        Ok(())
+    }
+
+    fn token_came(&mut self, given: Result<Given, EndingKind>, now: Instant) -> Result<(), Fault> {
+        self.fetch = None;
+        if let Some(renewal) = &mut self.renewal {
+            if let Ok(Given { token, .. }) = given {
+                self.talk.takes_a_token(token.clone());
+                renewal.goes_to_the_hub(token);
+            } else {
+                renewal.has_failed(now);
+            }
+        } else if let Some(opening) = &mut self.opening
+            && let Some(since) = opening.asks_since.take()
+        {
+            let Given { token, is_fresh } = given.map_err(Fault::of)?;
+            let waited = now.saturating_duration_since(since);
+            opening.ends_at = opening.ends_at.checked_add(waited).unwrap_or(now);
+            opening.token = token.clone();
+            opening.is_fresh = is_fresh;
+            self.talk.takes_a_token(token);
+        }
+        Ok(())
     }
 
     /// Something new has come.
@@ -238,12 +296,23 @@ impl<B: AsyncRead + AsyncWrite + Unpin> Talking<B> {
                 }
             }
             // The first one. Without it, nothing opens.
-            (TokenOutcome::NotTaken(fault), None) => return Err(fault),
+            (TokenOutcome::NotTaken(fault), None) => {
+                if fault.kind != EndingKind::TokenRefused {
+                    return Err(fault);
+                }
+                if !self.talk.token_had_gone_out() {
+                    // The hub refuses all tokens on this link, and none of them more than another.
+                    self.opening = None;
+                    return Err(fault);
+                }
+                return self.asks_for_another(fault, now);
+            }
             // The read goes on with the one that the hub has.
             (TokenOutcome::NotTaken(fault), Some(renewal)) => {
                 // Another receiver's hub can have taken it, so it is the one that is held.
                 if let Some(token) = renewal.has_failed(now)
                     && fault.kind == EndingKind::TokenRefused
+                    && self.talk.token_had_gone_out()
                 {
                     self.tokens.was_refused(&token);
                 }
@@ -341,7 +410,7 @@ const fn is_by_the_hub(kind: EndingKind) -> bool {
     }
 }
 
-async fn fetched(fetch: &mut Option<Fetch>) -> Option<HubToken> {
+async fn fetched(fetch: &mut Option<Fetch>) -> Result<Given, EndingKind> {
     match fetch {
         Some(fetch) => fetch.await,
         None => pending().await,
