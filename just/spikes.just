@@ -51,6 +51,7 @@ spikes-cases-check:
     {{ spikes_python }} spikes/capture-cases/check_hub_answer_cases.py
     {{ spikes_python }} spikes/capture-cases/check_envelope_cases.py
     {{ spikes_python }} spikes/capture-cases/check_counting_lists.py
+    {{ spikes_python }} spikes/capture-cases/check_checker_lists.py
     {{ spikes_python }} spikes/capture-cases/check_pairs.py
     {{ spikes_python }} spikes/capture-cases/check_page_cases.py
 

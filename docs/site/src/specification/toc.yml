@@ -12,6 +12,8 @@
   href: ../../../../spec/envelopes.md
 - name: "Counting"
   href: ../../../../spec/counting.md
+- name: "The check"
+  href: ../../../../spec/check.md
 - name: "Models"
   items:
   - name: "A model of the merge rules"
