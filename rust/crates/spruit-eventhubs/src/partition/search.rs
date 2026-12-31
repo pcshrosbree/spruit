@@ -3,12 +3,16 @@
 //! The search goes by the events as they are stored, since a fault in one before the start does no harm, unless it is one that
 //! the search has to judge. The event that is due is then judged in full, like every one behind it.
 
+#[cfg(feature = "storage")]
+use std::fmt;
 use std::time::SystemTime;
 
 use super::files_error::{FilesError, Group, MOST_UNREAD_FILES, safe_names};
 use super::listed_file::{Content, ListedFile};
 use super::resume::Resume;
 use super::{FilesRead, Gap, GapReason, OpenFile, Ready};
+#[cfg(feature = "storage")]
+use crate::Timestamp;
 use crate::capture::batch::{Batch, Event as StoredEvent, push_row};
 use crate::capture::limits::Limits;
 use crate::capture_file::FileEvents;
@@ -42,6 +46,42 @@ pub(crate) enum Start {
     },
     /// At a checkpoint that names an event.
     Resume(Resume),
+}
+
+/// The last event of the files, or of what is in hand of them. The hub has had it too, if the two have one history.
+#[cfg(feature = "storage")]
+pub(crate) struct LastInTheFiles {
+    pub(crate) sequence_number: i64,
+    /// `None` if it can't be used. The number still counts.
+    pub(crate) enqueued_time: Option<Timestamp>,
+    pub(crate) offset: String,
+}
+
+/// Without the offset: it can be any text.
+#[cfg(feature = "storage")]
+impl fmt::Debug for LastInTheFiles {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LastInTheFiles")
+            .field("sequence_number", &self.sequence_number)
+            .field("enqueued_time", &self.enqueued_time)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "storage")]
+impl LastInTheFiles {
+    fn of(event: StoredEvent<'_>) -> Result<Self, FilesError> {
+        let mut offset = String::new();
+        offset
+            .try_reserve(event.offset().len())
+            .map_err(|_| ReadError::OutOfMemory)?;
+        offset.push_str(event.offset());
+        Ok(Self {
+            sequence_number: event.sequence_number(),
+            enqueued_time: enqueued_time(event),
+            offset,
+        })
+    }
 }
 
 /// An event in a file that is open at its block.
@@ -158,6 +198,29 @@ impl<'f> FilesRead<'f> {
                 Err(error)
             }
         }
+    }
+
+    /// The last event of the files. To be asked once a start at a number has found none from there on.
+    #[cfg(feature = "storage")]
+    pub(super) fn last_event(&mut self) -> Result<Option<LastInTheFiles>, FilesError> {
+        self.finds_the_last().map_err(|error| self.described(error))
+    }
+
+    #[cfg(feature = "storage")]
+    fn finds_the_last(&mut self) -> Result<Option<LastInTheFiles>, FilesError> {
+        for (index, file) in self.files.iter().enumerate().rev() {
+            let mut place = self.open(index, file)?;
+            let mut last = None;
+            while place.read_block()? {
+                if let Some(event) = place.stored().events().last() {
+                    last = Some(LastInTheFiles::of(event)?);
+                }
+            }
+            if last.is_some() {
+                return Ok(last);
+            }
+        }
+        Ok(None)
     }
 
     /// The event with exactly this offset, and with this number if one is given. Nothing else of the events before it counts, and a

@@ -59,6 +59,21 @@ where
         }
     }
 
+    /// The same, if whoever has this read opened knows already how far the partition goes. The hub is opened at once.
+    pub(crate) fn at_a_found_number(
+        partition: P,
+        number: NumberStart,
+        max_map_entries: u64,
+        answer_time: Duration,
+        access: HubAccess,
+    ) -> Self {
+        let from = LiveStart::Earliest;
+        Self {
+            number: Some(number),
+            ..Self::new(partition, from, max_map_entries, answer_time, access)
+        }
+    }
+
     /// Asks how far the partition goes. The hub is opened only after that.
     pub(super) async fn looks_for_the_start(&mut self, start: SoughtStart) {
         let question =

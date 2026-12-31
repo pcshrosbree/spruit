@@ -1,0 +1,966 @@
+//! A read of the files and the hub that starts at a sequence number, up to its first event (decision 0164): what the hub is asked, what an answer
+//! means for the files, and which source has the first event. The shared cases show the rest.
+//!
+//! In most of these tests the read starts at 3, and the files hold 5 and 6 behind that.
+
+use std::fmt::Write as _;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::time::{Instant, timeout_at};
+
+use super::Files;
+use super::made_files::FileMaker;
+use crate::capture::limits::Limits;
+use crate::event::position::EventPosition;
+use crate::live::hub::{EndingKind, Place, Step};
+use crate::live::hub_question::NoRange;
+use crate::live::live_read::LiveReadError;
+use crate::live::number_start::SoughtStart;
+use crate::live::tests::hub_question_tests::a_panic;
+use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
+use crate::live::tests::stand_in::questions::{Answer, range, range_at};
+use crate::live::tests::stand_in::{HandsOver, StandIn};
+use crate::live::tests::strategies::{Call, Noting, asking};
+use crate::partition::FilesRead;
+use crate::partition::join::{Look, look};
+use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
+use crate::partition::listed_file::ListedFile;
+use crate::partition::search::Start;
+use crate::question::PartitionRange;
+
+const ANSWER_TIME: Duration = Duration::from_secs(10);
+const SECOND: Duration = Duration::from_secs(1);
+const NEVER: Answer = Ok(PartitionRange::NeverHadAnEvent);
+/// No other try can help.
+const REFUSED: Answer = Err(NoRange::RightRefused);
+/// Another one can.
+const BUSY: Answer = Err(NoRange::TooBusy);
+
+struct Stage {
+    hub: StandIn,
+    read: JoinedRead<'static, StandIn>,
+    strategy: Arc<Noting>,
+    /// The last error.
+    error: Option<JoinedReadError>,
+}
+
+impl Stage {
+    /// A read at this number, of files with one block each. The hub has had the events up to `newest`, and still holds those from `oldest` on.
+    fn new(number: i64, files: &[&[i64]], [oldest, newest]: [i64; 2]) -> Self {
+        let files = files.iter().map(|numbers| {
+            let events = numbers.iter();
+            json!([events
+                .map(|number| event(*number, Some(time_of(*number))))
+                .collect::<Vec<_>>()])
+        });
+        Self::with(number, files, [oldest, newest])
+    }
+
+    /// The same with the blocks of each file.
+    fn with(
+        number: i64,
+        blocks: impl IntoIterator<Item = Value>,
+        [oldest, newest]: [i64; 2],
+    ) -> Self {
+        let maker = FileMaker::new();
+        let files = blocks
+            .into_iter()
+            .map(|blocks| maker.make(&json!({ "blocks": blocks, "fault": null })));
+        // The read borrows them, and the test is over before that matters.
+        let files: &'static Files = Box::leak(Box::new(Files::with_states(files)));
+        let listed: &'static [ListedFile<'static>] = files.listed().leak();
+        let hub = StandIn::new(HandsOver::All, 100);
+        for number in 0..=newest {
+            hub.gets(number, message(number));
+        }
+        hub.removes_up_to(oldest - 1);
+        let strategy = Noting::waiting([]);
+        let read = JoinedRead::at_a_number(
+            FilesRead::new(listed, Start::AtNumber(number), Limits::default()),
+            SoughtStart::at(Some(number)).unwrap(),
+            hub.clone(),
+            10,
+            ANSWER_TIME,
+            asking(Arc::clone(&strategy), None),
+        );
+        Self {
+            hub,
+            read,
+            strategy,
+            error: None,
+        }
+    }
+
+    /// What comes while the program waits for so long: each event with the first letter of its origin, each gap item with its two events, each switch, and
+    /// the kind of the error.
+    async fn waits(&mut self, time: Duration) -> String {
+        let end = Instant::now() + time;
+        let mut words = String::new();
+        loop {
+            let next = match timeout_at(end, self.read.next()).await {
+                Ok(next) => Some(next),
+                Err(_) => {
+                    match pin!(self.read.next()).poll(&mut Context::from_waker(Waker::noop())) {
+                        Poll::Ready(next) => Some(next),
+                        Poll::Pending => None,
+                    }
+                }
+            };
+            match next {
+                None | Some(None) => return words,
+                Some(Some(Ok(item))) => written(&item, &mut words),
+                Some(Some(Err(error))) => {
+                    let debug = format!("{error:?}, {error}");
+                    assert!(!debug.contains("secret"), "an offset is the program's data");
+                    words += kind_of(&error);
+                    self.error = Some(error);
+                }
+            }
+        }
+    }
+
+    async fn now(&mut self) -> String {
+        self.waits(Duration::ZERO).await
+    }
+
+    fn says(&self, answers: impl IntoIterator<Item = Answer>) {
+        self.hub.is_told_to_say(answers);
+    }
+
+    /// The hub was opened, and asked, so often.
+    fn asked(&self) -> (u64, usize) {
+        (self.hub.openings(), self.hub.questions())
+    }
+
+    fn error(&self) -> String {
+        self.error.as_ref().unwrap().to_string()
+    }
+}
+
+fn event(number: i64, time: Option<i64>) -> Value {
+    json!([number, time, number.to_string()])
+}
+
+fn written(item: &JoinedItem, words: &mut String) {
+    let number = |event: Option<EventPosition>| {
+        event.map_or_else(|| "-".to_owned(), |event| event.sequence_number.to_string())
+    };
+    match item {
+        JoinedItem::Events { origin, events } => {
+            let letter = match origin {
+                Origin::Files => 'f',
+                Origin::Live => 'l',
+            };
+            for event in events.events() {
+                write!(words, "{}{letter} ", event.sequence_number()).unwrap();
+            }
+        }
+        JoinedItem::Gap(gap) => {
+            let (last, next) = (number(gap.last_known), number(gap.next_found));
+            write!(words, "{}[{last}..{next}] ", gap.reason.word()).unwrap();
+        }
+        JoinedItem::ModeChange(change) => write!(words, "live-at-{} ", change.reference).unwrap(),
+    }
+}
+
+fn kind_of(error: &JoinedReadError) -> &'static str {
+    match error {
+        JoinedReadError::Files(_) => "files",
+        JoinedReadError::Hub(LiveReadError::NotStarted { .. }) => "not-started",
+        JoinedReadError::Hub(LiveReadError::Message(_)) => "hubs-event",
+        JoinedReadError::Hub(LiveReadError::StrategyPanicked(_)) => "panic",
+        JoinedReadError::Hub(_) => "hub",
+        JoinedReadError::NoAnswer { .. } => "no-answer",
+        JoinedReadError::TwoEvents { .. } => "two-events",
+        JoinedReadError::TwoEventsOneWithoutOffset { .. } => "two-events-one-offset",
+        JoinedReadError::TwoHistories { .. } => "two-histories",
+        JoinedReadError::HubBehindTheFiles { .. } => "hub-behind",
+        JoinedReadError::HubLacksTheLast { .. } => "hub-lacks-the-last",
+        JoinedReadError::WouldMiss { .. } => "would-miss",
+    }
+}
+
+/// The hub's newest event is this one of the tests' own.
+fn names(oldest: i64, newest: i64) -> Answer {
+    range_at(oldest, newest, time_of(newest))
+}
+
+/// The reader can't use the time of this message.
+fn without_a_time(number: i64) -> Vec<u8> {
+    let mut message = message(number);
+    let mut names = message.array_windows::<19>();
+    let at = names.position(|name| name == b"x-opt-enqueued-time");
+    message[at.unwrap()] = b'y';
+    message
+}
+
+/// Nor the offset of this one, which has another time than the tests' own.
+fn another_without_an_offset(number: i64) -> Vec<u8> {
+    let mut message = message_with(number, 77, "secret");
+    let mut names = message.array_windows::<12>();
+    let at = names.position(|name| name == b"x-opt-offset");
+    message[at.unwrap()] = b'y';
+    message
+}
+
+#[test]
+fn the_hubs_oldest_number_says_whether_the_hub_is_opened() {
+    for (oldest, expected) in [
+        (Some(6), Look::No),
+        (Some(5), Look::ToCompare),
+        (Some(4), Look::ForEarlierOnes),
+        (None, Look::ForEarlierOnes),
+    ] {
+        assert_eq!(look(5, oldest), expected, "{oldest:?}");
+    }
+}
+
+// What the files say.
+
+#[tokio::test(start_paused = true)]
+async fn a_number_that_the_files_hold_needs_nothing_from_the_hub() {
+    let mut stage = Stage::new(5, &[&[1, 2], &[5, 6]], [0, 6]);
+    stage.hub.answers_no_question();
+    let item = stage.read.next().await.unwrap().unwrap();
+    let mut words = String::new();
+    written(&item, &mut words);
+    assert_eq!((&*words, stage.asked()), ("5f 6f ", (0, 0)));
+    assert_eq!(stage.now().await, "live-at-6 ");
+}
+
+/// The files hold nothing below 3, but the hub does.
+#[tokio::test(start_paused = true)]
+async fn the_files_own_gap_item_waits_for_the_hub_and_goes_if_that_has_the_number() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [0, 6]);
+    stage.hub.answers_no_question();
+    assert_eq!(stage.waits(SECOND).await, "");
+    stage.hub.answers_questions();
+    assert_eq!(stage.now().await, "3l 4l 5l 6l ");
+    assert_eq!(stage.asked(), (1, 1));
+    assert_eq!(stage.hub.places(), [Place::AtNumber(3)]);
+}
+
+/// Neither its time nor a later event of the hub's helps. The hub could still hold 3, so no gap item says that it has gone.
+#[tokio::test(start_paused = true)]
+async fn a_first_event_of_the_files_that_cannot_be_used_ends_the_read_and_asks_nothing() {
+    for blocks in [
+        json!([[event(5, None)]]),
+        json!([[json!([5, time_of(5), null])]]),
+    ] {
+        let mut stage = Stage::with(3, [blocks], [0, 6]);
+        assert_eq!(stage.now().await, "files");
+        assert_eq!(stage.asked(), (0, 0));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn files_without_an_event_leave_the_start_to_the_hub() {
+    for files in [&[][..], &[&[][..]]] {
+        let mut stage = Stage::new(3, files, [4, 6]);
+        assert_eq!(stage.now().await, "start-unavailable[-..4] 4l 5l 6l ");
+        assert_eq!(stage.asked(), (1, 2));
+    }
+}
+
+/// Every set of the numbers 1 to 5 in the files, with every start, beside every hub that has come as far as they have. What comes first is worked out here
+/// from what the two hold, by the sentences of the specification alone.
+#[tokio::test(start_paused = true)]
+async fn the_first_event_is_the_least_that_either_source_holds() {
+    let mut count = 0;
+    for set in 0_u8..32 {
+        let files: Vec<i64> = (1..=5)
+            .filter(|number| set & (1 << (number - 1)) != 0)
+            .collect();
+        let last = files.last().copied().unwrap_or(0);
+        for (newest, number) in (last..=6).flat_map(|newest| (0..=7).map(move |it| (newest, it))) {
+            for oldest in 0..=newest + 1 {
+                let mut stage = Stage::new(number, &[&files], [oldest, newest]);
+                // Each read has a turn of the runtime to itself.
+                tokio::task::yield_now().await;
+                let words = stage.now().await;
+                let in_files = files.iter().copied().find(|it| *it >= number);
+                let in_hub = Some(number.max(oldest)).filter(|it| *it <= newest);
+                // A hub that holds nothing names its last event as the oldest one.
+                let named = oldest.min(newest);
+                let (first, origin) = match (in_files, in_hub) {
+                    (Some(file), Some(hub)) if hub < file => (hub, 'l'),
+                    (Some(file), _) => (file, 'f'),
+                    (None, Some(hub)) => (hub, 'l'),
+                    (None, None) => {
+                        assert_eq!(words, "", "{files:?}, {oldest} to {newest}, at {number}");
+                        continue;
+                    }
+                };
+                if in_hub.is_none() && in_files.is_some_and(|file| file != number && named <= file)
+                {
+                    // The hub was opened, and gives nothing. That has a test of its own.
+                    assert_eq!(words, "");
+                    continue;
+                }
+                let has_earlier = files.iter().any(|file| *file < number);
+                let has_gone = first > number && (origin == 'l' || !has_earlier);
+                let item = if has_gone {
+                    format!("start-unavailable[-..{first}] ")
+                } else {
+                    String::new()
+                };
+                let expected = format!("{item}{first}{origin} ");
+                assert!(
+                    words.starts_with(&expected),
+                    "{files:?}, {oldest} to {newest}, at {number}: {words}, and not {expected}"
+                );
+                count += 1;
+            }
+        }
+    }
+    // So that they cannot get lost.
+    assert!(count > 3_000, "{count}");
+}
+
+// How far the hub has come.
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_does_not_reach_the_files_is_none_and_the_next_one_decides() {
+    // The last event in hand is 6. Without one from 7 on, it is the last one of the files.
+    for (number, too_old, expected) in [
+        (3, names(0, 5), "3l 4l 5l 6l "),
+        (3, NEVER, "3l 4l 5l 6l "),
+        (7, names(0, 5), ""),
+        (7, NEVER, ""),
+    ] {
+        let mut stage = Stage::new(number, &[&[5, 6]], [0, 6]);
+        stage.says([too_old]);
+        assert_eq!(stage.waits(SECOND - Duration::from_millis(1)).await, "");
+        assert_eq!(stage.asked(), (0, 1));
+        assert_eq!(stage.waits(Duration::from_millis(1)).await, expected);
+        assert_eq!(stage.asked(), (1, 2));
+    }
+}
+
+/// The last event of the files is looked for in the last file that has any, and there in the last block with any.
+#[tokio::test(start_paused = true)]
+async fn the_last_event_of_the_files_is_the_one_to_reach() {
+    let first = event(1, Some(time_of(1)));
+    let last = event(6, Some(time_of(6)));
+    for files in [
+        vec![json!([[first, last]])],
+        vec![json!([[first], [last]])],
+        vec![json!([[first], [last], []])],
+        vec![json!([[first]]), json!([[last]]), json!([[]])],
+    ] {
+        let mut stage = Stage::with(7, files.clone(), [0, 6]);
+        stage.says([names(0, 5)]);
+        assert_eq!(stage.waits(ANSWER_TIME).await, "");
+        assert_eq!(stage.asked(), (1, 2), "{files:?}");
+        stage.hub.gets(7, message(7));
+        assert_eq!(stage.now().await, "7l ");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_stays_behind_the_files_has_another_history() {
+    let old = "the files and the hub do not fit together: the files hold an event with the sequence number 6, enqueued at ";
+    for number in [3, 7] {
+        for (answers, hub) in [
+            // Also if the very last try has failed.
+            (vec![names(0, 4), names(0, 5), BUSY], Some(5)),
+            (vec![names(0, 5), names(0, 4)], Some(4)),
+            (vec![names(0, 5), NEVER], None),
+        ] {
+            let mut stage = Stage::new(number, &[&[1], &[5, 6]], [0, 6]);
+            let failures = std::iter::repeat_n(answers.last().unwrap().clone(), 20);
+            stage.says(answers.iter().cloned().chain(failures));
+            assert_eq!(stage.waits(ANSWER_TIME - SECOND / 2).await, "");
+            assert_eq!(
+                stage.waits(SECOND).await,
+                "position-mismatch[-..-] hub-behind"
+            );
+            assert_eq!(stage.hub.openings(), 0);
+            let Some(JoinedReadError::HubBehindTheFiles { files, hub: found }) = &stage.error
+            else {
+                panic!("it is that error");
+            };
+            assert_eq!((files.sequence_number, &*files.offset), (6, "6"));
+            let found = (found.as_ref()).map(|event| event.position.sequence_number);
+            assert_eq!(found, hub);
+            assert!(stage.error().starts_with(old), "{}", stage.error());
+            assert_eq!(
+                stage
+                    .error()
+                    .ends_with("the hub says that the partition never had one"),
+                hub.is_none()
+            );
+        }
+    }
+}
+
+/// The hub has said too little so far, but it wasn't asked for as long as it should be.
+#[tokio::test(start_paused = true)]
+async fn a_failure_that_no_other_try_can_help_proves_no_other_history() {
+    for number in [3, 7] {
+        let mut stage = Stage::new(number, &[&[5, 6]], [0, 6]);
+        stage.says([names(0, 5), REFUSED]);
+        assert_eq!(stage.waits(SECOND).await, "not-started");
+        assert_eq!(stage.asked(), (0, 2));
+        let begin = format!(
+            "the read could not start at the sequence number {number}, since the hub did not say how far the partition goes: "
+        );
+        assert!(stage.error().starts_with(&begin), "{}", stage.error());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_says_nothing_gives_no_gap_item() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [0, 6]);
+    stage.hub.answers_no_question();
+    assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+    assert_eq!(stage.waits(SECOND).await, "not-started");
+
+    let mut stage = Stage::new(3, &[&[5, 6]], [0, 6]);
+    stage.says(std::iter::repeat_n(BUSY, 20));
+    assert_eq!(stage.waits(ANSWER_TIME).await, "not-started");
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_newest_event_under_the_number_to_reach_ends_the_read_at_once() {
+    for number in [3, 7] {
+        let mut stage = Stage::new(number, &[&[5, 6]], [0, 6]);
+        stage.says([range_at(0, 6, 77)]);
+        assert_eq!(stage.now().await, "position-mismatch[-..-] two-events");
+        assert_eq!(stage.asked(), (0, 1));
+        let Some(JoinedReadError::TwoEvents { files, hub }) = &stage.error else {
+            panic!("it is that error");
+        };
+        let times = [files, hub].map(|event| event.position.enqueued_time.unix_milliseconds());
+        assert_eq!(times, [time_of(6), 77]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_beyond_the_files_ends_the_question() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [0, 6]);
+    stage.says([names(0, 7), range_at(0, 6, 77)]);
+    assert_eq!(stage.waits(SECOND * 2).await, "3l 4l 5l 6l ");
+    assert_eq!(stage.asked(), (1, 1));
+}
+
+/// Its number counts all the same, and its time is compared with nothing.
+#[tokio::test(start_paused = true)]
+async fn a_last_event_of_the_files_without_a_usable_time_has_to_be_reached_too() {
+    let blocks = json!([[event(1, Some(time_of(1))), event(2, None)]]);
+    let mut stage = Stage::with(4, [blocks.clone()], [0, 1]);
+    assert_eq!(
+        stage.waits(ANSWER_TIME).await,
+        "position-mismatch[-..-] hub-behind"
+    );
+    assert!(
+        stage
+            .error()
+            .contains("the sequence number 2, but the newest one of the hub has the number 1,")
+    );
+
+    let mut stage = Stage::with(4, [blocks], [0, 2]);
+    assert_eq!(stage.waits(ANSWER_TIME).await, "");
+    stage.hub.gets(4, message(4));
+    assert_eq!(stage.now().await, "4l ");
+}
+
+/// The answer that reached the files is the first one of the start in the hub too, so that isn't asked again. Its newest event is not reported.
+#[tokio::test(start_paused = true)]
+async fn a_start_behind_the_files_goes_on_from_the_same_answer() {
+    // An answer before it that was too old has another newest event.
+    for (old, questions) in [(vec![], 1), (vec![names(0, 5)], 2)] {
+        let mut stage = Stage::new(9, &[&[5, 6]], [0, 7]);
+        stage.says(old);
+        assert_eq!(stage.waits(SECOND).await, "");
+        assert_eq!(stage.asked(), (1, questions));
+        assert_eq!(stage.hub.places(), [Place::AtNumber(7)]);
+        stage.hub.gets(9, message(9));
+        assert_eq!(stage.now().await, "9l ");
+        assert_eq!(stage.asked(), (1, questions));
+    }
+}
+
+/// The second one reaches the files. Whether it names an event from 8 on decides, since the hub gives none before 10.
+#[tokio::test(start_paused = true)]
+async fn what_the_first_answers_have_named_counts_at_a_start_behind_the_files() {
+    for (answers, expected) in [
+        ([names(0, 1), names(0, 8)], "start-unavailable[-..10] 10l "),
+        ([names(0, 1), names(0, 7)], "10l "),
+    ] {
+        let mut stage = Stage::new(8, &[&[1, 2]], [0, 7]);
+        stage.hub.gets(10, message(10));
+        stage.says(answers.into_iter().chain([names(0, 10)]));
+        assert_eq!(stage.waits(SECOND).await, expected);
+        assert_eq!(stage.asked(), (1, 3));
+    }
+}
+
+// The files' first event, if the hub holds nothing in front of it.
+
+#[tokio::test(start_paused = true)]
+async fn the_files_alone_decide_if_the_hub_holds_nothing_before_their_event() {
+    for (files, expected) in [
+        (&[&[5, 6][..]][..], "start-unavailable[-..5] 5f 6f "),
+        (&[&[1, 2], &[5, 6]], "5f 6f "),
+    ] {
+        // 6 is the hub's first one. The switch opens the hub.
+        let mut stage = Stage::new(3, files, [6, 6]);
+        assert_eq!(stage.now().await, format!("{expected}live-at-6 "));
+        assert_eq!(stage.hub.places(), [Place::AtNumber(6)]);
+
+        let mut stage = Stage::new(3, files, [5, 6]);
+        assert_eq!(stage.now().await, format!("{expected}live-at-6 "));
+        assert_eq!(stage.hub.places(), [3, 6].map(Place::AtNumber));
+        assert_eq!(stage.hub.questions(), 1);
+    }
+}
+
+/// The files hold events below 3. But an answer that was too old has named an event from 3 on, as its oldest one or as its newest.
+#[tokio::test(start_paused = true)]
+async fn an_old_answer_can_show_that_the_hub_had_an_event_before_that_of_the_files() {
+    for (old, is_due) in [
+        (names(0, 2), false),
+        (names(0, 3), true),
+        (names(0, 4), true),
+        (names(0, 5), false),
+        (names(4, 5), true),
+        (names(5, 5), false),
+    ] {
+        for oldest in [5, 6] {
+            let mut stage = Stage::new(3, &[&[1, 2], &[5, 6]], [oldest, 6]);
+            stage.says([old.clone()]);
+            let item = if is_due {
+                "start-unavailable[-..5] "
+            } else {
+                ""
+            };
+            let words = stage.waits(SECOND).await;
+            assert_eq!(words, format!("{item}5f 6f live-at-6 "));
+        }
+    }
+}
+
+/// The hub says that it begins with 5, and gives nothing.
+#[tokio::test(start_paused = true)]
+async fn the_files_begin_if_the_hub_does_not_give_the_same_event_in_time() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [7, 6]);
+    stage.says([names(5, 6)]);
+    assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+    let words = stage.waits(SECOND).await;
+    assert_eq!(words, "start-unavailable[-..5] 5f 6f ");
+    assert_eq!(stage.hub.questions(), 1);
+}
+
+/// The hub said that it begins with 5, and gives 6. No question follows, but the stream may not go past 6 without it.
+#[tokio::test(start_paused = true)]
+async fn a_later_event_of_the_hub_is_remembered() {
+    for (files, expected) in [
+        (&[&[5, 6][..], &[7]][..], "start-unavailable[-..5] 5f 6f "),
+        (
+            &[&[5], &[7]],
+            "start-unavailable[-..5] 5f files-continuity-unproven[5..7] would-miss",
+        ),
+    ] {
+        let mut stage = Stage::new(3, files, [6, 7]);
+        stage.says([names(5, 7)]);
+        let words = stage.now().await;
+        assert!(words.starts_with(expected), "{words}");
+        assert_eq!(stage.hub.questions(), 1);
+    }
+}
+
+/// Its oldest number had lagged. So this is a start in the hub, with its question.
+#[tokio::test(start_paused = true)]
+async fn an_earlier_event_than_the_hub_had_named_comes_first() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [4, 6]);
+    stage.says([names(5, 6)]);
+    assert_eq!(stage.now().await, "start-unavailable[-..4] 4l 5l 6l ");
+    assert_eq!(stage.asked(), (1, 2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_events_under_the_number_of_the_files_first_one_end_the_read() {
+    for (files, says, expected) in [
+        // The hub had named 5 as its oldest event, so the files say whether the item is due.
+        (
+            &[&[5, 6][..]][..],
+            5,
+            "start-unavailable[-..-] position-mismatch[-..-] two-events",
+        ),
+        (&[&[1, 2], &[5, 6]], 5, "position-mismatch[-..-] two-events"),
+        // It had named an earlier one, and has removed it since.
+        (
+            &[&[1, 2], &[5, 6]],
+            0,
+            "start-unavailable[-..-] position-mismatch[-..-] two-events",
+        ),
+    ] {
+        let mut stage = Stage::new(3, files, [5, 6]);
+        stage.hub.holds_another(5, message_with(5, 77, "secret"));
+        stage.says([names(says, 6)]);
+        assert_eq!(stage.now().await, expected);
+        assert_eq!(stage.hub.questions(), if says == 5 { 1 } else { 2 });
+    }
+}
+
+// The hub can hold events in front of the files' first one.
+
+/// It begins with 4, or gives 4 and can't say what it is. The files' event is remembered.
+#[tokio::test(start_paused = true)]
+async fn an_earlier_event_of_the_hub_is_the_first_one() {
+    for (four, expected) in [
+        (message(4), "4l 5l 6l "),
+        (unreadable(4), "event-unreadable[-..-] 5l 6l "),
+        (without_an_offset(4), "hubs-event"),
+        (without_a_time(4), "hubs-event"),
+    ] {
+        for (second, item) in [(4, "start-unavailable[-..4] "), (2, "")] {
+            let mut stage = Stage::new(3, &[&[5, 6]], [4, 6]);
+            stage.hub.holds_another(4, four.clone());
+            stage.says([names(2, 6), names(second, 6)]);
+            let item = if four == without_a_time(4) {
+                item.replace("..4", "..-")
+            } else {
+                item.to_owned()
+            };
+            assert_eq!(stage.now().await, format!("{item}{expected}"));
+            assert_eq!(stage.asked(), (1, 2));
+        }
+    }
+
+    let mut stage = Stage::new(3, &[&[5, 6]], [3, 3]);
+    stage.says([names(0, 6)]);
+    assert_eq!(stage.now().await, "3l ");
+    stage.hub.gets(6, message(6));
+    assert_eq!(stage.now().await, "would-miss");
+    // The stream ends at that jump anyway, so the hub isn't asked about it.
+    assert_eq!(stage.hub.questions(), 1);
+}
+
+/// Its time is later than that of the files' event by more than ten seconds, or by just so much.
+#[tokio::test(start_paused = true)]
+async fn an_earlier_number_that_is_clearly_later_shows_another_history() {
+    for (number, all) in [(3, "3l 4l 5l 6l "), (4, "4l 5l 6l ")] {
+        for (later, expected) in [(10_001, "two-histories"), (10_000, all)] {
+            let mut stage = Stage::new(3, &[&[5, 6]], [number, 6]);
+            let other = message_with(number, time_of(5) + later, "secret");
+            stage.hub.holds_another(number, other);
+            stage.says([names(0, 6), names(0, 6)]);
+            assert_eq!(stage.now().await, expected);
+        }
+    }
+}
+
+/// The hub can still hold something before the files' event.
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_gives_nothing_in_time_ends_the_read() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [7, 6]);
+    stage.says([names(0, 6)]);
+    assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+    assert_eq!(stage.waits(SECOND).await, "no-answer");
+    assert_eq!(stage.asked(), (1, 1));
+}
+
+/// It repairs nothing, and the hub has no more time because of it. That holds also if it can't be used.
+#[tokio::test(start_paused = true)]
+async fn an_event_from_before_the_number_is_passed_over() {
+    for two in [
+        message(2),
+        unreadable(2),
+        without_an_offset(2),
+        without_a_time(2),
+    ] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [7, 6]);
+        stage.says([names(0, 6)]);
+        assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+        stage.hub.finds_again(2, two.clone());
+        assert_eq!(stage.waits(SECOND / 2).await, "");
+        stage.hub.finds_again(3, message(3));
+        assert_eq!(stage.now().await, "3l ");
+
+        let mut stage = Stage::new(3, &[&[5, 6]], [7, 6]);
+        stage.says([names(0, 6)]);
+        assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+        stage.hub.finds_again(2, two);
+        assert_eq!(stage.waits(SECOND).await, "no-answer");
+    }
+}
+
+/// The hub held 0 to 4 when it was asked, and its first event is 5 or 6. So the files' event is the first one, and the hub says what has gone.
+#[tokio::test(start_paused = true)]
+async fn the_hub_is_asked_again_if_it_gives_nothing_before_the_files_event() {
+    for files in [&[&[5, 6][..]][..], &[&[1, 2], &[5, 6]]] {
+        for (first, second, item) in [
+            (5, names(3, 6), "start-unavailable[-..5] "),
+            (6, names(3, 6), "start-unavailable[-..5] "),
+            (5, names(2, 6), ""),
+            (6, names(2, 6), ""),
+        ] {
+            let mut stage = Stage::new(3, files, [first, 6]);
+            stage.says([names(0, 6), second]);
+            assert_eq!(stage.now().await, format!("{item}5f 6f live-at-6 "));
+            assert_eq!(stage.asked(), (2, 2));
+        }
+    }
+}
+
+/// The receiver closes before that. The answer has to reach the hub's event, and what the first answer had named.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_is_too_old_does_not_say_what_has_gone() {
+    // The hub gives 7 first, so 6 doesn't reach that. Or it had named 8 before, so 7 doesn't.
+    for (first, named, old) in [(7, 6, 6), (5, 8, 7)] {
+        let mut stage = Stage::new(3, &[&[1, 2], &[5, 6]], [first, 8]);
+        stage.says([names(0, named), names(2, old), names(2, 8)]);
+        assert_eq!(stage.waits(SECOND / 2).await, "");
+        assert_eq!((stage.asked(), stage.hub.still_open()), ((1, 2), 0));
+        let words = stage.waits(SECOND / 2).await;
+        assert!(words.starts_with("5f 6f "), "{words}");
+        // The first two answers and the next.
+        assert_eq!(stage.hub.has_left_to_say(), 0);
+    }
+}
+
+/// The time for it runs anew. The answers that come too late for the first question have no say in it.
+#[tokio::test(start_paused = true)]
+async fn the_second_question_has_a_time_of_its_own() {
+    for (answers, why) in [
+        (vec![], "no answer came in time"),
+        (vec![names(0, 4)], "its last answer was too old"),
+    ] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [7, 6]);
+        stage.says([names(0, 6)]);
+        assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+        let is_silent = answers.is_empty();
+        stage.says(std::iter::repeat_n(answers, 20).flatten());
+        if is_silent {
+            stage.hub.answers_no_question();
+        }
+        stage.hub.finds_again(5, message(5));
+        assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+        assert_eq!(stage.waits(SECOND).await, "not-started");
+        let expected = format!(
+            "the read could not start at the sequence number 3, since the hub did not say whether events are missing before the first one, which has \
+             the number 5: {why}"
+        );
+        assert_eq!(stage.error(), expected);
+    }
+
+    let mut stage = Stage::new(3, &[&[5, 6]], [5, 6]);
+    stage.says([names(0, 6), REFUSED]);
+    assert_eq!(stage.now().await, "not-started");
+}
+
+/// The files' event is the first one, by its number. That of the hub is remembered, if it is a later one and its time can be used.
+#[tokio::test(start_paused = true)]
+async fn an_event_of_the_hub_that_cannot_be_used_does_not_hold_up_that_of_the_files() {
+    for (second, item) in [(3, "start-unavailable[-..5] "), (2, "")] {
+        for (five, end) in [
+            (without_an_offset(5), "5f 6f live-at-6 "),
+            (without_a_time(5), "5f 6f live-at-6 "),
+        ] {
+            let mut stage = Stage::new(3, &[&[5, 6]], [5, 6]);
+            stage.hub.holds_another(5, five);
+            stage.says([names(0, 6), names(second, 6)]);
+            assert_eq!(stage.now().await, format!("{item}{end}"));
+        }
+        for (six, missed) in [
+            (without_an_offset(6), "would-miss"),
+            (without_a_time(6), "hubs-event"),
+        ] {
+            for (files, end) in [
+                // The files hold it whole. Or they go past it, in a block or from file to file.
+                (&[&[5, 6, 7][..]][..], "5f 6f 7f live-at-7 ".to_owned()),
+                (&[&[5, 7]], format!("5f {missed}")),
+                (
+                    &[&[5], &[7]],
+                    format!("5f files-continuity-unproven[5..7] {missed}"),
+                ),
+                // The hub no longer holds the files' last event, and says so in any case.
+                (&[&[5]], "5f hub-lacks-the-last".to_owned()),
+            ] {
+                let mut stage = Stage::new(3, files, [6, 7]);
+                stage.hub.holds_another(6, six.clone());
+                stage.says([names(0, 7), names(second, 7)]);
+                assert_eq!(stage.now().await, format!("{item}{end}"), "{files:?}");
+            }
+        }
+    }
+}
+
+/// The files end before the hub's event without a usable time, and the hub, which holds their last one again, goes past it.
+#[tokio::test(start_paused = true)]
+async fn the_hub_does_not_go_past_its_event_without_a_usable_time_either() {
+    for (six, end) in [(Some(message(6)), "6l 7l "), (None, "hubs-event")] {
+        let mut stage = Stage::new(3, &[&[5]], [6, 7]);
+        stage.hub.holds_another(6, without_a_time(6));
+        stage.says([names(0, 7), BUSY]);
+        assert_eq!(stage.now().await, "");
+        // The hub has given 6, and is to be asked again. The next receiver finds this.
+        stage.hub.removes_up_to(6);
+        stage.hub.finds_again(5, message(5));
+        if let Some(six) = six {
+            stage.hub.finds_again(6, six);
+        }
+        stage.says([names(2, 7), names(5, 7)]);
+        assert_eq!(stage.waits(SECOND).await, format!("5f live-at-5 {end}"));
+    }
+}
+
+/// It has another time than that of the files under the same number. The error can't name its offset.
+#[tokio::test(start_paused = true)]
+async fn another_event_without_a_usable_offset_ends_the_read() {
+    for (second, expected) in [
+        (
+            3,
+            "start-unavailable[-..-] position-mismatch[-..-] two-events-one-offset",
+        ),
+        (2, "hubs-event"),
+    ] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [5, 6]);
+        stage.hub.holds_another(5, another_without_an_offset(5));
+        stage.says([names(0, 6), names(second, 6)]);
+        assert_eq!(stage.now().await, expected);
+    }
+}
+
+// Calls that are given up, breaks and failures.
+
+/// The program gives up each call after a tenth of a second. The question, its time and the event in hand stay with the read.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_call_loses_neither_the_question_nor_the_event() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [5, 6]);
+    stage.says([names(0, 6)]);
+    let step = Duration::from_millis(100);
+    stage.hub.answers_no_question();
+    for _ in 0..20 {
+        assert_eq!(stage.waits(step).await, "");
+    }
+    assert_eq!(stage.asked(), (0, 1));
+    stage.hub.answers_questions();
+    stage.hub.answers_no_question();
+    for _ in 0..90 {
+        assert_eq!(stage.waits(step).await, "");
+    }
+    assert_eq!(stage.asked(), (1, 2));
+    stage.hub.answers_questions();
+    let words = stage.now().await;
+    assert_eq!(words, "start-unavailable[-..5] 5f 6f live-at-6 ");
+}
+
+/// The hub has given an event from the files' first one on, whole or not. Until it has said what has gone, nothing of the files comes out, whatever fails.
+#[tokio::test(start_paused = true)]
+async fn the_files_do_not_begin_without_the_second_answer() {
+    for number in [5, 6] {
+        for event in [message, without_an_offset, without_a_time] {
+            let stage = || {
+                let stage = Stage::new(3, &[&[1, 2], &[5, 6]], [number, 6]);
+                stage.hub.holds_another(number, event(number));
+                stage.says([names(0, 6)]);
+                stage
+            };
+            let mut refused = stage();
+            refused.says([REFUSED]);
+            assert_eq!(refused.now().await, "not-started");
+
+            let mut too_old = stage();
+            too_old.says(std::iter::repeat_n(names(0, 4), 20));
+            assert_eq!(too_old.waits(ANSWER_TIME).await, "not-started");
+
+            let mut panics = stage();
+            panics.says([Err(a_panic().0)]);
+            assert_eq!(panics.now().await, "panic");
+
+            // The strategy hears that the connection works before the question goes out.
+            let mut hears = stage();
+            hears.strategy.panics_in(Call::Ended);
+            assert_eq!(hears.now().await, "panic");
+            assert_eq!(hears.asked(), (1, 1));
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_hub_is_opened_at_the_same_number_after_a_break() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [7, 6]);
+    stage.says([names(0, 6)]);
+    assert_eq!(stage.now().await, "");
+    stage.hub.ends(EndingKind::ConnectionFailed, None);
+    assert_eq!(stage.now().await, "");
+    stage.hub.finds_again(3, message(3));
+    assert_eq!(stage.now().await, "3l ");
+    assert_eq!(stage.hub.places(), [3, 3].map(Place::AtNumber));
+}
+
+/// The files' event isn't given in its place, also if the hub was to be compared with it alone.
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_refuses_the_opening_ends_the_read() {
+    for oldest in [0, 5] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [oldest, 6]);
+        let refusal = (EndingKind::RightRefused, Step::OpeningTheReceiver, None);
+        stage.hub.fails_openings([refusal]);
+        assert_eq!(stage.now().await, "hub");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_of_the_strategy_at_either_question_ends_the_read() {
+    for is_second in [false, true] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [5, 6]);
+        let (panicked, panic) = a_panic();
+        stage.says(is_second.then(|| names(0, 6)));
+        stage.says([Err(panicked)]);
+        assert_eq!(stage.now().await, "panic");
+        let Some(JoinedReadError::Hub(LiveReadError::StrategyPanicked(found))) = &stage.error
+        else {
+            panic!("it is that error");
+        };
+        assert!(*found == panic);
+    }
+
+    let mut stage = Stage::new(3, &[&[5, 6]], [0, 6]);
+    stage.says([Err(NoRange::OutOfMemory)]);
+    assert_eq!(stage.now().await, "not-started");
+}
+
+/// The hub had named 8 at the start, and then goes from 6 to 9. Its oldest event is 6 by then, so only the old answer shows that 8 has gone.
+#[tokio::test(start_paused = true)]
+async fn what_the_hub_has_said_at_the_start_still_counts_behind_the_switch() {
+    for (named, item) in [(8, "live-position-missing[6..9] "), (6, "")] {
+        for oldest in [0, 5, 6] {
+            let mut stage = Stage::new(3, &[&[1, 2], &[5, 6]], [5, 6]);
+            if oldest == 0 {
+                // Only the second answer names it.
+                stage.says([names(0, 6)]);
+            }
+            stage.says([names(oldest, named)]);
+            assert_eq!(stage.now().await, "5f 6f live-at-6 ");
+            stage.says([range(6, 9)]);
+            stage.hub.gets(9, message(9));
+            assert_eq!(stage.now().await, format!("{item}9l "), "{oldest}");
+        }
+    }
+}
+
+/// The same without an event of the files from 3 on.
+#[tokio::test(start_paused = true)]
+async fn what_the_hub_has_said_of_a_start_behind_the_files_still_counts_in_the_hub() {
+    for (named, item) in [(9, "live-position-missing[3..10] "), (3, "")] {
+        let mut stage = Stage::new(3, &[&[1, 2]], [0, 3]);
+        stage.says([names(0, named)]);
+        assert_eq!(stage.now().await, "3l ");
+        stage.says([range(3, 10)]);
+        stage.hub.gets(10, message(10));
+        assert_eq!(stage.now().await, format!("{item}10l "));
+    }
+}
+
+#[test]
+fn the_count_of_the_files_is_that_of_the_list() {
+    let stage = Stage::new(3, &[&[1, 2], &[5, 6]], [0, 6]);
+    assert_eq!(stage.read.file_count(), 2);
+}

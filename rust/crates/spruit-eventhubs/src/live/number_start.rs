@@ -80,7 +80,7 @@ impl SoughtStart {
 }
 
 /// See the module. It ends with the first event from the number on.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct NumberStart {
     wanted: Wanted,
     /// The number that the program has asked for, or the one behind the newest event.
@@ -89,7 +89,7 @@ pub(crate) struct NumberStart {
     newest: Option<Reference>,
     /// The greatest oldest number of all answers. Within one history it never falls, so a lower one is older.
     oldest: Option<i64>,
-    /// The least newest number of all answers, of those from the number asked for on. The hub had an event there.
+    /// The least number that any answer has named, as the oldest or the newest, of those from the number asked for on. The hub had an event there.
     named: Option<i64>,
     /// The hub has named less than its newest event from before. So it is opened at that one, which shows whether it is still the same hub. This stays until
     /// something has settled it, also over failed tries: at the start itself, another hub could give events of its own without a sign. Under an open gap item
@@ -102,7 +102,7 @@ pub(crate) struct NumberStart {
 }
 
 /// What the hub has named in the place of its newest event from before. `None` if it says that the partition never had one.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Doubt(Option<Reference>);
 
 /// What follows from an event.
@@ -151,8 +151,15 @@ impl NumberStart {
             return;
         };
         self.oldest = self.oldest.max(Some(oldest));
-        let from_the_start = Some(newest).filter(|&number| number >= self.asked_for);
+        let from_the_start = [oldest, newest]
+            .into_iter()
+            .filter(|&number| number >= self.asked_for);
         self.named = self.named.into_iter().chain(from_the_start).min();
+    }
+
+    /// The answer that counts, if the ones before it were too old for what the read needs. The start goes by its newest event.
+    pub(crate) fn goes_by(&mut self, range: PartitionRange) {
+        self.newest = reference_of(range);
     }
 
     /// Where the receiver begins, also after each break. A hub refuses a number that it hasn't come to. So for one that lies ahead, it is opened at its
@@ -303,6 +310,24 @@ impl NumberStart {
         (number > self.asked_for && (is_removed || was_there)).then(|| self.unavailable(next_found))
     }
 
+    /// The greatest oldest number that the hub has named.
+    pub(crate) fn oldest(&self) -> Option<i64> {
+        self.oldest
+    }
+
+    /// The gap item before the first event of the files, if the hub holds nothing in front of that one. Then the files alone decide, unless an answer has named
+    /// an event from the number asked for up to there (decision 0164, points 4 and 8).
+    pub(crate) fn gap_by_the_files(
+        &self,
+        first: EventPosition,
+        is_before_them: bool,
+    ) -> Option<Gap> {
+        let was_there = self
+            .named
+            .is_some_and(|named| named < first.sequence_number);
+        (is_before_them || was_there).then(|| self.unavailable(Some(first)))
+    }
+
     fn unavailable(&self, next_found: Option<EventPosition>) -> Gap {
         Gap {
             reason: GapReason::StartUnavailable {
@@ -315,7 +340,7 @@ impl NumberStart {
 }
 
 /// The newest event that the hub names.
-fn reference_of(range: PartitionRange) -> Option<Reference> {
+pub(crate) fn reference_of(range: PartitionRange) -> Option<Reference> {
     let position = newest_of(&range)?;
     let PartitionRange::HadEvents { offset, .. } = range else {
         return None;

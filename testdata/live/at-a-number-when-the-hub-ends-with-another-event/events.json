@@ -1,0 +1,12 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 6, "offset": "4768", "enqueued": "2026-12-17T09:00:11.042Z", "properties": {}, "body": "6576656e742036"},
+    {"note": "an ordinary event", "seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:07.049Z", "properties": {"kind": "sample"}, "body": "6576656e742037"},
+    {"note": "an ordinary event", "seq": 8, "offset": "4992", "enqueued": "2026-12-17T09:00:08.056Z", "properties": {}, "body": "6576656e742038"}
+  ],
+  "other_events": [
+    {"note": "an ordinary event", "seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:12.049Z", "properties": {"kind": "sample"}, "body": "6576656e742037"},
+    {"note": "an ordinary event", "seq": 8, "offset": "4992", "enqueued": "2026-12-17T09:00:13.056Z", "properties": {}, "body": "6576656e742038"}
+  ],
+  "files": {"blobs/1.avro": [[7, 8]]}
+}

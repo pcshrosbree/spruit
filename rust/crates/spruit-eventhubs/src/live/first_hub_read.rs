@@ -249,8 +249,10 @@ impl From<&JoinedReadError> for FirstHubEnd {
             JoinedReadError::Files(error) => Self::of(format!("files: {}", kind_of(error))),
             JoinedReadError::Hub(error) => Self::from(error),
             JoinedReadError::NoAnswer { trouble, .. } => Self::of_the_tries("no-answer", *trouble),
-            JoinedReadError::TwoEvents { .. } => Self::of("two-events"),
+            JoinedReadError::TwoEvents { .. }
+            | JoinedReadError::TwoEventsOneWithoutOffset { .. } => Self::of("two-events"),
             JoinedReadError::TwoHistories { .. } => Self::of("two-histories"),
+            JoinedReadError::HubBehindTheFiles { .. } => Self::of("hub-behind-the-files"),
             JoinedReadError::HubLacksTheLast { .. } => Self::of("hub-lacks-the-last"),
             JoinedReadError::WouldMiss { .. } => Self::of("would-miss"),
         }

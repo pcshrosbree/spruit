@@ -19,6 +19,8 @@ pub(super) struct Questions {
     asked: usize,
     /// When the newest event was enqueued.
     newest_time: i64,
+    /// Its offset.
+    newest_offset: String,
     is_silent: bool,
     /// What the next questions get, in place of the truth.
     told: VecDeque<Answer>,
@@ -58,6 +60,7 @@ impl Questions {
     pub(super) fn newest_is(&mut self, message: &[u8]) {
         if let Ok(event) = event_of(message) {
             self.newest_time = event.position.enqueued_time.unix_milliseconds();
+            self.newest_offset = event.offset;
         }
     }
 }
@@ -118,11 +121,12 @@ impl World {
             return Ok(PartitionRange::NeverHadAnEvent);
         }
         let oldest = self.held.keys().next().copied();
-        let (oldest, time) = (
-            oldest.unwrap_or(self.last_given),
-            self.questions.newest_time,
-        );
-        range_at(oldest, self.last_given, time)
+        Ok(PartitionRange::HadEvents {
+            oldest: oldest.unwrap_or(self.last_given),
+            newest: self.last_given,
+            offset: self.questions.newest_offset.clone(),
+            enqueued_time: Timestamp::new(self.questions.newest_time),
+        })
     }
 }
 

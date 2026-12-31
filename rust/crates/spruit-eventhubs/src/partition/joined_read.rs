@@ -1,7 +1,11 @@
-//! Reads one partition as one stream: first its files, from the earliest event on, and then its hub.
+//! Reads one partition as one stream: first its files, from the earliest event or from a sequence number on, and then its hub.
 //!
 //! The rules on where events are stand in `join.rs`, and those for the hub's events in `live/steps.rs`. This drives the two readers. One
 //! receiver is open at most. Whatever does not fit ends the read with an error: it looks for no new files, and never goes back to them.
+//!
+//! What is different at a start at a sequence number stands in `joined_read/at_a_number.rs`.
+
+mod at_a_number;
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -10,10 +14,11 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::files_error::FilesError;
-use super::join::{Beginning, Remembered, beginning};
+use super::join::{Beginning, Known, Remembered, beginning};
 use super::memory_read::MemoryRead;
 use super::resume::{Reference, Side};
-use super::{Gap, GapReason, Item};
+use super::search::LastInTheFiles;
+use super::{FilesRead, Gap, GapReason, Item};
 use crate::ReadError;
 use crate::event::EventHubsEvent;
 use crate::event::batch::EventBatch;
@@ -21,9 +26,12 @@ use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
+use crate::live::jump_check::Heard;
 use crate::live::live_read::{HubMismatch, LiveRead, LiveReadError, Trouble};
+use crate::live::number_start::{NumberStart, SoughtStart};
 use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
+use at_a_number::{FirstOfTheFiles, FirstOfTheHub, FoundInTheFiles, HowFar, Purpose};
 
 /// Where an item's events come from (ITEM-4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +78,29 @@ pub(crate) enum JoinedReadError {
         .files.position.sequence_number, .files.position.enqueued_time, .hub.position.enqueued_time
     )]
     TwoEvents { files: Reference, hub: Reference },
+    /// The same, but the offset of the hub's event can't be used. So the error has none.
+    #[error(
+        "the files and the hub hold two events under the sequence number {}: that of the files was enqueued at {}, and the hub's, whose offset can't be used, at {}",
+        .files.position.sequence_number, .files.position.enqueued_time, .hub.enqueued_time
+    )]
+    TwoEventsOneWithoutOffset {
+        files: Reference,
+        hub: EventPosition,
+    },
+    /// Within one history, the hub has had each event of the files. So this is another one, or the hub's answers are old.
+    #[error(
+        "the files and the hub do not fit together: the files hold an event with the sequence number {}{}, but {}",
+        .files.sequence_number, .files.enqueued_time.map(|time| format!(", enqueued at {time}")).unwrap_or_default(),
+        .hub.as_ref().map_or_else(|| "the hub says that the partition never had one".to_owned(), |hub| {
+            format!("the newest one of the hub has the number {}, enqueued at {}", hub.position.sequence_number, hub.position.enqueued_time)
+        })
+    )]
+    HubBehindTheFiles {
+        /// The last one that was in hand, or the last one of the files.
+        files: LastInTheFiles,
+        /// Its newest one, by its last answer. `None` if it says that the partition never had one.
+        hub: Option<Reference>,
+    },
     #[error(
         "the hub seems to have begun its sequence numbers anew: its first event has the number {} and was enqueued at {}, but that of the \
          files has the number {} and was enqueued at {}",
@@ -111,16 +142,57 @@ struct Asked<P: HubPartition> {
     since: Option<Instant>,
 }
 
+/// The files, by where the read of them began.
+enum FilesPart<'f> {
+    FromTheEarliest(MemoryRead<'f>),
+    FromANumber(FilesRead<'f>),
+}
+
+impl Iterator for FilesPart<'_> {
+    type Item = Result<Item, FilesError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::FromTheEarliest(files) => files.next(),
+            Self::FromANumber(files) => files.next(),
+        }
+    }
+}
+
 /// How far the read is.
 enum Phase<'f, P: HubPartition> {
-    NotBegun(Box<MemoryRead<'f>>),
+    NotBegun(Box<FilesPart<'f>>),
+    /// The read starts at a number.
+    NotBegunAtANumber {
+        files: Box<FilesRead<'f>>,
+        start: SoughtStart,
+    },
+    /// The files don't hold the number. The hub is asked whether it has come as far as they have.
+    AsksHowFar {
+        question: Box<HowFar>,
+        found: Box<FoundInTheFiles<'f>>,
+    },
+    /// The files begin behind the number, and the hub is opened there.
+    LooksForTheStart {
+        first: Box<FirstOfTheFiles<'f>>,
+        start: SoughtStart,
+        number: Box<NumberStart>,
+        purpose: Purpose,
+        hub: Box<Asked<P>>,
+    },
+    /// It gave no event before that of the files, and is asked what it has removed.
+    AsksWhatHasGone {
+        question: Box<HowFar>,
+        first: Box<FirstOfTheFiles<'f>>,
+        of_the_hub: Box<FirstOfTheHub>,
+    },
     /// The files' first events are there. They wait until it is known where the hub begins.
     LooksAtTheHub {
-        files: Box<MemoryRead<'f>>,
+        files: Box<FilesPart<'f>>,
         first: Box<EventBatch>,
         hub: Box<Asked<P>>,
     },
-    InTheFiles(Box<MemoryRead<'f>>),
+    InTheFiles(Box<FilesPart<'f>>),
     /// The files have run out, and the hub is asked for their last event.
     Switches {
         last: EventPosition,
@@ -139,6 +211,10 @@ pub(crate) struct JoinedRead<'f, P: HubPartition> {
     file_count: usize,
     phase: Phase<'f, P>,
     remembered: Remembered,
+    /// Why the remembered event can't be used, if it is one of the hub's without a usable time. That ends the read if the stream would go past it.
+    its_fault: Option<LiveReadError>,
+    /// What the hub has said at a start at a number. Every read of it goes by that too.
+    heard: Heard,
     /// `None` until the files have given an event, and again once the hub is asked for it.
     last_of_the_files: Option<Last>,
     last_sequence_number: Option<i64>,
@@ -183,14 +259,62 @@ where
         answer_time: Duration,
         access: HubAccess,
     ) -> Self {
+        let file_count = files.file_count();
+        let phase = Phase::NotBegun(Box::new(FilesPart::FromTheEarliest(files)));
+        Self::begins_with(
+            phase,
+            file_count,
+            partition,
+            max_map_entries,
+            answer_time,
+            access,
+        )
+    }
+
+    /// The read starts at a sequence number (ITEM-19). `files` begins at the same one. A start at the newest event is none for this: it begins in the hub, whatever
+    /// the files hold. The rest is as at [`Self::new`], and the hub has as long to answer
+    /// each question about the start.
+    pub(crate) fn at_a_number(
+        files: FilesRead<'f>,
+        start: SoughtStart,
+        partition: P,
+        max_map_entries: u64,
+        answer_time: Duration,
+        access: HubAccess,
+    ) -> Self {
+        let file_count = files.file_count();
+        let phase = Phase::NotBegunAtANumber {
+            files: Box::new(files),
+            start,
+        };
+        Self::begins_with(
+            phase,
+            file_count,
+            partition,
+            max_map_entries,
+            answer_time,
+            access,
+        )
+    }
+
+    fn begins_with(
+        phase: Phase<'f, P>,
+        file_count: usize,
+        partition: P,
+        max_map_entries: u64,
+        answer_time: Duration,
+        access: HubAccess,
+    ) -> Self {
         Self {
             partition,
             answer_time,
             access,
             max_map_entries,
-            file_count: files.file_count(),
-            phase: Phase::NotBegun(Box::new(files)),
+            file_count,
+            phase,
             remembered: Remembered::default(),
+            its_fault: None,
+            heard: Heard::default(),
             last_of_the_files: None,
             last_sequence_number: None,
             ready: VecDeque::new(),
@@ -207,8 +331,12 @@ where
             }
             // Nothing is taken out of the phase before a wait is over.
             let has_answered = match &mut self.phase {
-                Phase::LooksAtTheHub { hub, .. } | Phase::Switches { hub, .. } => {
-                    hub.answers(self.answer_time).await
+                Phase::LooksAtTheHub { hub, .. }
+                | Phase::Switches { hub, .. }
+                | Phase::LooksForTheStart { hub, .. } => hub.answers(self.answer_time).await,
+                Phase::AsksHowFar { question, .. } | Phase::AsksWhatHasGone { question, .. } => {
+                    question.is_told(&self.partition, self.answer_time).await;
+                    true
                 }
                 Phase::InTheHub(read) => {
                     match read.next().await {
@@ -218,10 +346,30 @@ where
                     }
                     continue;
                 }
-                Phase::NotBegun(_) | Phase::InTheFiles(_) | Phase::Over => false,
+                Phase::NotBegun(_)
+                | Phase::NotBegunAtANumber { .. }
+                | Phase::InTheFiles(_)
+                | Phase::Over => false,
             };
             match std::mem::replace(&mut self.phase, Phase::Over) {
                 Phase::NotBegun(files) => self.begins(files),
+                Phase::NotBegunAtANumber { files, start } => self.begins_at_a_number(files, start),
+                Phase::AsksHowFar { question, found } => self.is_told_how_far(*question, *found),
+                Phase::LooksForTheStart {
+                    first,
+                    start,
+                    number,
+                    purpose,
+                    hub,
+                } => {
+                    let number = (start, *number);
+                    self.has_looked_for_the_start(has_answered, *first, number, purpose, hub.read);
+                }
+                Phase::AsksWhatHasGone {
+                    question,
+                    first,
+                    of_the_hub,
+                } => self.is_told_what_has_gone(*question, *first, *of_the_hub),
                 Phase::InTheFiles(files) => self.goes_on_in(files),
                 // Behind the files, the read should stay where it is and wait for the next file (ITEM-18, "A switch by choice"). It can't do that yet.
                 Phase::LooksAtTheHub { hub, .. } | Phase::Switches { hub, .. } if !has_answered => {
@@ -254,6 +402,7 @@ where
         if let Some(event) = self.remembered.event() {
             read.remembers(event);
         }
+        read.has_heard(self.heard);
         read
     }
 
@@ -271,7 +420,7 @@ where
         }
     }
 
-    fn begins(&mut self, mut files: Box<MemoryRead<'f>>) {
+    fn begins(&mut self, mut files: Box<FilesPart<'f>>) {
         match files.next() {
             Some(Ok(Item::Events(first))) => {
                 let hub = self.asks_for_the_first_event(LiveStart::Earliest);
@@ -289,7 +438,7 @@ where
     }
 
     /// The hub's first event is there, or its read has ended.
-    fn has_looked(&mut self, files: Box<MemoryRead<'f>>, first: EventBatch, mut hub: LiveRead<P>) {
+    fn has_looked(&mut self, files: Box<FilesPart<'f>>, first: EventBatch, mut hub: LiveRead<P>) {
         let Some(hubs_first) = hub.take_first() else {
             // Nothing but an error comes without an event here.
             match hub.take_ready() {
@@ -339,7 +488,7 @@ where
         }
     }
 
-    fn goes_on_in(&mut self, mut files: Box<MemoryRead<'f>>) {
+    fn goes_on_in(&mut self, mut files: Box<FilesPart<'f>>) {
         match files.next() {
             Some(Ok(item)) => {
                 self.phase = Phase::InTheFiles(files);
@@ -458,12 +607,17 @@ where
         }
     }
 
-    fn misses(&mut self, missing: EventPosition) {
+    fn misses(&mut self, missing: Known) {
         let last_sequence_number = self.last_sequence_number;
-        self.fails(JoinedReadError::WouldMiss {
-            missing,
-            last_sequence_number,
-        });
+        match (missing, self.its_fault.take()) {
+            (Known::Event(missing), _) => self.fails(JoinedReadError::WouldMiss {
+                missing,
+                last_sequence_number,
+            }),
+            (Known::Number(_), Some(fault)) => self.fails(fault),
+            // The two are written down together.
+            (Known::Number(_), None) => self.fails(self.no_answer(None)),
+        }
     }
 
     /// The read ends behind what is ready. The files and the receiver go now, and not only once the program has heard of it.

@@ -634,7 +634,8 @@ class Model:
 
     def files_from_a_number(self):
         """A start at a number, if there are files: what each origin holds decides, and not the hub alone (ITEM-19)."""
-        need(self.files, "the model has a rule for a number only if the files hold an event")
+        if not self.files:
+            return  # Capture has written nothing yet, so there is nothing to compare: the hub alone decides.
         ahead = [event for event in self.files if event["seq"] >= self.least]
         # The reader has the whole block of its first event in hand, so the hub has to reach the end of that (decision 0164).
         compared = self.hub[self.ends[ahead[0]["seq"]]] if ahead else self.files[-1]
@@ -642,6 +643,12 @@ class Model:
             if self.last < compared["seq"]:
                 # The hub has not come as far as the files. The reader asks again until the answer time is over (decision 0164).
                 self.gap, self.asks = None, True
+                return
+            own = next(event for event in self.files if event["seq"] == compared["seq"])
+            if self.last == own["seq"] and self.hub[self.last]["enqueued"] != own["enqueued"]:
+                # The hub ends with another event under the number that is compared: at once (decision 0164, point 2).
+                self.gap = None
+                self.two_events(self.hub[self.last])
                 return
         if not ahead:
             # The hub brings it, now or later. If it has removed what lies behind the files, the gap item is due (decision 0161).
@@ -657,9 +664,20 @@ class Model:
             # As for the earliest event, below.
             need(len(self.files) == 1, "the model has no rule for the way back to the files")
             return
+        if first["seq"] == ahead[0]["seq"] and first["enqueued"] != ahead[0]["enqueued"]:
+            # No reference tells which is right. An item for the start goes first, and names no next event (ITEM-18).
+            self.due(None)
+            self.two_events(first)
+            return
         same = first["seq"] > ahead[0]["seq"] or self.named(first) == self.named(ahead[0])
-        need(same, "the model has no rule for two events under the number of the start")
+        need(same, "the model has no rule for a probable match at a start at a number")
         self.give_files(ahead)
+
+    def two_events(self, other):
+        """The hub has another event under a number of the files, and the read ends before its first event."""
+        self.gap_item("position-mismatch", None, None)
+        self.first, self.other = self.start, self.named(other)
+        self.end("position-mismatch")
 
     def files_begin(self, event):
         """Whether a start at the earliest event of both begins with this one, the first of the files (ITEM-19)."""

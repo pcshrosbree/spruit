@@ -139,6 +139,11 @@ impl<'f> FilesRead<'f> {
         }
     }
 
+    #[cfg(feature = "storage")]
+    fn file_count(&self) -> usize {
+        self.files.len()
+    }
+
     /// Reads up to the next block with events, in this file or in a later one. Nothing is ready at the end of the list.
     fn read_on(&mut self) -> Result<Ready, FilesError> {
         if let Some(start) = self.start.take() {

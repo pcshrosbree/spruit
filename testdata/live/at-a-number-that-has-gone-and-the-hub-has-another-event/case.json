@@ -1,0 +1,19 @@
+{
+  "about": "The read starts at the number 3. Both the file and the hub begin with 5, so events 3 and 4 can have come and gone, and a gap item says so. But the two events 5 have different times. Nothing tells which of them is right. So a second gap item follows, and the read ends. Neither item names a next event, since none comes out.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Leaves out the gap item for the start",
+    "Gives the two gap items in the other order",
+    "Names event 5 as the next one in the first gap item",
+    "Begins with event 5 behind the first gap item"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 3},
+  "first_checkpoint": {"at_sequence_number": 3},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:10.035Z"}
+}

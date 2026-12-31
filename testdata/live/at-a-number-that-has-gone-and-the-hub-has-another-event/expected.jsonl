@@ -1,0 +1,3 @@
+{"gap": {"last_known": null, "next_found": null, "reason": "start-unavailable", "requested": 3}}
+{"gap": {"last_known": null, "next_found": null, "reason": "position-mismatch", "requested": null}}
+{"end": {"error": "position-mismatch"}}

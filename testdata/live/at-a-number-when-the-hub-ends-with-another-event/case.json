@@ -1,0 +1,19 @@
+{
+  "about": "The read starts at the number 5. The first block of the files has 7 and 8. The hub's newest event has the number 8 too, but another time. So the hub is not the one from which the files come. Asking again can't change that, and the read ends at once.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with the hub's event 6, since the hub has come as far as the files",
+    "Begins with event 7 in the files",
+    "Asks the hub again until the answer time is over",
+    "Names the hub's event 6 or 7 in the error, and not 8"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 5},
+  "first_checkpoint": {"at_sequence_number": 5},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [6, 8], "last_given": 8},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 8, "offset": "4992", "enqueued": "2026-12-17T09:00:13.056Z"}
+}

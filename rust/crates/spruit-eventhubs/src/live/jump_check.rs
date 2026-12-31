@@ -35,8 +35,8 @@ pub(super) struct JumpCheck {
 }
 
 /// What all answers of the read have named so far, also those that were too old to decide anything. They can still show a loss.
-#[derive(Default)]
-pub(super) struct Heard {
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Heard {
     greatest_oldest: Option<i64>,
     greatest_newest: Option<i64>,
 }
@@ -116,8 +116,8 @@ impl JumpCheck {
 }
 
 /// An answer that helps.
-pub(super) struct Useful {
-    pub(super) range: PartitionRange,
+pub(crate) struct Useful {
+    pub(crate) range: PartitionRange,
     /// The greatest newest number of the answers before it.
     named_before: Option<i64>,
 }
@@ -136,7 +136,7 @@ pub(crate) enum NotUseful {
 }
 
 /// One question that is asked until an answer helps, or none can.
-pub(super) struct RepeatedQuestion {
+pub(crate) struct RepeatedQuestion {
     /// The number that an answer has to reach. The event with it is in hand, so a lower answer is older than that event, and doesn't say
     /// what the hub had removed by then. Without such a number, each answer helps as it is.
     reach: Option<i64>,
@@ -151,7 +151,7 @@ pub(super) struct RepeatedQuestion {
 }
 
 impl RepeatedQuestion {
-    pub(super) fn begins(hub: &impl HubQuestion, reach: Option<i64>) -> Self {
+    pub(crate) fn begins(hub: &impl HubQuestion, reach: Option<i64>) -> Self {
         let now = Instant::now();
         Self {
             reach,
@@ -197,7 +197,7 @@ impl RepeatedQuestion {
     /// # Errors
     ///
     /// The read has to end with this.
-    pub(super) async fn ends(
+    pub(crate) async fn ends(
         &mut self,
         hub: &impl HubQuestion,
         answer_time: Duration,
