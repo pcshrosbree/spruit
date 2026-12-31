@@ -1,0 +1,18 @@
+{
+  "about": "The hub has Capture, but no file is there yet, as on a hub that is new. The read starts at the number 3, and the hub holds that event. So the stream begins there. Nothing has come from the files, so there is no mode change.",
+  "rules": ["ITEM-13", "ITEM-19"],
+  "wrong_reader": [
+    "Waits for the first file",
+    "Ends, since the hub can't be compared with the files",
+    "Gives a mode change before the first event",
+    "Gives a gap item, since the files don't hold the number"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 3},
+  "first_checkpoint": {"at_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z"}},
+  "files": [],
+  "hub": {"holds": [1, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [3]
+}

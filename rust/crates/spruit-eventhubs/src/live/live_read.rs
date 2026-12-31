@@ -25,7 +25,7 @@ use tokio::time::Instant;
 use super::hub::{Ending, EndingKind, HubPartition, HubReceiver, Message, Place};
 use super::hub_question::{HubQuestion, NoRange};
 use super::hub_tries::{HubAccess, HubTries, NextTry, words_of};
-use super::jump_check::{JumpCheck, NotUseful, RepeatedQuestion, Useful};
+use super::jump_check::{Heard, JumpCheck, NotUseful, RepeatedQuestion, Useful};
 use super::number_start::{NumberStart, SoughtStart, Wanted};
 use super::reader::{
     LiveError, LiveEventReader, LiveFault, LiveReading, UnreadableEvent, copied, event_of,
@@ -295,7 +295,7 @@ pub(crate) struct LiveRead<P: HubPartition> {
     steps: LiveSteps,
     reader: LiveEventReader,
     state: ReadState,
-    /// The hub's first event in a read from the earliest one, until it is taken.
+    /// The hub's first event in a read from the earliest one or from a number, until it is taken.
     first: Option<Reference>,
     /// What follows from the last message and has not been given: two items, or one and an error, at most.
     ready: VecDeque<Result<Item, LiveReadError>>,
@@ -375,6 +375,11 @@ where
         self.steps.remembers(event);
     }
 
+    /// What the hub has said before this read of it. It can still show a loss, at any later jump.
+    pub(crate) fn has_heard(&mut self, heard: Heard) {
+        *self.jumps.heard() = heard;
+    }
+
     /// The next item. It waits for as long as the hub has none. An error is the last thing that comes, and `None` follows.
     ///
     /// If the future is dropped, nothing is lost, and the next call goes on where it was.
@@ -386,9 +391,10 @@ where
         self.ready.pop_front()
     }
 
-    /// Comes back once it is known what follows from the hub's first event, or the read has ended.
+    /// Comes back once it is known what follows from the hub's first event, or the read has ended. At a start at a number, that event can still wait for
+    /// what the hub says of those before it. Nothing is asked for that here.
     pub(crate) async fn meets_the_first_event(&mut self) {
-        while !self.steps.has_met_an_event() && !self.is_over() {
+        while !self.steps.has_met_an_event() && self.first_event.is_none() && !self.is_over() {
             self.goes_on().await;
         }
     }
@@ -409,9 +415,19 @@ where
         self.ready.pop_front()
     }
 
-    /// Takes the first event of a read from the earliest one, whether it can be read or not. `None` if none has come, or the read has ended.
+    /// Takes the first event of a read from the earliest one or from a number, whether it can be read or not. `None` if none has come, or the read has ended.
     pub(crate) fn take_first(&mut self) -> Option<Reference> {
         self.first.take()
+    }
+
+    /// The number of the first event at a start at a number, while it waits for what the hub says of those before it. With its place, if its time can be used.
+    pub(crate) fn waiting_first(&self) -> Option<(i64, Option<EventPosition>)> {
+        (self.first_event.as_ref()).map(|first| (first.number, first.next_found))
+    }
+
+    /// Why that event can't be used. `None` if it can.
+    pub(crate) fn take_first_fault(&mut self) -> Option<LiveReadError> {
+        self.first_event.take()?.item.err()
     }
 
     fn is_over(&self) -> bool {
@@ -909,7 +925,8 @@ where
     fn look_at(&mut self, message: Message) -> Result<(), LiveReadError> {
         // Each event has memory of its own, since the program can keep it.
         let mut batch = EventBatch::new();
-        let compares = self.steps.compares() || self.number.is_some();
+        let is_compared = self.steps.compares();
+        let compares = is_compared || self.number.is_some();
         let has_been_opened_again = self.steps.has_been_opened_again();
         let last_sequence_number = self.state.last_sequence_number();
         // An event that may not come out must not count for the merge time.
@@ -928,7 +945,7 @@ where
         if self.number.is_some() && !self.comes_to_the_start(arrival)? {
             return Ok(());
         }
-        if !compares && !self.steps.has_met_an_event() {
+        if !is_compared && !self.steps.has_met_an_event() {
             self.first = Some(Reference {
                 position: arrival.position,
                 offset: copied(arrival.offset)?,

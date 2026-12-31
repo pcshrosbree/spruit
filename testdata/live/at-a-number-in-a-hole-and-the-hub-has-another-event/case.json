@@ -1,0 +1,19 @@
+{
+  "about": "The read starts at the number 3. The file holds events 1, 2 and 5, so 3 lies in a hole, and 5 would be the first event. The hub begins with a 5 of its own, with another time. Nothing tells which of the two is right, and the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 5 in the files, without a look at the hub's 5",
+    "Begins live with the hub's event 5",
+    "Gives a gap item for the start too, although the files hold events before 3",
+    "Names event 5 in the gap item"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 3},
+  "first_checkpoint": {"at_sequence_number": 3},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:10.035Z"}
+}

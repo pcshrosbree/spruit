@@ -1,5 +1,7 @@
 //! The rules by which a read goes over a partition's files and its hub as one stream. They wait for nothing, and know only where events are.
 
+use std::cmp::Ordering;
+
 use crate::event::position::EventPosition;
 
 /// A later event under a lower number shows another history of the partition if it is later by more milliseconds than this (decision 0097).
@@ -35,26 +37,65 @@ pub(super) fn beginning(files: EventPosition, hub: EventPosition) -> Beginning {
     }
 }
 
+/// Why a start at a number looks into the hub, if the files hold no event with just that number. `first` is their first one behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    /// The hub holds nothing up to that event, so the read begins with it.
+    No,
+    /// The hub's first event should be the same one. If it gives none in time, the read begins in the files all the same.
+    ToCompare,
+    /// The hub can hold events before that one.
+    ForEarlierOnes,
+}
+
+/// Decision 0164, points 4 and 5. `oldest` is the greatest oldest number that the hub has named.
+pub(super) fn look(first: i64, oldest: Option<i64>) -> Look {
+    match oldest.map(|oldest| oldest.cmp(&first)) {
+        Some(Ordering::Greater) => Look::No,
+        Some(Ordering::Equal) => Look::ToCompare,
+        Some(Ordering::Less) | None => Look::ForEarlierOnes,
+    }
+}
+
 /// The first event of the source in which the read did not begin. The stream may not go past it without it, whichever source it is in by
 /// then: a source can have lost it since (ITEM-18, "The remembered event").
 #[derive(Debug, Default)]
 pub(super) struct Remembered {
-    event: Option<EventPosition>,
+    event: Option<Known>,
     /// A gap item has said that all has gone up to the next event, whichever that is.
     is_covered: bool,
+}
+
+/// What the read knows of an event that it has met in one source and not given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Known {
+    Event(EventPosition),
+    /// Its time can't be used.
+    Number(i64),
 }
 
 impl Remembered {
     pub(super) fn new(event: EventPosition) -> Self {
         Self {
-            event: Some(event),
+            event: Some(Known::Event(event)),
             is_covered: false,
         }
     }
 
-    /// `None` if the stream has had it, or if there never was one.
+    /// An event whose time can't be used. Any other one with its number counts as that one.
+    pub(super) fn by_its_number(number: i64) -> Self {
+        Self {
+            event: Some(Known::Number(number)),
+            is_covered: false,
+        }
+    }
+
+    /// `None` if the stream has had it, if there never was one, or if its time can't be used.
     pub(super) fn event(&self) -> Option<EventPosition> {
-        self.event
+        match self.event? {
+            Known::Event(event) => Some(event),
+            Known::Number(_) => None,
+        }
     }
 
     /// A gap item without a next event has come out. The stream may go past this event with the next one (ITEM-18, "What a gap item covers").
@@ -64,18 +105,22 @@ impl Remembered {
 
     /// The next event of the stream, also if it can't be read. An error has the remembered one, if the stream would go past it. Another event
     /// under its number is not that event.
-    pub(super) fn meets(&mut self, event: EventPosition) -> Result<(), EventPosition> {
+    pub(super) fn meets(&mut self, event: EventPosition) -> Result<(), Known> {
         let is_covered = std::mem::take(&mut self.is_covered);
-        let Some(remembered) = self
-            .event
-            .filter(|remembered| remembered.sequence_number <= event.sequence_number)
-        else {
+        let Some(remembered) = self.event else {
             return Ok(());
         };
+        let (number, is_it) = match remembered {
+            Known::Event(known) => (known.sequence_number, known == event),
+            Known::Number(number) => (number, number == event.sequence_number),
+        };
+        if event.sequence_number < number {
+            return Ok(());
+        }
         self.event = None;
         // Another event under this number has not gone. It is a different one.
-        let has_gone = is_covered && remembered.sequence_number < event.sequence_number;
-        if event == remembered || has_gone {
+        let has_gone = is_covered && number < event.sequence_number;
+        if is_it || has_gone {
             Ok(())
         } else {
             Err(remembered)

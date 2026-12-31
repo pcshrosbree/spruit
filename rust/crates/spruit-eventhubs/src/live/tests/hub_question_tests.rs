@@ -6,8 +6,9 @@ use std::task::{Context, Poll, Waker};
 
 use super::live_read_tests::gets;
 use super::messages::time_of;
-use super::stand_in::questions::{Answer, range_at};
+use super::stand_in::questions::Answer;
 use super::stand_in::{HandsOver, StandIn};
+use crate::Timestamp;
 use crate::live::hub_question::{AfterNoRange, HubQuestion, NoRange};
 use crate::question::PartitionRange;
 use crate::retry::run::{SharedPanic, caught};
@@ -41,6 +42,16 @@ fn each_failure_has_its_consequence_and_its_own_words() {
     assert_ne!(panicked, a_panic().0);
 }
 
+/// The truth about a hub that has given 5, and still holds the events from `oldest` on.
+fn up_to_five(oldest: i64) -> Answer {
+    Ok(PartitionRange::HadEvents {
+        oldest,
+        newest: 5,
+        offset: "5".to_owned(),
+        enqueued_time: Timestamp::new(time_of(5)),
+    })
+}
+
 /// A question whose token never came, since the program's strategy panicked with these words. The panic is there for whoever takes it.
 pub(crate) fn a_panic() -> (NoRange, SharedPanic) {
     let panic = caught(|| -> () { std::panic::resume_unwind(Box::new("made-up words")) });
@@ -67,10 +78,10 @@ fn a_question_goes_on_while_nobody_looks_and_ends_when_it_is_dropped() {
     hub.answers_questions();
     // The answer has come, and what happens behind it doesn't change it.
     hub.removes_up_to(4);
-    assert_eq!(now(question), Poll::Ready(range_at(3, 5, time_of(5))));
-    assert_eq!(now(hub.asks()), Poll::Ready(range_at(5, 5, time_of(5))));
+    assert_eq!(now(question), Poll::Ready(up_to_five(3)));
+    assert_eq!(now(hub.asks()), Poll::Ready(up_to_five(5)));
     hub.removes_up_to(5);
-    assert_eq!(now(hub.asks()), Poll::Ready(range_at(5, 5, time_of(5))));
+    assert_eq!(now(hub.asks()), Poll::Ready(up_to_five(5)));
 
     hub.answers_no_question();
     drop(hub.asks());
@@ -120,7 +131,7 @@ fn a_layer_can_stand_around_a_question() {
     let inner = StandIn::new(HandsOver::All, 1);
     gets(&inner, 3..6);
     for (fault, answer, asked) in [
-        (Fault::None, Poll::Ready(range_at(3, 5, time_of(5))), 1),
+        (Fault::None, Poll::Ready(up_to_five(3)), 1),
         (Fault::Wait, Poll::Pending, 1),
         (Fault::Refuse, Poll::Ready(Err(NoRange::TooBusy)), 1),
         (

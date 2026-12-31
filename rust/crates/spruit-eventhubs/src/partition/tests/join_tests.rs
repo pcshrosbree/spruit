@@ -21,17 +21,19 @@ use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step}
 use crate::live::hub_question::{HubQuestion, NoRange};
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::LiveReadError;
+use crate::live::number_start::SoughtStart;
 use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::live_case_tests::Hub;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
 use crate::live::tests::strategies::{Call, Noting, asking, at_once, silence, usual};
-use crate::partition::GapReason;
-use crate::partition::join::{Beginning, Remembered, beginning};
+use crate::partition::join::{Beginning, Known, Remembered, beginning};
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::Reference;
+use crate::partition::search::Start;
+use crate::partition::{FilesRead, GapReason};
 
 const BOTH_WAYS: [HandsOver; 2] = [HandsOver::One, HandsOver::All];
 const ANSWER_TIME: Duration = Duration::from_secs(10);
@@ -64,9 +66,9 @@ fn the_stream_does_not_go_past_the_remembered_event_without_it() {
     let remembered = at(5, 50);
     for (events, expected) in [
         (vec![at(4, 40), remembered, at(6, 60)], Ok(())),
-        (vec![at(4, 40), at(6, 60)], Err(remembered)),
+        (vec![at(4, 40), at(6, 60)], Err(Known::Event(remembered))),
         // Another event under its number is not that event.
-        (vec![at(5, 51)], Err(remembered)),
+        (vec![at(5, 51)], Err(Known::Event(remembered))),
         (vec![at(4, 50)], Ok(())),
     ] {
         let mut rules = Remembered::new(remembered);
@@ -84,11 +86,31 @@ fn a_covered_remembered_event_may_be_passed_once() {
         (vec![at(6, 60)], Ok(())),
         (vec![at(6, 60), at(7, 70)], Ok(())),
         (vec![remembered], Ok(())),
-        (vec![at(5, 51)], Err(remembered)),
-        (vec![at(4, 40), at(6, 60)], Err(remembered)),
+        (vec![at(5, 51)], Err(Known::Event(remembered))),
+        (vec![at(4, 40), at(6, 60)], Err(Known::Event(remembered))),
     ] {
         let mut rules = Remembered::new(remembered);
         rules.is_covered();
+        let outcome = events.iter().try_for_each(|event| rules.meets(*event));
+        assert_eq!(outcome, expected, "{events:?}");
+    }
+}
+
+/// Without a usable time, any event under the number counts as that one.
+#[test]
+fn an_event_can_be_remembered_by_its_number_alone() {
+    let missed = Err(Known::Number(5));
+    for (is_covered, events, expected) in [
+        (false, vec![at(4, 40), at(5, 51), at(6, 60)], Ok(())),
+        (false, vec![at(4, 40), at(6, 60)], missed),
+        (true, vec![at(6, 60)], Ok(())),
+        (true, vec![at(4, 40), at(6, 60)], missed),
+    ] {
+        let mut rules = Remembered::by_its_number(5);
+        assert_eq!(rules.event(), None);
+        if is_covered {
+            rules.is_covered();
+        }
         let outcome = events.iter().try_for_each(|event| rules.meets(*event));
         assert_eq!(outcome, expected, "{events:?}");
     }
@@ -151,28 +173,11 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 57] = [
+const LEFT_OUT: [(&str, &str); 46] = [
     ("a-file-comes-behind-the-remembered-event", NEW_FILES),
     ("a-file-comes-with-the-remembered-event", NEW_FILES),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
     ("an-offset-that-neither-hub-nor-file-has", START),
-    ("at-a-number-before-files-and-hub", START),
-    ("at-a-number-before-hub-and-files", START),
-    ("at-a-number-behind-the-files", START),
-    ("at-a-number-beside-a-hub-that-never-had-an-event", START),
-    ("at-a-number-between-the-files-and-the-hub", START),
-    ("at-a-number-in-a-hole-of-the-files", START),
-    (
-        "at-a-number-in-front-of-the-files-of-another-history",
-        START,
-    ),
-    ("at-a-number-in-the-files", START),
-    ("at-a-number-that-only-the-hub-holds", START),
-    ("at-a-number-when-the-hub-ends-before-the-files", START),
-    (
-        "at-a-number-when-the-hub-ends-inside-the-files-block",
-        START,
-    ),
     (
         "at-a-time-ahead-and-the-hub-has-another-newest-event",
         START,
@@ -234,7 +239,7 @@ const LEFT_OUT: [(&str, &str); 57] = [
         NEW_FILES,
     ),
 ];
-const START: &str = "it begins at the earliest event alone";
+const START: &str = "it begins at the earliest event or at a sequence number alone";
 const NEW_FILES: &str =
     "it does not stay in the files once they have run out, and looks for no new ones";
 const LIVE_FIRST: &str = "it knows no read that is live first";
@@ -249,12 +254,15 @@ fn call(read: &mut Read<'_>) -> Option<Option<Result<JoinedItem, JoinedReadError
     }
 }
 
-fn error_name(error: &JoinedReadError) -> &'static str {
+/// The name of the specification, and the hub's event, if the error has one.
+fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
     match error {
-        JoinedReadError::TwoEvents { .. } => "position-mismatch",
+        JoinedReadError::TwoEvents { hub, .. } => ("position-mismatch", Some(hub)),
+        JoinedReadError::HubBehindTheFiles { hub, .. } => ("position-mismatch", hub.as_ref()),
         JoinedReadError::Files(_)
         | JoinedReadError::Hub(_)
         | JoinedReadError::NoAnswer { .. }
+        | JoinedReadError::TwoEventsOneWithoutOffset { .. }
         | JoinedReadError::TwoHistories { .. }
         | JoinedReadError::HubLacksTheLast { .. }
         | JoinedReadError::WouldMiss { .. } => panic!("no case has this: {error}"),
@@ -285,30 +293,37 @@ fn takes(read: &mut Read<'_>, asked: &Value, lines: &mut Vec<Value>) -> bool {
                 }
             }
             Some(Err(error)) => {
-                if let JoinedReadError::TwoEvents { hub, .. } = &error {
-                    let other = crate::canonical_form::reference(&asked["other_event"]);
-                    assert_eq!(*hub, other);
-                }
-                lines.push(json!({ "end": { "error": error_name(&error) } }));
+                let (name, hub) = named(&error);
+                let other = asked
+                    .get("other_event")
+                    .map(crate::canonical_form::reference);
+                assert_eq!(hub, other.as_ref());
+                lines.push(json!({ "end": { "error": name } }));
             }
         }
     }
     true
 }
 
-fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
+async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
     let name = format!("{}, {hands_over:?}", folder.display());
     let files = Files::of_case(folder, asked);
     let listed = files.listed();
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let limits = Limits::default();
-    let mut read = JoinedRead::new(
-        MemoryRead::from_the_earliest(&listed, limits),
-        hub.stand_in.clone(),
-        limits.max_map_entries,
-        ANSWER_TIME,
-        at_once(),
-    );
+    let (stand_in, entries) = (hub.stand_in.clone(), limits.max_map_entries);
+    let start = &asked["start"];
+    let number = start["at_sequence_number"]
+        .as_i64()
+        .or_else(|| Some(start["after_sequence_number"].as_i64()? + 1));
+    let mut read = if let Some(number) = number {
+        let files = FilesRead::new(&listed, Start::AtNumber(number), limits);
+        let number = SoughtStart::at(Some(number)).unwrap();
+        JoinedRead::at_a_number(files, number, stand_in, entries, ANSWER_TIME, at_once())
+    } else {
+        let files = MemoryRead::from_the_earliest(&listed, limits);
+        JoinedRead::new(files, stand_in, entries, ANSWER_TIME, at_once())
+    };
     let (mut lines, mut at_rest) = (Vec::new(), Vec::new());
     let mut rests = takes(&mut read, asked, &mut lines);
     let mut steps = asked["steps"].as_array().unwrap().iter();
@@ -317,7 +332,13 @@ fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
         let Some(step) = steps.next() else {
             break;
         };
-        hub.does(step);
+        match step.get("time_runs_out") {
+            Some(time) => {
+                assert_eq!(time, "answer-time", "{name}");
+                time::advance(ANSWER_TIME).await;
+            }
+            None => hub.does(step),
+        }
         rests = takes(&mut read, asked, &mut lines);
     }
     assert!(steps.next().is_none(), "{name}: the read ended too early");
@@ -331,7 +352,7 @@ fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_cases_with_files_from_the_earliest_event_give_their_streams() {
+async fn the_cases_with_files_from_the_earliest_event_or_a_number_give_their_streams() {
     let left_out: BTreeSet<_> = LEFT_OUT.iter().map(|(name, _)| *name).collect();
     let mut played = 0;
     let mut not_met = left_out.clone();
@@ -342,13 +363,13 @@ async fn the_cases_with_files_from_the_earliest_event_give_their_streams() {
             continue;
         }
         for hands_over in BOTH_WAYS {
-            play(&folder, &asked, hands_over);
+            play(&folder, &asked, hands_over).await;
         }
         played += 1;
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 11, "{played}");
+    assert!(played >= 27, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
