@@ -63,8 +63,10 @@ public sealed class JoinedCheckpointTests
         }
     }
 
-    private static bool WaitsForLong(SetClock clock) =>
-        clock.Waiting > 0 && !clock.WaitsAtMostUntil(clock.GetElapsedTime(0) + StoredPartition.AnswerTime);
+    /// <summary>
+    /// Something waits, and for longer than an answer may take. One look says both: between two of them, the only timer could go, and nothing would wait at all.
+    /// </summary>
+    private static bool WaitsForLong(SetClock clock) => clock.Next > StoredPartition.AnswerTime;
 
     /// <summary>The event of the checkpoint is the one that a file or the hub has under this number.</summary>
     private static Start.Resume Resume(long number, bool isDue = false, long? mergeTime = null) =>
@@ -598,7 +600,7 @@ public sealed class JoinedCheckpointTests
                     waiting.IsCompleted.ShouldBeFalse($"{reader.Failure} {reader.Gap}");
                     int asked = hub.Questions;
                     clock.Advance(StoredPartition.AnswerTime);
-                    // An event that comes together with the answer goes first. Once the answer has been heard, only the silence time runs, and that is longer.
+                    // An event that comes together with the answer goes first. Once the answer has been heard, the next timer has longer to go than an answer may take.
                     await SignInStage.UntilAsync(() =>
                         (hub.Questions > asked && hub.OpenCalls == 1 && WaitsForLong(clock)) || waiting.IsCompleted
                     );
