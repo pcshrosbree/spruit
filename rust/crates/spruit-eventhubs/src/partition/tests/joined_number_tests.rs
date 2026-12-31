@@ -25,7 +25,7 @@ use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::{Answer, range, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn};
-use crate::live::tests::strategies::{Call, Noting, asking};
+use crate::live::tests::strategies::{Call, Noting, asking, silence};
 use crate::partition::FilesRead;
 use crate::partition::join::{Look, look};
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
@@ -35,6 +35,7 @@ use crate::question::PartitionRange;
 
 pub(super) const ANSWER_TIME: Duration = Duration::from_secs(10);
 pub(super) const SECOND: Duration = Duration::from_secs(1);
+const SILENCE: Duration = Duration::from_secs(60);
 const NEVER: Answer = Ok(PartitionRange::NeverHadAnEvent);
 /// No other try can help.
 const REFUSED: Answer = Err(NoRange::RightRefused);
@@ -98,7 +99,11 @@ impl Stage {
         }
         hub.removes_up_to(oldest - 1);
         let strategy = Noting::waiting([]);
-        let read = read(listed, hub.clone(), asking(Arc::clone(&strategy), None));
+        let access = HubAccess {
+            silence: silence(SILENCE),
+            ..asking(Arc::clone(&strategy), None)
+        };
+        let read = read(listed, hub.clone(), access);
         Self {
             hub,
             read,
@@ -976,4 +981,165 @@ async fn what_the_hub_has_said_of_a_start_behind_the_files_still_counts_in_the_h
 fn the_count_of_the_files_is_that_of_the_list() {
     let stage = Stage::new(3, &[&[1, 2], &[5, 6]], [0, 6]);
     assert_eq!(stage.read.file_count(), 2);
+}
+
+// A question after a silence that fails beside an event with which the stream would go past a known one.
+
+/// The hub has given 3, and the read knows of the files' event 5. The question of a silence is out.
+async fn before_the_files_event_with_a_question_out() -> Stage {
+    let mut stage = Stage::new(3, &[&[5, 6]], [3, 3]);
+    stage.says([names(0, 6)]);
+    assert_eq!(stage.now().await, "3l ");
+    stage.hub.answers_no_question();
+    assert_eq!(stage.waits(SILENCE + SECOND).await, "");
+    assert_eq!(stage.hub.questions_under_way(), 1);
+    stage
+}
+
+/// The files hold 5. The read knows of an event of the hub that has no usable time and has gone since. The hub names `newest` as its newest one, and the next
+/// receiver finds 5 there.
+async fn knows_an_event_without_a_time(number: i64, newest: i64) -> Stage {
+    let mut stage = Stage::new(3, &[&[5]], [number, number]);
+    stage.hub.holds_another(number, without_a_time(number));
+    stage.says([names(0, newest), BUSY]);
+    assert_eq!(stage.now().await, "");
+    stage.hub.removes_up_to(number);
+    stage.hub.finds_again(5, message(5));
+    stage.says([names(2, newest)]);
+    stage
+}
+
+/// It knows of event 6, and has given 5. The question of a silence is out.
+async fn before_an_event_without_a_time_with_a_question_out(newest: i64) -> Stage {
+    let mut stage = knows_an_event_without_a_time(6, newest).await;
+    assert_eq!(stage.waits(SECOND).await, "5f live-at-5 ");
+    stage.hub.answers_no_question();
+    assert_eq!(stage.waits(SILENCE + SECOND).await, "");
+    assert_eq!(stage.hub.questions_under_way(), 1);
+    stage
+}
+
+/// Of the last event that came out, by the error of a question without an answer.
+fn last_named(error: Option<&JoinedReadError>) -> Option<i64> {
+    match error {
+        Some(JoinedReadError::Hub(LiveReadError::NotAsked {
+            last_sequence_number,
+            ..
+        })) => *last_sequence_number,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The question failed first, so the read ends with that (decision 0183). The good events before the one that goes too far still come out.
+#[tokio::test(start_paused = true)]
+async fn a_missed_event_does_not_hide_the_failure_before_it() {
+    for (why, kind) in [(a_panic().0, "panic"), (NoRange::OutOfMemory, "hub")] {
+        for is_behind_a_good_one in [false, true] {
+            for six in [message(6), unreadable(6)] {
+                let mut stage = before_the_files_event_with_a_question_out().await;
+                stage.says([Err(why.clone())]);
+                stage.hub.answers_questions();
+                if is_behind_a_good_one {
+                    stage.hub.gets(4, message(4));
+                }
+                stage.hub.gets(6, six);
+                let (good, last) = if is_behind_a_good_one {
+                    ("4l ", 4)
+                } else {
+                    ("", 3)
+                };
+                assert_eq!(stage.now().await, format!("{good}{kind}"));
+                if kind == "hub" {
+                    assert_eq!(last_named(stage.error.as_ref()), Some(last));
+                }
+                assert_eq!(stage.hub.still_open(), 0);
+            }
+        }
+    }
+}
+
+/// The hub goes past its own event, and says that it has removed nothing since 5.
+#[tokio::test(start_paused = true)]
+async fn the_kept_error_of_an_event_does_not_hide_the_failure_before_it() {
+    for (why, kind) in [(a_panic().0, "panic"), (NoRange::OutOfMemory, "hub")] {
+        for seven in [message(7), unreadable(7)] {
+            let mut stage = before_an_event_without_a_time_with_a_question_out(8).await;
+            stage.says([Err(why.clone()), names(5, 8)]);
+            stage.hub.answers_questions();
+            stage.hub.gets(7, seven);
+            assert_eq!(stage.now().await, kind);
+            if kind == "hub" {
+                assert_eq!(last_named(stage.error.as_ref()), Some(5));
+            }
+            assert_eq!(stage.hub.still_open(), 0);
+        }
+    }
+}
+
+/// An answer had named 6, so the jump from 5 to 7 has an item. That covers 6, and needs nothing of the failed question.
+#[tokio::test(start_paused = true)]
+async fn the_event_behind_an_item_for_the_hubs_event_comes_before_the_failure() {
+    for (why, kind) in [(a_panic().0, "panic"), (NoRange::OutOfMemory, "hub")] {
+        for (seven, word, last) in [
+            (message(7), "7l", 7),
+            (unreadable(7), "event-unreadable[5..-]", 5),
+        ] {
+            let mut stage = before_an_event_without_a_time_with_a_question_out(6).await;
+            stage.says([Err(why.clone()), names(5, 7)]);
+            stage.hub.answers_questions();
+            stage.hub.gets(7, seven);
+            let words = format!("live-position-missing[5..7] {word} {kind}");
+            assert_eq!(stage.now().await, words);
+            if kind == "hub" {
+                assert_eq!(last_named(stage.error.as_ref()), Some(last));
+            }
+        }
+    }
+}
+
+/// ITEM-18, "What a gap item covers": the events between its bounds. The one that the read knows of can lie there or further on.
+#[tokio::test(start_paused = true)]
+async fn an_item_up_to_the_next_event_covers_the_hubs_event_only_if_it_spans_it() {
+    for (known, expected) in [(6, "8l 9l "), (8, "hubs-event")] {
+        let mut stage = knows_an_event_without_a_time(known, 10).await;
+        stage.hub.finds_again(7, message(7));
+        stage.says([names(7, 10)]);
+        let words = "5f live-at-5 live-position-missing[5..7] 7l ";
+        assert_eq!(stage.waits(SECOND).await, words);
+        stage.says([names(7, 10)]);
+        if known == 6 {
+            stage.hub.gets(8, message(8));
+        }
+        stage.hub.gets(9, message(9));
+        assert_eq!(stage.now().await, expected);
+    }
+}
+
+/// Then nobody knows whether it fails, and the read doesn't wait for that. A failure that another try can help is none here.
+#[tokio::test(start_paused = true)]
+async fn while_the_question_is_out_the_read_ends_with_what_it_would_miss() {
+    for has_failed_for_now in [false, true] {
+        let mut stage = before_the_files_event_with_a_question_out().await;
+        if has_failed_for_now {
+            stage.says([BUSY]);
+            stage.hub.answers_questions();
+        }
+        stage.hub.gets(6, message(6));
+        assert_eq!(stage.now().await, "would-miss");
+        assert_eq!(stage.hub.questions_under_way(), 0);
+
+        let mut stage = before_an_event_without_a_time_with_a_question_out(8).await;
+        if has_failed_for_now {
+            stage.says([BUSY]);
+            stage.hub.answers_questions();
+        }
+        stage.says([names(5, 8)]);
+        stage.hub.gets(7, message(7));
+        // The question about the jump is another one.
+        if !has_failed_for_now {
+            assert_eq!(stage.now().await, "");
+            stage.hub.answers_questions();
+        }
+        assert_eq!(stage.waits(SECOND).await, "hubs-event");
+    }
 }

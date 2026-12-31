@@ -806,7 +806,7 @@ public sealed class SilenceTests
 
     /// <summary>A question whose first two replies are there as soon as the test gives it: whoever waits for it goes on within <see cref="Reply"/>. It doesn't hear that it was given up.</summary>
     /// <param name="next">The reply to the second and all others at once. Null if the test gives the second too.</param>
-    private sealed class HeldQuestion(RangeReply? next = null) : IHubQuestion
+    internal sealed class HeldQuestion(RangeReply? next = null) : IHubQuestion
     {
 #pragma warning disable MA0173 // See above: what follows has to run at once.
         private readonly TaskCompletionSource<RangeReply>[] _replies = [new(), new()];
@@ -824,7 +824,7 @@ public sealed class SilenceTests
     }
 
     /// <summary>A failure of the question that ends the read, whatever else has come (decision 0166, point 6).</summary>
-    private static RangeReply EndsTheRead(string what) =>
+    internal static RangeReply EndsTheRead(string what) =>
         what is "no memory"
             ? new RangeReply(QuestionWay.Https, QuestionFailure.NoMemory)
             : new RangeReply(QuestionWay.Https, QuestionFailure.NoToken)

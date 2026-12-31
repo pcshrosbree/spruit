@@ -606,14 +606,13 @@ where
 
     /// The question has failed in a way that ends the read. The number is that of the last event that came out.
     fn is_not_told(&mut self, why: NoRange, last_sequence_number: Option<i64>) {
-        self.fails(if let NoRange::StrategyPanicked(panic) = why {
-            LiveReadError::StrategyPanicked(panic)
-        } else {
-            LiveReadError::NotAsked {
-                why,
-                last_sequence_number,
-            }
-        });
+        self.fails(not_told(why, last_sequence_number));
+    }
+
+    /// The failure of a question that waits until what came beside it has been worked off. Whoever takes the items and ends the stream before that has to end it with
+    /// this (decision 0183). The error names no last event: only who takes the items knows that. `None` if no question has failed, or if one is still out.
+    pub(crate) fn take_failure(&mut self) -> Option<LiveReadError> {
+        self.failed_question.take().map(|why| not_told(why, None))
     }
 
     /// The event against which the hub's newest one is held.
@@ -1032,6 +1031,17 @@ where
             });
         } else {
             self.ready.push_back(Ok(item));
+        }
+    }
+}
+
+fn not_told(why: NoRange, last_sequence_number: Option<i64>) -> LiveReadError {
+    if let NoRange::StrategyPanicked(panic) = why {
+        LiveReadError::StrategyPanicked(panic)
+    } else {
+        LiveReadError::NotAsked {
+            why,
+            last_sequence_number,
         }
     }
 }

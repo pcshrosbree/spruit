@@ -69,6 +69,11 @@ public sealed class NewFilesTests
         /// <summary>Says how far the hub's partition goes. A test that lets the numbers jump gives the answers.</summary>
         public ScriptedQuestion Question { get; } = new();
 
+        /// <summary>Takes the place of <see cref="Question"/>, if a test holds the reply back.</summary>
+        public SilenceTests.HeldQuestion? Held { get; init; }
+
+        private int Asked => Held?.Asked ?? Question.Asked;
+
         public PartitionReader Reader => _reader.ShouldNotBeNull();
 
         /// <summary>So often the hub has been asked, the look before the first event included.</summary>
@@ -87,7 +92,7 @@ public sealed class NewFilesTests
                 Stop = _program.Token,
                 Wait = Times,
                 Start = Start,
-                HubQuestion = Question,
+                HubQuestion = Held ?? (IHubQuestion)Question,
                 Answer = (_, request) =>
                 {
                     if (request.Query("comp") is not "list" || request.Query("marker") is not null)
@@ -164,21 +169,21 @@ public sealed class NewFilesTests
                 (origin, string.Join(' ', numbers))
             );
 
-        /// <summary>The live read hears nothing for the silence time, and asks. The hub names a newest event that it no longer has, so a new receiver brings nothing either.</summary>
-        public async Task LiveIsSilentAsync(Task asked, long newest)
+        /// <summary>The live read hears nothing for the silence time, and asks.</summary>
+        public async Task LiveFallsSilentAsync(Task asked)
         {
             // The clock goes in steps until the silence is over. Then it stands still: the question has a limit of its own, which begins just before the hub is asked. That limit is known by
             // its end, so no step ends at a moment from which another timer has just as long to go.
             bool HasLimitFrom(TimeSpan ahead) =>
                 Clock.WaitsFor(TimeSpan.FromTicks(Clock.GetTimestamp()) + ahead + StoredPartition.AnswerTime);
             bool IsQuestionUnderWay() => HasLimitFrom(TimeSpan.Zero);
-            for (int steps = 0; Question.Asked == 0 && !asked.IsCompleted; steps++)
+            for (int steps = 0; Asked == 0 && !asked.IsCompleted; steps++)
             {
                 steps.ShouldBeLessThan(200, "the hub is never asked");
                 await SignInStage.UntilAsync(() =>
-                    Question.Asked == 1 || asked.IsCompleted || (Clock.Waiting > 0 && !IsQuestionUnderWay())
+                    Asked == 1 || asked.IsCompleted || (Clock.Waiting > 0 && !IsQuestionUnderWay())
                 );
-                if (Question.Asked == 0 && !IsQuestionUnderWay())
+                if (Asked == 0 && !IsQuestionUnderWay())
                 {
                     TimeSpan step = TimeSpan.FromSeconds(1.5);
                     while (HasLimitFrom(step))
@@ -188,6 +193,12 @@ public sealed class NewFilesTests
                     Clock.Advance(step);
                 }
             }
+        }
+
+        /// <summary>The same, and the hub names a newest event that it no longer has, so a new receiver brings nothing either.</summary>
+        public async Task LiveIsSilentAsync(Task asked, long newest)
+        {
+            await LiveFallsSilentAsync(asked);
             int opened = Openings;
             HubNames(oldest: newest, newest);
             // The opening itself has a limit too. The clock stands still until the receiver is there, and waits for its first event.
@@ -616,6 +627,101 @@ public sealed class NewFilesTests
         stage.Reader.Gap.ShouldBe(new Gap(GapReason.LivePositionMissing, Position(3), NextFound: null));
         then.Partition().Arrive(next);
     }
+
+    /// <summary>
+    /// The look before the first event saw event 5, with or without a time that can be used. Live, the hub is asked in a silence, and then gives 4 and 6. If the question fails after all, that goes before
+    /// event 5, which the read would pass over. Event 4 comes first, and 6 not at all. A question that is still under way doesn't count.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "the strategy throws")]
+    [InlineData(true, "no memory")]
+    [InlineData(true, null)]
+    [InlineData(false, "the strategy throws")]
+    [InlineData(false, "no memory")]
+    [InlineData(false, null)]
+    public async Task ReadAsync_AQuestionHasFailedBeforeAKnownEventIsPassedOver_EndsWithThat(
+        bool hasTime,
+        string? fails
+    )
+    {
+        HeldEvent known = hasTime ? Held(5) : UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, 5);
+        HubStandIn then = HubWith(Held(3));
+        // Without a time, event 5 can't be compared. So the hub is asked about the jump from 4 to 6 too, and has removed nothing.
+        using Stage stage = new(["1 2 3"], HubWith(known, Held(6)), HubFrom(Held(12), Held(13)), then)
+        {
+            Held = HeldThenNames(oldest: 3, newest: 6),
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            RangeReply? reply = fails is null ? null : SilenceTests.EndsTheRead(fails);
+            await GoLiveAndFailBehindFourAsync(stage, then, reply);
+
+            PartitionFailure failure = await ShouldFailAsync(stage.Reader);
+
+            failure.ShouldBe(
+                reply is not null ? FailedBehind(4, reply)
+                : hasTime ? new PartitionFailure { Missed = Position(5), LastSequenceNumber = 4 }
+                : UnusableFirstEventTests.ErrorOf(UnusableFirstEventTests.Lack.Time, 5) with { LastSequenceNumber = 4 }
+            );
+        });
+    }
+
+    /// <summary>
+    /// The same without a time, but the hub has removed all in front of 6. The gap item for that covers event 5 too. So 6 doesn't end the read and comes out, and only then comes the failure.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_AQuestionHasFailedAndAGapItemCoversTheKnownEvent_EndsBehindTheNextOne()
+    {
+        HeldEvent known = UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, 5);
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = new(["1 2 3"], HubWith(known, Held(6)), HubFrom(Held(12), Held(13)), then)
+        {
+            Held = HeldThenNames(oldest: 6, newest: 6),
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            RangeReply reply = SilenceTests.EndsTheRead("the strategy throws");
+            await GoLiveAndFailBehindFourAsync(stage, then, reply);
+
+            await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, last: 4, next: 6);
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 6);
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(FailedBehind(6, reply));
+        });
+    }
+
+    /// <summary>The first question is held back, and the hub answers the next one with these numbers.</summary>
+    private static SilenceTests.HeldQuestion HeldThenNames(long oldest, long newest) =>
+        new(
+            new RangeReply(
+                QuestionWay.Https,
+                new RangeAnswer(new PartitionRange(oldest, newest, Held(newest).Offset, Held(newest).Time))
+            )
+        );
+
+    /// <summary>
+    /// The files end with event 3, and the read goes live. The hub is asked in a silence, and gives 4 and 6 before it has answered. Once 4 is out, the question fails, or with null it stays under way.
+    /// </summary>
+    private static async Task GoLiveAndFailBehindFourAsync(Stage stage, HubStandIn then, RangeReply? reply)
+    {
+        await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
+        Task<PartitionItem> asked = await stage.AskAsync();
+        await stage.PassAsync(asked, Wait.Silence);
+        (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+        asked = stage.Reader.ReadAsync().AsTask();
+        await stage.LiveFallsSilentAsync(asked);
+        then.Partition().Arrive(Held(4), Held(6));
+        (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Events, $"{stage.Reader.Failure}");
+        stage.ShouldHave(ReadOrigin.Live, 4);
+        if (reply is not null)
+        {
+            await Task.Run(() => stage.Held.ShouldNotBeNull().Reply(reply), TestContext.Current.CancellationToken);
+        }
+    }
+
+    private static PartitionFailure FailedBehind(long last, RangeReply reply) =>
+        new() { Hub = LiveFailure.Of(reply) with { LastSequenceNumber = last }, LastSequenceNumber = last };
 
     /// <summary>The search met event 5, and the check found 6. Neither comes, and the gap item stands for both.</summary>
     [Fact]

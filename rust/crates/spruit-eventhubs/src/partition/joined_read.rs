@@ -639,7 +639,12 @@ where
                 {
                     self.misses(missing);
                 } else {
-                    if gap.reason == GapReason::LivePositionMissing && gap.next_found.is_none() {
+                    // An event of the files is still there, and the read doesn't look for it yet (ITEM-18, "A lost place"). So an item that names the next event
+                    // doesn't cover it.
+                    let is_of_the_files = matches!(self.its_fault, Some(JoinedReadError::Files(_)));
+                    if gap.reason == GapReason::LivePositionMissing
+                        && (gap.next_found.is_none() || !is_of_the_files)
+                    {
                         self.remembered.is_covered();
                     }
                     self.ready.push_back(Ok(JoinedItem::Gap(gap)));
@@ -679,7 +684,14 @@ where
         }
     }
 
+    /// The stream would go past an event that the read knows of. If a question to the hub had failed before in a way that ends the read, it ends with that.
     fn misses(&mut self, missing: Known) {
+        if let Phase::InTheHub(hub) = &mut self.phase
+            && let Some(failure) = hub.take_failure()
+        {
+            self.fails(failure);
+            return;
+        }
         let last_sequence_number = self.last_sequence_number;
         match (missing, self.its_fault.take()) {
             (Known::Event(missing), _) => self.fails(JoinedReadError::WouldMiss {

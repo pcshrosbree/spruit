@@ -202,6 +202,25 @@ async fn the_next_event_of_the_files_is_remembered_in_the_hub() {
     }
 }
 
+/// The hub has removed all up to 6, and an item can say so. But the files still have 6, so the program has to hear what is wrong with it.
+#[tokio::test(start_paused = true)]
+async fn an_item_of_the_hub_does_not_cover_the_files_next_event() {
+    for (time, expected, questions) in [
+        (None, "live-position-missing[5..7] files", 1),
+        // The read ends at that jump whatever the hub says, so it asks nothing.
+        (Some(time_of(6)), "would-miss", 0),
+    ] {
+        let mut stage = reads(AFTER, [file(&[event(6, time)])], [0, 5]);
+        assert_eq!(stage.now().await, "");
+        stage.hub.falls_silent();
+        stage.hub.gets(7, message(7));
+        stage.hub.removes_up_to(6);
+        stage.hub.goes_on();
+        assert_eq!(stage.now().await, expected);
+        assert_eq!(stage.hub.questions(), questions);
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_event_that_only_the_hub_has_and_cannot_read_counts_as_found() {
     for (side, expected) in [(AT, "event-unreadable[-..-] 6l 7l "), (AFTER, "6l 7l ")] {

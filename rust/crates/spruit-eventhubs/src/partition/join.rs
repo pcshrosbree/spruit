@@ -98,7 +98,8 @@ impl Remembered {
         }
     }
 
-    /// A gap item without a next event has come out. The stream may go past this event with the next one (ITEM-18, "What a gap item covers").
+    /// The hub no longer has what was before the next event, and a gap item says so. The stream may go past this event with that one, which the item can name or not
+    /// (ITEM-18, "What a gap item covers").
     pub(super) fn is_covered(&mut self) {
         self.is_covered = true;
     }
