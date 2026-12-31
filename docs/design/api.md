@@ -620,12 +620,16 @@ With `Files.None`, the hub is the only source ([decision 0063](../decisions/0063
 - **Every read is live.** Live first is the default and the only choice, and its limit `within` has no effect. With files first or files only, opening the hub fails.
 - **History reaches back only as far as the hub keeps its events.** `Start.EarliestAvailable` is the oldest event that the hub still holds.
 - **The reader asks storage for nothing,** and needs no access to it.
-- **Gaps are reported here too:** if the event of a checkpoint has expired in the hub, a gap item comes first. If the hub has another event under its number, the read ends with an error after the gap item, since there is no other source to go on in.
+- **Gaps are reported here too:** if the event of a checkpoint has expired in the hub, a gap item normally comes first. If the hub has another event under its number, the read ends with an error after the gap item, since there is no other source to go on in.
 - **It can be in a group** with hubs that have Capture.
 - **A checkpoint can still be used after this setting has changed.** If it holds a start to make again, that start can then find another first event, without a gap item. And if Capture was off for a time, its files can lack events of that time. If a read goes from a file before it to one after it, and the numbers rise by more than one there, that is [a possible gap](#what-a-gap-says). Otherwise the missing events can go unnoticed.
 - **Spruit takes the program's word for it.** If a hub does have Capture and the program says `Files.None`, the files are ignored, and nothing says so.
 
-**A silent link is not settled.** If the program names a Capture location, a later event in the files can show that the live link has stopped bringing events. Here, only the hub could show it. Whether the reader checks at all, and how, is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)). Until then, silence alone leaves the partition waiting, and nothing says so. A group that waits for quiet partitions then waits too.
+**Here, only the hub can show that a link has fallen silent.** If the program names a Capture location, a later event in the files can show it too. Without one, the reader asks the hub for its newest event after the [silence time of the live link](#the-readers-set-times) ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)):
+
+- **If the hub names the last event that the reader got,** the reader takes the partition as quiet. Nothing says so, and a group that waits for quiet partitions waits.
+- **If it names a later one,** the reader normally opens a new receiver at its place. If nothing comes there within the answer time, a gap item says that events may be missing, and the read goes on. That one item covers everything up to the next event, also over a break.
+- **Some losses stay without a sign.** The hub can give no answer, or an old one that still names the last event. And at a start at the earliest event, silence alone brings no gap item before the first event ([Known limitations](known-limitations.md#retention-is-not-an-exact-age)).
 
 ### The reader's set times
 
@@ -634,13 +638,13 @@ Silence alone never shows that an event is missing. But the reader has to decide
 | Time | What it limits |
 | --- | --- |
 | **Answer time** | How long the reader waits for a source in a check by choice, in a search for an offset in the hub, when it has lost its place, or when it asks the hub how far a partition goes |
-| **Silence of the live link** | How long an ordinary live read may bring no event before the reader looks for a later one in the files |
+| **Silence of the live link** | How long an ordinary live read may bring no event before the reader looks for a later one: in the files if it may use them, and in the hub if they show none |
 | **Silence of the files** | How long a read that goes on may get no later event from the files, although the reader knows of one, before Capture counts as stalled. If a read of files only knows of no later event, it logs a warning when no file has arrived for this long |
 | **Check interval** | How soon the reader may check the same source again for a switch by choice, after a check that got no answer or found no later event. It goes on delivering meanwhile |
 
-- **Each has a default,** so a program need not set any. The values are not chosen yet, because nothing has been measured that they could rest on.
+- **Each has a default,** so a program need not set any. For the silence of the live link, it is one minute, and each partition adds a share of up to half a minute that it draws anew for each silence ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)). No measurement stands behind that, and it can change. The other values are not chosen yet, because nothing has been measured that they could rest on.
 - **A program can read the value that holds,** a default too. So a [test](testing-programs.md) can move its clock past it.
-- **All partitions of a hub have the same values, and each counts for itself.** A silence counts only while the reader waits for the source and has room. So a slow program does not look like a stall.
+- **All partitions of a hub have the same settings, and each counts for itself.** A silence counts only while the reader waits for the source and has room. So a slow program does not look like a stall.
 - **They do not end every wait.** After Capture has stalled, the switch to live waits on its open receiver for the hub's answer without a limit. To open that receiver, [the limit for the hub](#when-the-connection-to-the-hub-breaks) holds ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
 - **They can change what a program gets:** when it hears of a stall, and which source an event comes from. If an answer comes too late, the reader can go on in the other source with a gap item, although the events were still there.
 - **The silence of the files has to be longer than Capture's window,** with room for writing, finding and reading the file. Otherwise healthy Capture looks stalled. Spruit cannot check that, since it may not know the window.
@@ -1073,8 +1077,7 @@ The shape of these parts is agreed. Until the record is accepted, today's record
 - **The other public exception types** ([When a read fails](#when-a-read-fails)), among them those for settings that are refused and for a hub that cannot be opened, and how a program sees whether another try is worth it.
 - **How a program finds out which partitions a hub has,** and learns of a new one.
 - **[An end](#end-when-caught-up) for a read that uses the live hub** ([#144](https://github.com/pcshrosbree/spruit/issues/144)). Decision 0064 has no end at a time, such as "yesterday, and then stop": enqueued times can go backwards, and a quiet partition may never show that the time has passed.
-- **The default values of the [set times](#the-readers-set-times),** their range and their precision, and the limit for a list of files ([#28](https://github.com/pcshrosbree/spruit/issues/28)). [Decision 0067](../decisions/0067-the-readers-set-times.md) lists more that is open, such as what the reader does when the hub does not answer in time.
-- **Whether and how the reader notices a silent live link on [a hub without Capture](#a-hub-without-capture)** ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+- **The default values of the [set times](#the-readers-set-times),** except that for the silence of the live link; the range and the precision of all of them; and the limit for a list of files ([#28](https://github.com/pcshrosbree/spruit/issues/28)). [Decision 0067](../decisions/0067-the-readers-set-times.md) lists more that is open, such as what the reader does when the hub does not answer in time.
 - **How a group's checkpoint is looked at,** partition by partition. It has one place for each.
 - **Which source id the events of a file in memory carry.**
 - **An option to go past a [file that cannot be read](#a-file-that-cannot-be-read) in the middle of a read,** with a gap item.

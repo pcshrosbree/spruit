@@ -46,6 +46,8 @@
   ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
 - At a jump in the numbers of a live read, the reader normally asks the hub whether it has removed events there, before the next event comes out. That is built and not yet exposed. Going back to the files after such a loss is designed and not built
   ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)).
+- If a live read hears nothing for its silence time, the reader asks the hub for its newest event, and normally looks again at its place if that is a later one. That is built and not yet exposed. Looking into the files then is designed and not built
+  ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)).
 
 ## Tokens
 

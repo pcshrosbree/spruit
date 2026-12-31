@@ -15,7 +15,7 @@ mode changes and gap items, the case's format says what may differ.
 | `partition-lists/failed-requests.jsonl` | all | not yet |
 | `partition-lists/failed-blocks.jsonl` | not yet | not yet |
 | `live/`: each message by itself | all | all |
-| `live/`: whole streams that need the hub alone | all | not those that start at or after a sequence number or an offset, or at the newest event, and not those in which the connection breaks |
+| `live/`: whole streams that need the hub alone | all | not those that start at or after a sequence number or an offset, or at the newest event, not those in which the connection breaks, and not those in which the silence time of the live link runs out |
 | `live/`: whole streams that read files first | those that start at the earliest event | of the ones that .NET runs, not those in which the reader has to stay in the files once they have run out, and not those in which the connection breaks |
 | `live/`: the other whole streams | not yet | not yet |
 | `message-limits/`, `pairs/` | all | all |
