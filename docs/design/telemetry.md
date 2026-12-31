@@ -156,7 +156,7 @@ implementation, and the optional `ILogger` package leaves the field out.
 | `storage.unavailable` | warning | `error_kind`. Requests for the partition have been in trouble for 30 seconds ([decision 0085](../decisions/0085-how-long-spruit-waits-for-storage.md)). Logged once, until `storage.recovered` |
 | `storage.recovered` | information | None. All its requests work again. Not logged if the read ends first |
 | `hub.unavailable` | warning | `error_kind`. The partition has had trouble with the hub for 30 seconds, and no receiver is open ([decision 0110](../decisions/0110-when-a-live-reads-connection-to-the-hub-breaks.md)). Logged once, until `hub.recovered` |
-| `hub.recovered` | information | None. An event has come that the program has not had, or the receiver has stayed open for 30 seconds. Not logged without `hub.unavailable` before it |
+| `hub.recovered` | information | None. An event has come that the program has not had, or the receiver has been open for 30 seconds and, after a break, the read has found its place ([decision 0174](../decisions/0174-the-limit-for-the-hub-runs-until-the-place-is-proven.md)). Not logged without `hub.unavailable` before it |
 | `hub.token_not_renewed` | warning | `error_kind`. A new token for the hub could not be fetched, it runs out no later than the old one, or the hub has refused it. The reader goes on with the old one. Logged once, until it works |
 | `metric.unsupported` | warning | `metric`. Rust only: the implementation does not know this metric's kind. Logged once for each metric, by the implementation or by the interface's own default |
 
