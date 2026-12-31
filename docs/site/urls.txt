@@ -186,6 +186,7 @@ decisions/0169-a-probable-match-in-the-hub-names-no-next-event.html
 decisions/0170-a-lost-place-behind-an-unreadable-event.html
 decisions/0171-where-the-hub-is-opened-again-behind-an-unreadable-event.html
 decisions/0172-a-check-of-the-hub-after-the-search-for-an-offset.html
+decisions/0174-the-limit-for-the-hub-runs-until-the-place-is-proven.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html
