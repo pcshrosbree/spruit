@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use super::{FilesPart, JoinedItem, JoinedRead, JoinedReadError, Last, Phase};
+use super::{FilesPart, JoinedItem, JoinedRead, JoinedReadError, Last, Phase, copy_of};
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::{HubQuestion, NoRange};
@@ -15,7 +15,7 @@ use crate::live::live_read::{
 };
 use crate::live::number_start::reference_of;
 use crate::live::steps::LiveStart;
-use crate::partition::files_error::{FilesError, Mismatch, copied};
+use crate::partition::files_error::{FilesError, Mismatch};
 use crate::partition::join::{Beginning, Remembered, beginning};
 use crate::partition::resume::{AtTheCheckpoint, EventBehind, Hiding, Reference, Resume, Side};
 use crate::partition::{FilesRead, Gap, GapReason};
@@ -38,6 +38,32 @@ pub(super) struct AskedForTheNewest {
 }
 
 impl AskedForTheNewest {
+    /// An answer has to reach this event, or it is older than the event.
+    pub(super) fn begins(hub: &impl HubQuestion, event: EventPosition, heard: Heard) -> Self {
+        Self {
+            question: RepeatedQuestion::begins(hub, Some(event.sequence_number)),
+            heard,
+            outcome: Ok(Err(NotUseful::NoneCame)),
+        }
+    }
+
+    /// The hub's newest event, and all that it has said by now. `None` if it gives no useful answer.
+    ///
+    /// # Errors
+    ///
+    /// The read has to end with this.
+    pub(super) fn says(self) -> Result<(Option<Reference>, Heard), LiveReadError> {
+        match self.outcome {
+            Ok(Ok(useful)) => Ok((reference_of(useful.range), self.heard)),
+            Ok(Err(_)) => Ok((None, self.heard)),
+            Err(NoRange::StrategyPanicked(panic)) => Err(LiveReadError::StrategyPanicked(panic)),
+            Err(why) => Err(LiveReadError::NotAsked {
+                why,
+                last_sequence_number: None,
+            }),
+        }
+    }
+
     /// Comes back once there is an answer that reaches the checkpoint's event, or won't be one.
     pub(super) async fn is_told(&mut self, hub: &impl HubQuestion, answer_time: Duration) {
         let Self {
@@ -241,14 +267,14 @@ where
             && next.is_none()
             && found.behind.is_none();
         if can_be_the_newest {
-            let reach = found.resume.event.position.sequence_number;
+            let event = found.resume.event.position;
             found.hidden_by = Some(hiding);
             self.phase = Phase::AsksForTheNewest {
-                question: Box::new(AskedForTheNewest {
-                    question: RepeatedQuestion::begins(&self.partition, Some(reach)),
-                    heard: self.heard,
-                    outcome: Ok(Err(NotUseful::NoneCame)),
-                }),
+                question: Box::new(AskedForTheNewest::begins(
+                    &self.partition,
+                    event,
+                    self.heard,
+                )),
                 found: Box::new(found),
                 hub: Box::new(hub),
             };
@@ -265,19 +291,12 @@ where
         mut found: Checkpoint<'f>,
         mut hub: LiveRead<P>,
     ) {
-        self.heard = question.heard;
-        let newest = match question.outcome {
-            Ok(Ok(useful)) => reference_of(useful.range),
-            Ok(Err(_)) => None,
-            Err(NoRange::StrategyPanicked(panic)) => {
-                return self.fails(LiveReadError::StrategyPanicked(panic));
+        let newest = match question.says() {
+            Ok((newest, heard)) => {
+                self.heard = heard;
+                newest
             }
-            Err(why) => {
-                return self.fails(LiveReadError::NotAsked {
-                    why,
-                    last_sequence_number: None,
-                });
-            }
+            Err(error) => return self.fails(error),
         };
         let own = &found.resume.event;
         let has_its_number =
@@ -370,11 +389,4 @@ where
             Err(error) => self.fails(error),
         }
     }
-}
-
-fn copy_of(event: &Reference) -> Result<Reference, FilesError> {
-    Ok(Reference {
-        position: event.position,
-        offset: copied(&event.offset)?,
-    })
 }

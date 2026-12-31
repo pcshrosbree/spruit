@@ -150,7 +150,7 @@ where
                         self.partition.clone(),
                         start,
                         self.max_map_entries,
-                        self.answer_time,
+                        self.times.answer,
                         self.access.clone(),
                     );
                     self.phase = Phase::InTheHub(Box::new(hub));
@@ -408,7 +408,7 @@ where
             self.partition.clone(),
             number,
             self.max_map_entries,
-            self.answer_time,
+            self.times.answer,
             self.access.clone(),
         );
         read.has_heard(self.heard);

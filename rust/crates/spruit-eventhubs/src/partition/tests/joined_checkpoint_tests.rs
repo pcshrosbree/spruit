@@ -5,22 +5,24 @@
 use serde_json::{Value, json};
 
 use super::joined_number_tests::{
-    ANSWER_TIME, SECOND, Stage, another_without_an_offset, event, without_a_time,
+    ANSWER_TIME, SECOND, Stage, TIMES, another_without_an_offset, event, without_a_time,
 };
 use crate::Timestamp;
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
-use crate::live::hub::{EndingKind, Step};
+use crate::live::hub::{EndingKind, Place, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
+use crate::live::live_read::LiveReadError;
 use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::{range, range_at};
 use crate::live::tests::strategies::{Call, silence};
 use crate::partition::FilesRead;
-use crate::partition::joined_read::{JoinedItem, JoinedRead};
+use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError};
 use crate::partition::resume::{Reference, Resume, Side};
 use crate::partition::search::Start;
+use crate::question::PartitionRange;
 
 const TIME: Option<i64> = None;
 /// More than this is another history.
@@ -73,7 +75,7 @@ fn checkpoint(side: Side) -> Resume {
 fn from(resume: Resume, files: impl IntoIterator<Item = Value>, hub: [i64; 2]) -> Stage {
     Stage::reads(files, hub, |files, hub, access| {
         let files = FilesRead::new(files, Start::Earliest, Limits::default());
-        JoinedRead::from_a_checkpoint(files, resume, hub, 10, ANSWER_TIME, access)
+        JoinedRead::from_a_checkpoint(files, resume, hub, 10, TIMES, access)
     })
 }
 
@@ -132,14 +134,202 @@ async fn the_checkpoints_merge_time_holds_in_each_source() {
     }
 }
 
-/// Until the read can stay behind the files, it ends there.
+/// The files may have the later ones by now, and only a new read looks for them.
 #[tokio::test(start_paused = true)]
 async fn if_the_event_is_the_last_one_of_the_files_and_the_hub_lacks_it_the_read_ends() {
     let mut stage = reads(AFTER, [numbers(&[4, 5])], [7, 8]);
     assert_eq!(stage.now().await, "hub-lacks-the-last");
-    let mut stage = reads(AFTER, [numbers(&[4, 5])], SILENT);
+}
+
+// The files end with the event, and the hub gives nothing. So the read stays there.
+
+/// The partition has been quiet for longer than the hub keeps events. The hub says so at each check.
+#[tokio::test(start_paused = true)]
+async fn behind_the_files_a_quiet_hub_is_asked_again_and_again() {
+    for (side, first) in [(AT, "5f "), (AFTER, "")] {
+        let mut stage = reads(side, [numbers(&[4, 5])], [6, 5]);
+        assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, first);
+        assert_eq!(stage.hub.still_open(), 1);
+        for checks in 1..4 {
+            // The check ends with its answer time, and its receiver closes.
+            assert_eq!(stage.waits(SECOND).await, "");
+            assert_eq!((stage.hub.openings(), stage.hub.still_open()), (checks, 0));
+            assert_eq!(stage.hub.questions(), usize::try_from(checks).unwrap());
+            // Each wait is a call that is dropped. None of them counts the interval anew.
+            for _ in 1..12 {
+                assert_eq!(stage.waits(SECOND).await, "");
+                assert_eq!(stage.hub.openings(), checks);
+            }
+            assert_eq!(stage.waits(SECOND).await, "");
+            assert_eq!(stage.hub.still_open(), 1);
+            assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
+        }
+        let places = stage.hub.places();
+        assert!(places.iter().all(|place| *place == Place::AtNumber(5)));
+        // Something comes at last. The files may have it by now, but only a new read looks there.
+        stage.hub.gets(6, message(6));
+        assert_eq!(stage.now().await, "hub-lacks-the-last");
+    }
+}
+
+/// An answer of the hub was late, and a later check finds the event.
+#[tokio::test(start_paused = true)]
+async fn a_later_check_that_finds_the_event_goes_live() {
+    for (side, first, change) in [(AT, "5f ", "live-at-5 "), (AFTER, "", "")] {
+        let mut stage = reads(side, [numbers(&[4, 5])], [6, 5]);
+        assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, first);
+        stage.hub.finds_again(5, message(5));
+        stage.hub.gets(6, message(6));
+        assert_eq!(
+            stage.waits(TIMES.check_interval).await,
+            format!("{change}6l ")
+        );
+    }
+}
+
+/// An event before the checkpoint's was later than the ones that follow. That holds at each check.
+#[tokio::test(start_paused = true)]
+async fn the_merge_time_holds_over_a_check_that_brought_nothing() {
+    let latest = time_of(100);
+    let side = Side::After {
+        merge_time: Some(latest),
+    };
+    let mut stage = reads(side, [numbers(&[4, 5])], [6, 5]);
+    assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, "");
+    stage.hub.finds_again(5, message(5));
+    stage.hub.gets(6, message(6));
+    let next = stage.read.next().await.unwrap().unwrap();
+    let JoinedItem::Events { events, .. } = next else {
+        panic!("event 6 follows");
+    };
+    let times: Vec<_> = events.events().map(|event| event.merge_time()).collect();
+    assert_eq!(times, [Timestamp::new(latest)]);
+    assert_eq!(stage.hub.openings(), 2);
+}
+
+/// The program was away in the last moment of a check, and for long after that.
+#[tokio::test(start_paused = true)]
+async fn what_comes_at_the_end_of_a_check_counts_however_late_the_program_looks() {
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
     assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
-    assert_eq!(stage.waits(SECOND).await, "no-answer");
+    stage.hub.finds_again(5, message(5));
+    stage.hub.gets(6, message(6));
+    tokio::time::advance(ANSWER_TIME * 6).await;
+    assert_eq!(stage.now().await, "6l ");
+    assert_eq!(stage.hub.openings(), 1);
+}
+
+/// Only a hub whose newest event is this one has had none behind it. In every other case, the files may have a later one by now, and only a new read looks there.
+#[tokio::test(start_paused = true)]
+async fn any_other_answer_ends_the_read_behind_the_files() {
+    let newest = |number, time| range_at(6, number, time);
+    for (answer, expected) in [
+        // The hub has had them, and has removed them.
+        (newest(9, time_of(9)), "hub-lacks-the-last"),
+        (newest(6, time_of(6)), "hub-lacks-the-last"),
+        // It had another event under this number.
+        (newest(5, time_of(5) + 1), "no-answer"),
+        (newest(4, time_of(4)), "no-answer"),
+        (Err(NoRange::TooBusy), "no-answer"),
+        (Err(NoRange::RightRefused), "no-answer"),
+        (Err(NoRange::OutOfMemory), "hub"),
+        (Err(a_panic().0), "panic"),
+    ] {
+        let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
+        // As often as it is asked.
+        stage.hub.is_told_to_say((0..20).map(|_| answer.clone()));
+        assert_eq!(stage.waits(ANSWER_TIME * 2).await, expected);
+        assert_eq!((stage.hub.openings(), stage.hub.still_open()), (1, 0));
+    }
+}
+
+/// An answer that doesn't reach the last event of the files is older than that event. The next one can settle it.
+#[tokio::test(start_paused = true)]
+async fn an_answer_older_than_the_last_event_is_no_answer_behind_the_files() {
+    for old in [
+        range_at(3, 4, time_of(4)),
+        Ok(PartitionRange::NeverHadAnEvent),
+    ] {
+        let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
+        stage.hub.is_told_to_say([old]);
+        assert_eq!(stage.waits(ANSWER_TIME * 2).await, "");
+        assert_eq!(stage.hub.questions(), 2);
+    }
+}
+
+/// Two ways into the hub can give one event two offsets (decision 0098).
+#[tokio::test(start_paused = true)]
+async fn another_offset_of_the_newest_event_does_not_matter_behind_the_files() {
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
+    stage.hub.has_had(5, &message_with(5, time_of(5), "secret"));
+    assert_eq!(stage.waits(ANSWER_TIME * 2).await, "");
+    assert_eq!(stage.hub.questions(), 1);
+}
+
+/// The program can go on from there.
+#[tokio::test(start_paused = true)]
+async fn a_failed_question_behind_the_files_names_the_last_event() {
+    let mut stage = reads(AT, [numbers(&[5])], [6, 5]);
+    stage.hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
+    assert_eq!(stage.waits(ANSWER_TIME * 2).await, "5f hub");
+    let Some(JoinedReadError::Hub(LiveReadError::NotAsked {
+        last_sequence_number,
+        ..
+    })) = stage.error
+    else {
+        panic!("the question has failed");
+    };
+    assert_eq!(last_sequence_number, Some(5));
+}
+
+/// Events can come and go between two checks.
+#[tokio::test(start_paused = true)]
+async fn each_check_asks_the_hub_anew() {
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
+    assert_eq!(stage.waits(ANSWER_TIME).await, "");
+    stage.hub.has_had(6, &message(6));
+    assert_eq!(stage.waits(TIMES.check_interval).await, "");
+    assert_eq!(stage.waits(ANSWER_TIME).await, "hub-lacks-the-last");
+}
+
+/// The hub says nothing for a while, and the program drops its calls meanwhile.
+#[tokio::test(start_paused = true)]
+async fn the_question_behind_an_empty_check_goes_on_over_dropped_calls() {
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
+    stage.hub.answers_no_question();
+    assert_eq!(stage.waits(ANSWER_TIME).await, "");
+    for _ in 1..10 {
+        assert_eq!(stage.waits(SECOND).await, "");
+    }
+    assert_eq!(stage.hub.questions(), 1);
+    stage.hub.answers_questions();
+    assert_eq!(stage.waits(TIMES.check_interval).await, "");
+    assert_eq!(stage.hub.openings(), 2);
+}
+
+/// Nobody would hear of it otherwise.
+#[tokio::test(start_paused = true)]
+async fn a_hub_out_of_reach_ends_a_check_with_an_error() {
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
+    stage.hub.answers_no_opening();
+    assert_eq!(stage.waits(ANSWER_TIME).await, "no-answer");
+
+    // So it does a later one.
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
+    assert_eq!(stage.waits(ANSWER_TIME).await, "");
+    stage.hub.answers_no_opening();
+    assert_eq!(stage.waits(TIMES.check_interval).await, "");
+    assert_eq!(stage.waits(ANSWER_TIME).await, "no-answer");
+}
+
+/// The hub had event 9 as the read began, and has nothing now. If the read stayed, it would wait for ever for events that the files may have by now.
+#[tokio::test(start_paused = true)]
+async fn a_read_that_knows_of_a_later_event_does_not_stay_behind_the_files() {
+    let mut stage = reads(AFTER, [numbers(&[4]), numbers(&[6, 7])], [9, 9]);
+    let gap = stage.read.next().await.unwrap().unwrap();
+    assert!(matches!(gap, JoinedItem::Gap(_)));
+    stage.hub.removes_up_to(9);
+    assert_eq!(stage.waits(ANSWER_TIME).await, "6f 7f no-answer");
 }
 
 #[tokio::test(start_paused = true)]
@@ -364,7 +554,7 @@ async fn a_hub_whose_newest_event_is_the_checkpoints_confirms_it() {
                 silence: silence(ANSWER_TIME * 3),
                 ..access
             };
-            JoinedRead::from_a_checkpoint(files, checkpoint(side), hub, 10, ANSWER_TIME, access)
+            JoinedRead::from_a_checkpoint(files, checkpoint(side), hub, 10, TIMES, access)
         });
         let mut words = stage.waits(ANSWER_TIME * 5).await;
         assert_eq!(stage.hub.questions(), 1);

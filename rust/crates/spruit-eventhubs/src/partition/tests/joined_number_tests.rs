@@ -28,12 +28,17 @@ use crate::live::tests::stand_in::{HandsOver, StandIn};
 use crate::live::tests::strategies::{Call, Noting, asking, silence};
 use crate::partition::FilesRead;
 use crate::partition::join::{Look, look};
-use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
+use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
 use crate::partition::listed_file::ListedFile;
 use crate::partition::search::Start;
 use crate::question::PartitionRange;
 
 pub(super) const ANSWER_TIME: Duration = Duration::from_secs(10);
+/// How long the read waits in these tests.
+pub(super) const TIMES: JoinedTimes = JoinedTimes {
+    answer: ANSWER_TIME,
+    check_interval: Duration::from_secs(12),
+};
 pub(super) const SECOND: Duration = Duration::from_secs(1);
 const SILENCE: Duration = Duration::from_secs(60);
 const NEVER: Answer = Ok(PartitionRange::NeverHadAnEvent);
@@ -74,7 +79,7 @@ impl Stage {
         Self::reads(files, [oldest, newest], |files, hub, access| {
             let files = FilesRead::new(files, Start::AtNumber(number), Limits::default());
             let start = SoughtStart::at(Some(number)).unwrap();
-            JoinedRead::at_a_number(files, start, hub, 10, ANSWER_TIME, access)
+            JoinedRead::at_a_number(files, start, hub, 10, TIMES, access)
         })
     }
 
@@ -205,6 +210,28 @@ fn kind_of(error: &JoinedReadError) -> &'static str {
 /// The hub's newest event is this one of the tests' own.
 fn names(oldest: i64, newest: i64) -> Answer {
     range_at(oldest, newest, time_of(newest))
+}
+
+/// The hub has named an event 8, and has removed it since. The files may have it by now, but only a new read looks for new ones.
+#[tokio::test(start_paused = true)]
+async fn a_read_that_has_heard_of_a_later_event_does_not_stay_behind_the_files() {
+    for (newest, expected) in [(8, "5f 6f hub-lacks-the-last"), (6, "5f 6f ")] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [newest + 1, newest]);
+        let words = stage.waits(ANSWER_TIME * 4).await;
+        assert!(words.ends_with(expected), "{words}");
+    }
+}
+
+/// The hub named event 8 at the start, and its later answers are older than that one.
+#[tokio::test(start_paused = true)]
+async fn what_the_hub_said_at_the_start_counts_behind_the_files_too() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [9, 8]);
+    let words = stage.waits(ANSWER_TIME - SECOND).await;
+    assert!(words.ends_with("5f 6f "), "{words}");
+    let openings = stage.hub.openings();
+    stage.says((0..20).map(|_| names(6, 6)));
+    assert_eq!(stage.waits(ANSWER_TIME * 2).await, "no-answer");
+    assert_eq!(stage.hub.openings(), openings);
 }
 
 /// The reader can't use the time of this message.
