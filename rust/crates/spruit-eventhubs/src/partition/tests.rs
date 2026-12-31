@@ -253,7 +253,7 @@ fn start_of(asked: &Value) -> Start {
 }
 
 /// A time with three or seven digits after the second.
-fn moment(text: &str) -> SystemTime {
+pub(crate) fn moment(text: &str) -> SystemTime {
     let (second, fraction) = text.trim_end_matches('Z').split_once('.').unwrap();
     let whole = time::parse(&format!("{second}.0000000Z")).unwrap();
     let nanoseconds = format!("{fraction:0<9}").parse().unwrap();

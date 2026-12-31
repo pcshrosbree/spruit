@@ -34,7 +34,7 @@ pub(super) struct JumpCheck {
     question: Option<RepeatedQuestion>,
 }
 
-/// What all answers of the read have named so far, also those that were too old to decide anything. They can still show a loss.
+/// What all answers so far have named, also those that were too old to decide anything. They can still show a loss.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Heard {
     greatest_oldest: Option<i64>,
@@ -48,13 +48,22 @@ impl Heard {
     }
 
     /// Gives the number of the newest event, if there has been one.
-    fn takes(&mut self, range: &PartitionRange) -> Option<i64> {
+    pub(super) fn takes(&mut self, range: &PartitionRange) -> Option<i64> {
         let PartitionRange::HadEvents { oldest, newest, .. } = range else {
             return None;
         };
-        self.greatest_oldest = self.greatest_oldest.max(Some(*oldest));
-        self.greatest_newest = self.greatest_newest.max(Some(*newest));
+        self.has_named(*oldest, *newest);
         Some(*newest)
+    }
+
+    pub(super) fn has_named(&mut self, oldest: i64, newest: i64) {
+        self.greatest_oldest = self.greatest_oldest.max(Some(oldest));
+        self.greatest_newest = self.greatest_newest.max(Some(newest));
+    }
+
+    /// Within one history the oldest number never falls, so a lower one is older.
+    pub(super) fn oldest(self) -> Option<i64> {
+        self.greatest_oldest
     }
 }
 

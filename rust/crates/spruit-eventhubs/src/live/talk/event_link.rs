@@ -90,6 +90,10 @@ impl EventLink {
             Place::AtOffset(offset) => {
                 format!("amqp.annotation.x-opt-offset >= '{}'", offset.text())
             }
+            Place::BehindTime(time) => {
+                let milliseconds = time.unix_milliseconds();
+                format!("amqp.annotation.x-opt-enqueued-time > '{milliseconds}'")
+            }
         };
         Self {
             session: Session::new(channel),
@@ -158,10 +162,10 @@ impl EventLink {
     /// Why the hub has ended the link.
     pub(super) fn fault_of_the_link(&self, condition: Option<Condition>) -> Fault {
         let fault = Fault::ended(condition);
-        // The beginning can't be refused. A number can, if it lies behind the last one that the hub has given, and an offset, if it is from before the hub's
-        // second region.
+        // The beginning can't be refused, nor can a time. A number can, if it lies behind the last one that the hub has given, and an offset, if it is from
+        // before the hub's second region.
         let is_refused = match self.place {
-            Place::Beginning => false,
+            Place::Beginning | Place::BehindTime(_) => false,
             Place::AtNumber(_) => condition == Some(Condition::ArgumentError),
             Place::AtOffset(_) => matches!(
                 condition,

@@ -516,7 +516,7 @@ async fn a_hub_that_has_begun_again_is_noticed() {
     assert_eq!(stage.waits(SILENCE + SECOND).await, "");
     stage.hub.finds_again(3, message(3));
     let words = stage.now().await;
-    let expected = "position-mismatch[-..-] after a break, the hub did not give again the event with the sequence number 4, ";
+    let expected = "position-mismatch[-..-] the hub has another history than before: it had the event with the sequence number 4, ";
     assert!(words.starts_with(expected), "{words}");
 }
 

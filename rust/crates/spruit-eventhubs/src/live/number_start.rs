@@ -26,6 +26,8 @@ pub(crate) enum Wanted {
     Number(i64),
     /// With the first event behind the newest one.
     Newest,
+    /// With the first event of this time or later. `time_start.rs` has the rules for it.
+    Time(Timestamp),
 }
 
 impl fmt::Display for Wanted {
@@ -33,38 +35,48 @@ impl fmt::Display for Wanted {
         match self {
             Self::Number(number) => write!(f, "the sequence number {number}"),
             Self::Newest => f.write_str("the newest event"),
+            Self::Time(time) => write!(f, "the time {time}"),
         }
     }
 }
 
 /// A start for which no useful answer of the hub has come yet.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct SoughtStart(Wanted);
+pub(crate) struct SoughtStart(Sought);
+
+#[derive(Debug, Clone, Copy)]
+enum Sought {
+    Number(i64),
+    Newest,
+}
 
 impl SoughtStart {
     /// `None` if no event can have that number, so the hub needn't be asked. A start behind a number is one at the next.
     pub(crate) fn at(number: Option<i64>) -> Option<Self> {
-        (number.filter(|&number| number >= 0)).map(|number| Self(Wanted::Number(number)))
+        (number.filter(|&number| number >= 0)).map(|number| Self(Sought::Number(number)))
     }
 
     pub(crate) fn newest() -> Self {
-        Self(Wanted::Newest)
+        Self(Sought::Newest)
     }
 
     pub(crate) fn wanted(self) -> Wanted {
-        self.0
+        match self.0 {
+            Sought::Number(number) => Wanted::Number(number),
+            Sought::Newest => Wanted::Newest,
+        }
     }
 
     /// The first answer that counts. It decides where the hub is opened, for the whole look. `None` if the start lies behind the newest event, and that one has
     /// the highest possible number.
     pub(crate) fn found(self, range: PartitionRange) -> Option<NumberStart> {
         let asked_for = match (self.0, &range) {
-            (Wanted::Number(number), _) => number,
-            (Wanted::Newest, PartitionRange::HadEvents { newest, .. }) => newest.checked_add(1)?,
-            (Wanted::Newest, PartitionRange::NeverHadAnEvent) => 0,
+            (Sought::Number(number), _) => number,
+            (Sought::Newest, PartitionRange::HadEvents { newest, .. }) => newest.checked_add(1)?,
+            (Sought::Newest, PartitionRange::NeverHadAnEvent) => 0,
         };
         let mut start = NumberStart {
-            wanted: self.0,
+            wanted: self.wanted(),
             asked_for,
             newest: None,
             oldest: None,
@@ -103,33 +115,38 @@ pub(crate) struct NumberStart {
 
 /// What the hub has named in the place of its newest event from before. `None` if it says that the partition never had one.
 #[derive(Debug, Clone)]
-struct Doubt(Option<Reference>);
+pub(super) struct Doubt(pub(super) Option<Reference>);
+
+impl Doubt {
+    pub(super) fn named(&self) -> Option<EventPosition> {
+        self.0.as_ref().map(|named| named.position)
+    }
+}
 
 /// What follows from an event.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Comes {
     /// It is from before the start. It gives no item, repairs nothing, and doesn't count for the merge time.
     PassOver,
-    /// The read begins with it.
-    First,
+    /// The read begins with it, behind this gap item if there is one. At a number, there is none here.
+    First(Option<Gap>),
     /// The read begins with it, but first the hub has to say how far it has removed events. An answer helps only if its newest number reaches this event, and
     /// the greatest that an earlier answer has named.
     FirstOnceTheHubIsAsked,
-    /// The hub holds another event under the number of its newest one than when the reader looked. So it has another history.
+    /// It can't stand beside this one, which the reader knows. So the hub has another history. That is so too if the hub was opened at this one and gives one from
+    /// before it (decision 0180, point 2).
     AnotherHistory(Reference),
     /// The hub is the same as before, or nobody can tell. It has to be opened at the place of the start again: it can still hold events before this one.
     BackToTheStart,
     /// Its number isn't greater than that of the event before it.
     NotRising,
-    /// The hub was opened at its newest event from before, and gives one from before that. No sound hub does so.
-    NotTheNewest(Reference),
 }
 
 /// What follows from an event whose time or offset can't be used.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unusable {
-    /// Its error ends the read.
-    Ends,
+    /// Its error ends the read, behind this gap item if there is one. At a number, there is none here.
+    Ends(Option<Gap>),
     /// The same, but first the hub has to say how far it has removed events.
     EndsOnceTheHubIsAsked,
     /// As for any other event.
@@ -197,7 +214,7 @@ impl NumberStart {
             }
             if is_doubted {
                 if number < newest.position.sequence_number {
-                    return Comes::NotTheNewest(newest.clone());
+                    return Comes::AnotherHistory(newest.clone());
                 }
                 self.doubt = None;
                 if self.asked_for < newest.position.sequence_number {
@@ -208,7 +225,7 @@ impl NumberStart {
         match number.cmp(&self.asked_for) {
             Ordering::Less => Comes::PassOver,
             Ordering::Greater if !self.is_covered => Comes::FirstOnceTheHubIsAsked,
-            Ordering::Equal | Ordering::Greater => Comes::First,
+            Ordering::Equal | Ordering::Greater => Comes::First(None),
         }
     }
 
@@ -218,7 +235,7 @@ impl NumberStart {
         if let Some(newest) = newest.filter(|_| self.doubt.is_some()) {
             if number <= newest {
                 // It is at or before the event that the look is for. So it doesn't show that anything from the start on has gone.
-                return Unusable::Ends;
+                return Unusable::Ends(None);
             }
             self.doubt = None;
             if self.asked_for < newest {
@@ -231,10 +248,10 @@ impl NumberStart {
         self.before = Some(number);
         match number.cmp(&self.asked_for) {
             // Only under the number of the newest event does its time matter. Without a usable offset, the error couldn't name another one there.
-            Ordering::Less if self.is_another_newest(number, time) => Unusable::Ends,
+            Ordering::Less if self.is_another_newest(number, time) => Unusable::Ends(None),
             Ordering::Less => Unusable::PassOver,
             Ordering::Greater if !self.is_covered => Unusable::EndsOnceTheHubIsAsked,
-            Ordering::Equal | Ordering::Greater => Unusable::Ends,
+            Ordering::Equal | Ordering::Greater => Unusable::Ends(None),
         }
     }
 
@@ -278,8 +295,7 @@ impl NumberStart {
     /// If the hub is opened because of a doubt, this is what it had named then. A receiver that brings nothing doesn't settle that, unless
     /// an open gap item covers the start (`doubts_no_more`).
     pub(crate) fn is_looking(&self) -> Option<Option<EventPosition>> {
-        let Doubt(named) = self.doubt.as_ref()?;
-        Some(named.as_ref().map(|named| named.position))
+        self.doubt.as_ref().map(Doubt::named)
     }
 
     /// A receiver has brought nothing, and that is no failed try, since an item covers everything up to the next event. So nothing has to be found out.

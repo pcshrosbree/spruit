@@ -107,7 +107,7 @@ fn an_event_from_before_the_start_is_passed_over() {
     for number in [43, 44, 45, 46] {
         assert_eq!(ahead.comes(event(number)), Comes::PassOver);
     }
-    assert_eq!(ahead.comes(event(47)), Comes::First);
+    assert_eq!(ahead.comes(event(47)), Comes::First(None));
     assert_eq!(ahead.comes(event(48)), Comes::FirstOnceTheHubIsAsked);
 }
 
@@ -125,7 +125,7 @@ fn another_event_under_the_newest_number_is_another_history() {
     assert_eq!(ahead.comes(other), Comes::AnotherHistory(newest));
     // At a start that the hub has come to, its newest event is one like any other.
     let mut start = start(44, holds(40, 44));
-    assert_eq!(start.comes(other), Comes::First);
+    assert_eq!(start.comes(other), Comes::First(None));
 }
 
 /// Behind a break, the hub gives them again.
@@ -150,7 +150,7 @@ fn during_a_doubt_only_the_newest_event_or_a_later_one_leads_back() {
         position: event(44),
         offset: "o".to_owned(),
     };
-    assert_eq!(start.comes(event(43)), Comes::NotTheNewest(newest));
+    assert_eq!(start.comes(event(43)), Comes::AnotherHistory(newest));
     assert_eq!(start.comes(event(44)), Comes::BackToTheStart);
     assert_eq!(start.place(), Place::AtNumber(42));
 }
@@ -160,7 +160,7 @@ fn the_hub_is_asked_before_the_error_of_an_event_behind_the_number() {
     let mut start = start(42, holds(40, 44));
     for (number, follows) in [
         (41, Unusable::PassOver),
-        (42, Unusable::Ends),
+        (42, Unusable::Ends(None)),
         (43, Unusable::EndsOnceTheHubIsAsked),
     ] {
         assert_eq!(start.comes_unusable(number, None), follows);
@@ -175,10 +175,10 @@ fn an_unusable_event_from_before_the_start_is_passed_over() {
         (43, None, Unusable::PassOver),
         (43, time(7), Unusable::PassOver),
         (44, time(44), Unusable::PassOver),
-        (44, time(43), Unusable::Ends),
-        (44, None, Unusable::Ends),
+        (44, time(43), Unusable::Ends(None)),
+        (44, None, Unusable::Ends(None)),
         (45, None, Unusable::PassOver),
-        (47, None, Unusable::Ends),
+        (47, None, Unusable::Ends(None)),
         (48, None, Unusable::EndsOnceTheHubIsAsked),
     ] {
         let mut ahead = start(47, holds(40, 44));
@@ -201,8 +201,8 @@ fn the_number_of_an_unusable_event_has_to_rise() {
 #[test]
 fn during_a_doubt_an_unusable_event_says_nothing_of_the_start() {
     for (asked_for, number, follows) in [
-        (42, 43, Unusable::Ends),
-        (42, 44, Unusable::Ends),
+        (42, 43, Unusable::Ends(None)),
+        (42, 44, Unusable::Ends(None)),
         (42, 45, Unusable::BackToTheStart),
         (44, 45, Unusable::EndsOnceTheHubIsAsked),
         (46, 45, Unusable::PassOver),
@@ -323,17 +323,22 @@ proptest! {
         let from = match start.place() {
             Place::Beginning => 0,
             Place::AtNumber(number) => number,
-            Place::AtOffset(_) => panic!("no offset was asked for"),
+            Place::AtOffset(_) | Place::BehindTime(_) => panic!("this start is at a number"),
         };
         hub.goes_on(while_it_gives);
         let mut first = None;
         for given in hub.held().iter().filter(|&&given| given >= from) {
             match start.comes(event(*given)) {
                 Comes::PassOver => prop_assert!(*given < number),
-                Comes::AnotherHistory(_) | Comes::BackToTheStart | Comes::NotRising | Comes::NotTheNewest(_) => {
+                Comes::AnotherHistory(_) | Comes::BackToTheStart | Comes::NotRising => {
                     prop_assert!(false, "the hub is the same, and nobody has doubted it");
                 }
-                Comes::First | Comes::FirstOnceTheHubIsAsked => {
+                Comes::First(gap) => {
+                    prop_assert_eq!(gap, None);
+                    first = Some(*given);
+                    break;
+                }
+                Comes::FirstOnceTheHubIsAsked => {
                     first = Some(*given);
                     break;
                 }

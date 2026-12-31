@@ -18,7 +18,7 @@ use crate::live::hub::{
     Condition, ConnectionNumber, Ending, EndingKind, HubPartition, HubReceiver, Message, Place,
     Room, Step,
 };
-use crate::live::reader::event_of;
+use crate::live::reader::{LiveError, event_of, position_of};
 
 /// How many messages a call gets, if several are there.
 #[derive(Debug, Clone, Copy)]
@@ -294,6 +294,18 @@ impl World {
             Place::AtOffset(ref offset) => {
                 let had = self.offsets.iter().find(|(_, had)| had == offset.text());
                 Some(had.expect("the table does not have this place").0)
+            }
+            Place::BehindTime(time) => {
+                let time_of = |message: &[u8]| match position_of(message) {
+                    Ok(position) => Some(position.enqueued_time),
+                    Err(LiveError::Event { enqueued_time, .. }) => enqueued_time,
+                    Err(LiveError::Memory(_)) => None,
+                };
+                // Nobody but the hub knows it if the message can't say it. Then the reader has to see that message.
+                let is_later = |message: &[u8]| time_of(message).is_none_or(|its| its > time);
+                let mut held = self.held.iter();
+                let first = held.find_map(|(&number, message)| is_later(message).then_some(number));
+                Some(first.unwrap_or(self.last_given.saturating_add(1)))
             }
         }
     }

@@ -38,6 +38,9 @@ internal sealed class TimeStart(DateTimeOffset time)
         : number < long.MaxValue ? number + 1
         : number;
 
+    /// <summary>The time at which the read starts.</summary>
+    public DateTimeOffset Time => time;
+
     /// <summary>Whether an event of this time belongs to the read.</summary>
     public bool Has(DateTimeOffset enqueued) => enqueued >= time;
 
@@ -86,6 +89,9 @@ internal sealed class TimeStart(DateTimeOffset time)
 
     /// <summary>The hub has given an event before the time, which stays out of the stream.</summary>
     public void PassOver(Reference passed) => Meet(passed);
+
+    /// <summary>The same rules with all that they know by now. What comes later changes only one of the two.</summary>
+    public TimeStart Copy() => (TimeStart)MemberwiseClone();
 
     /// <summary>
     /// A look at <see cref="Known"/> has brought this event. The hub has returned it, so it is the newest known one now, if its number is greater. It doesn't move the place: that needs an event that the read

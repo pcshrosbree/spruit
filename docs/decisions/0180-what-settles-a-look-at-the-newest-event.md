@@ -2,7 +2,7 @@
 
 > *A read has started and got no event yet. The hub names a newest event with a lower number than before. So the reader opens the hub at the event that it knows of, to see whether it is still the same hub. This record says what holds if that look fails, or brings something unexpected. Without it, a hub that was made again could give its own events, and nothing would say so.*
 
-- **Status:** Superseded in part by [0183](0183-which-failure-ends-a-live-read-after-a-silence.md) and [0185](0185-the-receiver-of-a-look-is-kept-where-the-read-begins.md)
+- **Status:** Superseded in part by [0183](0183-which-failure-ends-a-live-read-after-a-silence.md), [0185](0185-the-receiver-of-a-look-is-kept-where-the-read-begins.md) and [0188](0188-what-a-look-at-the-hub-has-shown-at-a-start-at-a-time.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0166](0166-when-a-live-read-hears-nothing.md) (point 8, "If M has a lower number than E"): it says of a look that brings nothing only that it is a failed try

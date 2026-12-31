@@ -10,7 +10,7 @@
 //! It also asks if a receiver brings nothing: after the silence time, and after a break once the answer time is over (decision 0166). If the hub names an
 //! event that the read hasn't got, a new receiver shows whether the link has stalled or the event has gone. `silence.rs` has the rules.
 //!
-//! What is different at a start at a sequence number, or at the newest event, stands in `live_read/at_a_number.rs`, and what is at an offset, in
+//! What is different at a start at a sequence number, at the newest event or at a time stands in `live_read/at_a_number.rs`, and what is at an offset, in
 //! `live_read/at_an_offset.rs`.
 
 mod at_a_checkpoint;
@@ -27,9 +27,10 @@ use tokio::time::Instant;
 
 use super::hub::{Ending, EndingKind, HubPartition, HubReceiver, Message, Place};
 use super::hub_question::{HubQuestion, NoRange};
+use super::hub_start::{HubStart, SoughtHubStart};
 use super::hub_tries::{HubAccess, HubTries, NextTry, words_of};
 use super::jump_check::{Heard, JumpCheck, NotUseful, RepeatedQuestion, Useful};
-use super::number_start::{NumberStart, SoughtStart, Wanted};
+use super::number_start::Wanted;
 use super::reader::{
     LiveError, LiveEventReader, LiveFault, LiveReading, UnreadableEvent, copied, event_of,
     number_of, position_of,
@@ -92,7 +93,7 @@ pub(crate) enum LiveReadError {
         /// Of the last event that came out.
         last_sequence_number: Option<i64>,
     },
-    /// At a sequence number, or at the newest event. Nothing has come out.
+    /// At a sequence number, at the newest event or at a time. Nothing has come out.
     #[error("the read could not start at {requested}{}: {why}", unasked(*.first_found))]
     NotStarted {
         requested: Wanted,
@@ -173,14 +174,27 @@ pub(crate) struct HubHasGoneBack {
     pub(crate) now: Option<Reference>,
 }
 
-/// Two different events under one number. The words leave the offsets out: the hub's can be any text.
+fn words_of_a_mismatch(expected: EventPosition, found: EventPosition) -> String {
+    let (number, time) = (found.sequence_number, found.enqueued_time);
+    if number == expected.sequence_number {
+        return format!(
+            "the hub holds another event under the sequence number {number} than before: it was enqueued at {time}, and the one before at {}",
+            expected.enqueued_time
+        );
+    }
+    format!(
+        "the hub has another history than before: it had the event with the sequence number {}, enqueued at {}, and now gives the one with the number {number}, \
+         enqueued at {time}",
+        expected.sequence_number, expected.enqueued_time
+    )
+}
+
+/// Two events that can't be of one history: two different ones under one number, or one that would have had to come before the other. The words leave the offsets
+/// out: the hub's can be any text.
 #[derive(Debug, thiserror::Error)]
-#[error(
-    "the hub holds another event under the sequence number {} than before: it was enqueued at {}, and the one before at {}",
-    .found.position.sequence_number, .found.position.enqueued_time, .expected.position.enqueued_time
-)]
+#[error("{}", words_of_a_mismatch(.expected.position, .found.position))]
 pub(crate) struct HubMismatch {
-    /// The checkpoint's, or the one that the hub gave before a break.
+    /// The checkpoint's, or one that the hub had named or given before.
     pub(crate) expected: Reference,
     /// The one in the hub.
     pub(crate) found: Reference,
@@ -286,12 +300,12 @@ pub(crate) struct LiveRead<P: HubPartition> {
     messages: VecDeque<Message>,
     /// No other message is worked off before this has come out.
     held: Option<Held>,
-    /// A start at a number, or at the newest event, until the hub has said how far the partition goes. The hub isn't opened before that.
-    sought_start: Option<SoughtStart>,
+    /// A start at a number, at the newest event or at a time, until the hub has said how far the partition goes. The hub isn't opened before that.
+    sought_start: Option<SoughtHubStart>,
     /// A start at an offset, until the hub has given its first event.
     sought_offset: Option<OffsetStart>,
-    /// What there is only at a start at a number, or at the newest event, from then on until its first event has come out.
-    number: Option<NumberStart>,
+    /// What there is only at a start at a number, at the newest event or at a time, from then on until its first event has come out.
+    number: Option<HubStart>,
     /// What follows from that event. It waits like the one behind a jump.
     first_event: Option<FirstEvent>,
     jumps: JumpCheck,

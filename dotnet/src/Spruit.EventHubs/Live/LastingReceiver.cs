@@ -528,10 +528,13 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             && silence.Start.Newest is { } newest
             && Which(reading).Event is var found
             && found.Position.SequenceNumber <= newest.SequenceNumber
-            && !SilenceSteps.IsSame(found.Position, newest)
         )
         {
-            return EndByAnswer(LiveFailure.Of(new Mismatch(new Reference(newest, silence.NewestOffset), found)));
+            if (!SilenceSteps.IsSame(found.Position, newest))
+            {
+                return EndByAnswer(LiveFailure.Of(new Mismatch(new Reference(newest, silence.NewestOffset), found)));
+            }
+            silence.BringsNewest?.Invoke();
         }
         if (silence.Start.Newest is { } looked && Place.IsAt(looked.SequenceNumber))
         {
@@ -542,11 +545,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         // The program doesn't get these from here, but the hub has returned them.
         for (int at = 0; at < messages.Count; at++)
         {
-            LiveReading shown = at == 0 ? reading : _look.Read(messages[at].Span);
-            if (shown.Error is null)
-            {
-                silence.Shows?.Invoke(Which(shown).Event);
-            }
+            silence.Shows?.Invoke(at == 0 ? reading : _look.Read(messages[at].Span));
         }
         LetGoOfTheReceiver();
         return null;

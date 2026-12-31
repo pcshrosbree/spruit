@@ -65,18 +65,12 @@ internal sealed class JumpCheck
         (_said, _isUnproven) = (null, false);
     }
 
-    /// <summary>The read starts at this number. To be said before the first answer is heard: what an answer has named counts from there on (decision 0164).</summary>
-    public void StartAt(long number) => _repeated.Shown = _repeated.Shown with { Start = number };
-
-    /// <summary>The same for a start at a time: an event that an answer has named counts if it is from then on (decision 0165).</summary>
-    public void StartAt(DateTimeOffset time) => _repeated.Shown = _repeated.Shown with { Since = time };
-
     /// <summary>Remembers what an answer has shown that came before the delivery in hand, or for the start of the read.</summary>
     /// <param name="range">The answer, also one to the question at a silent link. Null if it named no event.</param>
     public void Hear(PartitionRange? range) => _repeated.Shown = _repeated.Shown.With(range);
 
-    /// <summary>The same for what several answers have shown, also those that were too old for their question.</summary>
-    public void Hear(ShownNumbers shown) => _repeated.Shown = _repeated.Shown.With(shown);
+    /// <summary>The same for what several answers have shown, also those that were too old for their question. What counts for the start of a read alone stays out (decision 0188).</summary>
+    public void Hear(ShownNumbers shown) => _repeated.Shown = _repeated.Shown.With(shown with { FromStart = null });
 
     /// <summary>What is known of a jump in this delivery without another question.</summary>
     /// <param name="last">The number of the last event before it.</param>

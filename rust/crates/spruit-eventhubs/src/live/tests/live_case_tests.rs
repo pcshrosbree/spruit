@@ -1,6 +1,6 @@
 //! The streams of the cases in `testdata/live/` that need the hub alone.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -14,6 +14,7 @@ use super::bytes::hex;
 use super::speaking_hub::{SpeakingHub, WithAnswers, good_tokens, looks, settles};
 use super::stand_in::{HandsOver, StandIn};
 use super::strategies::{at_once, silence};
+use crate::Timestamp;
 use crate::canonical_form::{cases, json_of, milliseconds, reference, written, written_gap};
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, HubPartition, Room};
@@ -23,23 +24,16 @@ use crate::live::live_read::{HubsWord, LiveRead, LiveReadError, OffsetStart};
 use crate::live::number_start::SoughtStart;
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
+use crate::live::time_start::first_millisecond;
 use crate::partition::Item;
 use crate::partition::resume::Side;
-
-/// The cases that no run plays yet because of their start: at a time.
-const LEFT_OUT: [&str; 7] = [
-    "at-a-time",
-    "at-a-time-ahead",
-    "at-a-time-ahead-and-events-go",
-    "at-a-time-and-earlier-events-go",
-    "at-a-time-and-everything-goes",
-    "at-a-time-before-everything",
-    "at-a-time-on-a-partition-without-events",
-];
+use crate::partition::tests::moment;
 
 /// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
-const TIMED: [(&str, usize, usize); 8] = [
+const TIMED: [(&str, usize, usize); 10] = [
     ("a-quiet-partition", 0, 2),
+    ("at-a-time-and-earlier-events-go", 0, 3),
+    ("at-a-time-and-everything-goes", 1, 2),
     ("everything-goes-and-nothing-follows", 1, 2),
     ("everything-goes-behind-a-first-unreadable-message", 1, 1),
     ("everything-goes-twice-and-one-gap-item", 2, 2),
@@ -61,16 +55,16 @@ enum Begins {
     At(LiveStart),
     AtNumber(SoughtStart),
     AtOffset(OffsetStart),
+    AtTime(Timestamp),
 }
 
-/// `None` for a start that Rust doesn't have yet.
-fn start_of(asked: &Value) -> Option<Begins> {
+fn start_of(asked: &Value) -> Begins {
     let start = &asked["start"];
     if let Some(word) = start.as_str() {
         return match word {
-            "earliest" => Some(Begins::At(LiveStart::Earliest)),
-            "newest" => Some(Begins::AtNumber(SoughtStart::newest())),
-            _ => None,
+            "earliest" => Begins::At(LiveStart::Earliest),
+            "newest" => Begins::AtNumber(SoughtStart::newest()),
+            other => panic!("{other}"),
         };
     }
     let (kind, event) = start.as_object().unwrap().iter().next().unwrap();
@@ -80,25 +74,29 @@ fn start_of(asked: &Value) -> Option<Begins> {
             merge_time: Some(milliseconds(&event["merge_time"])),
         },
         "after_undelivered_event" => Side::After { merge_time: None },
-        "at_sequence_number" => return SoughtStart::at(event.as_i64()).map(Begins::AtNumber),
+        "at_sequence_number" => return Begins::AtNumber(SoughtStart::at(event.as_i64()).unwrap()),
         "after_sequence_number" => {
             let next = event.as_i64().unwrap().checked_add(1);
-            return SoughtStart::at(next).map(Begins::AtNumber);
+            return Begins::AtNumber(SoughtStart::at(next).unwrap());
         }
         "at_offset" => {
             let (offset, number) = offset_of(event);
-            return Some(Begins::AtOffset(OffsetStart::at(offset, number)));
+            return Begins::AtOffset(OffsetStart::at(offset, number));
         }
         "after_offset" => {
             let (offset, number) = offset_of(event);
-            return Some(Begins::AtOffset(OffsetStart::after(offset, number)));
+            return Begins::AtOffset(OffsetStart::after(offset, number));
         }
-        _ => return None,
+        "at_time" => {
+            let time = first_millisecond(moment(event.as_str().unwrap()));
+            return Begins::AtTime(time.unwrap());
+        }
+        other => panic!("{other}"),
     };
-    Some(Begins::At(LiveStart::Event {
+    Begins::At(LiveStart::Event {
         event: reference(event),
         side,
-    }))
+    })
 }
 
 /// The offset alone, or with a number.
@@ -282,7 +280,7 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
     let name = format!("{}, {hands_over:?}", folder.display());
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let limit = Limits::default().max_map_entries;
-    let start = start_of(asked).unwrap();
+    let start = start_of(asked);
     let (answer_time, silence_time) = (Duration::from_secs(10), Duration::from_secs(60));
     let partition = partition(&hub.stand_in);
     let access = HubAccess {
@@ -297,6 +295,7 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         Begins::AtOffset(start) => {
             LiveRead::at_an_offset(partition, start, limit, answer_time, access)
         }
+        Begins::AtTime(time) => LiveRead::at_a_time(partition, time, limit, answer_time, access),
     };
     let timed = TIMED.iter().find(|(case, ..)| folder.ends_with(case));
     assert_eq!(
@@ -351,15 +350,9 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
 #[tokio::test(start_paused = true)]
 async fn the_cases_with_the_hub_alone_give_their_streams() {
     let mut played = 0;
-    let mut left_out = BTreeSet::new();
     for folder in cases("live") {
         let asked = json_of(&folder.join("case.json"));
-        let name = folder.file_name().unwrap().to_str().unwrap();
         if asked.get("files").is_some() {
-            continue;
-        }
-        if start_of(&asked).is_none() {
-            left_out.insert(name.to_owned());
             continue;
         }
         for hands_over in [HandsOver::One, HandsOver::All] {
@@ -379,7 +372,6 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
         .await;
         played += 1;
     }
-    assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());
     // So that cases cannot get lost.
-    assert!(played >= 77, "{played}");
+    assert!(played >= 84, "{played}");
 }
