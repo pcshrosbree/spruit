@@ -770,6 +770,137 @@ public sealed class StartAtTimeTests
         reader.Close();
     }
 
+    /// <summary>
+    /// The newest event is before the time, so the read is opened there from the first. The look is at that very place, and its receiver is kept, also if the hub has removed that event since.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_TheHubNamesLessAndTheReadBeginsAtTheLook_KeepsTheReceiver(bool hasNewest)
+    {
+        HubReader reader = Reader();
+        HubNames(1, 5, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 3, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(hasNewest ? [Message(5, 8), Message(6, 11)] : [Message(6, 11)]);
+        await UntilAsync(() => reading.IsCompleted || _hub.Openings > 2);
+        _hub.Openings.ShouldBe(2);
+
+        await ShouldGiveAsync(reader, reading, 6);
+
+        _question.Asked.ShouldBe(2);
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(5)]);
+        reader.Close();
+    }
+
+    /// <summary>An answer has named a later event since the read was opened at 5. The look is at that one, so the hub is opened at 5 again afterwards.</summary>
+    [Fact]
+    public async Task Read_TheHubNamesLessThanALaterAnswer_BeginsAgainAtTheStart()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 5, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 7, second: 9);
+        await FallSilentAsync();
+        HubNames(1, 3, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(7, 9), Message(8, 11));
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(5, 8), Message(7, 9), Message(8, 11));
+
+        await ShouldGiveAsync(reader, reading, 8);
+
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(7), HubPlace.At(5)]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The look at 7 brings 9 from before the time, and its receiver is let go. The read has not passed over 9, so the place stays behind 7, also after the hub's next answer: the gap item in front of 12 names 8
+    /// as asked for, and not 10.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheLookHasBroughtALaterEventBeforeTheTime_KeepsThePlace()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 5, second: 8);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 7, second: 9);
+        await FallSilentAsync();
+        HubNames(1, 3, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(9, 9.5));
+        await UntilAsync(() => _hub.Openings == 3);
+        await FallSilentAsync();
+        HubNames(1, 3, second: 2);
+        await UntilAsync(() => _hub.Openings == 4);
+        _hub.Give(Message(9, 9.5));
+        await UntilAsync(() => _hub.Openings == 5);
+        _hub.Give(Message(12, 11));
+        await AskedAsync(5);
+        HubNames(12, 12, second: 11);
+
+        await ShouldReportAsync(reader, reading, Gone(8, 12, 11));
+        await ShouldGiveAsync(reader, 12);
+
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(7), HubPlace.At(5), HubPlace.At(9), HubPlace.At(5)]);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The look at 48 has brought 52, alone or behind others, and the receiver is let go. So the reader knows of 52 from then on: when the hub names 50, it looks there, and a hub that was made again can't
+    /// give its own events as those of the start.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_TheLookHasBroughtALaterEvent_TheNextLookIsThere(bool isBehindOthers)
+    {
+        HubReader reader = Reader();
+        HubNames(1, 48, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 46, second: 11);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(
+            isBehindOthers ? [Message(48, 12), Message(49, 13, WithoutTime), Message(52, 14)] : [Message(52, 14)]
+        );
+        await UntilAsync(() => _hub.Openings == 3);
+        await FallSilentAsync();
+        HubNames(0, 50, second: 20);
+        await UntilAsync(() => _hub.Openings == 4);
+        _hub.Give(Message(52, 21));
+
+        await ShouldEndByMismatchAsync(reader, reading, Event(52, 14), Event(52, 21));
+
+        _hub.Places.ShouldBe([s_atTheTime, HubPlace.At(48), s_atTheTime, HubPlace.At(52)]);
+    }
+
+    /// <summary>The later event has no time that can be used, so no other one can be compared with it. The next look is at the newest event that can be.</summary>
+    [Fact]
+    public async Task Read_TheLookHasBroughtALaterEventThatCannotBeUsed_IsNotLookedFor()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 48, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 46, second: 11);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(52, 14, WithoutTime));
+        await UntilAsync(() => _hub.Openings == 3);
+        await FallSilentAsync();
+        HubNames(1, 47, second: 11);
+        await UntilAsync(() => _hub.Openings == 4);
+        _hub.Give(Message(48, 13));
+
+        await ShouldEndByMismatchAsync(reader, reading, Event(48, 12), Event(48, 13));
+
+        _hub.Places.ShouldBe([s_atTheTime, HubPlace.At(48), s_atTheTime, HubPlace.At(48)]);
+    }
+
     /// <summary>The new hub hasn't come as far as the newest known event yet, so it refuses the place.</summary>
     [Fact]
     public async Task Read_TheHubNamesLessAndRefusesThePlace_EndsTheRead()

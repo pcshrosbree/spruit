@@ -1,4 +1,5 @@
 using Spruit.EventHubs.Questions;
+using Spruit.EventHubs.Reading;
 using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Live;
@@ -61,6 +62,9 @@ internal sealed class SilentLink
 
     /// <summary>Is told each time that the hub is about to be opened. Null if nobody wants to know.</summary>
     public Action? Opens { get; init; }
+
+    /// <summary>Is told of each event that a look at <see cref="SilentPlace.Newest"/> has brought and that can be used, if its receiver is let go. Null if nobody wants to know.</summary>
+    public Action<Reference>? Shows { get; init; }
 
     /// <summary>Asks, or goes on to wait for the question that is under way.</summary>
     /// <param name="stop">Fires when the caller waits no longer. The question goes on.</param>

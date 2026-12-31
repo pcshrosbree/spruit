@@ -87,6 +87,18 @@ internal sealed class TimeStart(DateTimeOffset time)
     /// <summary>The hub has given an event before the time, which stays out of the stream.</summary>
     public void PassOver(Reference passed) => Meet(passed);
 
+    /// <summary>
+    /// A look at <see cref="Known"/> has brought this event. The hub has returned it, so it is the newest known one now, if its number is greater. It doesn't move the place: that needs an event that the read
+    /// has passed over, or an answer.
+    /// </summary>
+    public void Show(Reference found)
+    {
+        if (found.Position.SequenceNumber > Known?.Position.SequenceNumber)
+        {
+            Known = found;
+        }
+    }
+
     /// <summary>The hub is about to be opened.</summary>
     /// <param name="oldest">The greatest number that its answers have named as the oldest.</param>
     public void Open(long oldest) => _removed = oldest;
