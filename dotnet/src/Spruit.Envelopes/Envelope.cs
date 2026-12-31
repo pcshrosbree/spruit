@@ -27,7 +27,7 @@ public readonly struct Envelope
     internal Envelope(CloudEventFields other)
     {
         _kind = EnvelopeKind.OtherCloudEvent;
-        _numbered = new NumberedEvent(other, default, 0, false);
+        _numbered = new NumberedEvent(other, default, 0, false, default);
     }
 
     internal Envelope(NumberedEvent numbered)

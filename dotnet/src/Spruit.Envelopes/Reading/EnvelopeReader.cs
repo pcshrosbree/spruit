@@ -117,18 +117,20 @@ internal static class EnvelopeReader
         {
             return new Envelope(EnvelopeFailure.WrongCheckValue);
         }
-        return HasRightForms(ref fields, out UInt128 run, out long number)
-            ? new Envelope(Numbered(ref fields, new RunName(run), number))
+        return HasRightForms(ref fields, out UInt128 run, out long number, out long confirmed)
+            ? new Envelope(Numbered(ref fields, new RunName(run), number, confirmed))
             : new Envelope(EnvelopeFailure.WrongForm);
     }
 
-    private static NumberedEvent Numbered(ref FoundFields fields, RunName run, long number)
+    private static NumberedEvent Numbered(ref FoundFields fields, RunName run, long number, long confirmed)
     {
         ref readonly FoundField key = ref fields[(int)Field.PartitionKey];
         bool isClosing = fields[(int)Field.Closing].IsThere;
+        // If the event has no statement, the value is an empty text, which is none either.
+        RunReport report = new(confirmed, fields[(int)Field.Ended].Value);
         return key.IsThere
-            ? new NumberedEvent(Common(ref fields), run, number, isClosing, key.Value)
-            : new NumberedEvent(Common(ref fields), run, number, isClosing);
+            ? new NumberedEvent(Common(ref fields), run, number, isClosing, report, key.Value)
+            : new NumberedEvent(Common(ref fields), run, number, isClosing, report);
     }
 
     private static bool HasRightCheckValue(ref FoundFields fields)
@@ -142,10 +144,11 @@ internal static class EnvelopeReader
     }
 
     /// <summary>The forms of ENV-1 and ENV-4. Each length is looked at before the value is taken apart (ENV-6).</summary>
-    private static bool HasRightForms(ref FoundFields fields, out UInt128 run, out long number)
+    private static bool HasRightForms(ref FoundFields fields, out UInt128 run, out long number, out long confirmed)
     {
         run = default;
         number = 0;
+        confirmed = 0;
         ref readonly FoundField numberField = ref fields[(int)Field.Number];
         ref readonly FoundField key = ref fields[(int)Field.PartitionKey];
         ref readonly FoundField name = ref fields[(int)Field.Run];
@@ -162,7 +165,7 @@ internal static class EnvelopeReader
             && name.Bytes == Forms.RunBytes
             && name.Value.TryReadRun(out run)
             && confirmedField.Bytes == Forms.NumberBytes
-            && confirmedField.Value.TryReadNumber(out long confirmed)
+            && confirmedField.Value.TryReadNumber(out confirmed)
             // So the number is not 0 either.
             && confirmed < number
             && (!closing.IsThere || (closing.Bytes == Forms.Closing.Length && closing.Value.Is(Forms.Closing)))

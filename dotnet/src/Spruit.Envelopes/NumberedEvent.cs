@@ -15,16 +15,24 @@ public readonly struct NumberedEvent
     private readonly FieldText _partitionKey;
     private readonly bool _hasPartitionKey;
 
-    internal NumberedEvent(CloudEventFields fields, RunName run, long number, bool isClosing)
+    internal NumberedEvent(CloudEventFields fields, RunName run, long number, bool isClosing, RunReport report)
     {
         Fields = fields;
         Run = run;
         Number = number;
         IsClosing = isClosing;
+        Report = report;
     }
 
-    internal NumberedEvent(CloudEventFields fields, RunName run, long number, bool isClosing, FieldText partitionKey)
-        : this(fields, run, number, isClosing)
+    internal NumberedEvent(
+        CloudEventFields fields,
+        RunName run,
+        long number,
+        bool isClosing,
+        RunReport report,
+        FieldText partitionKey
+    )
+        : this(fields, run, number, isClosing, report)
     {
         _partitionKey = partitionKey;
         _hasPartitionKey = true;
@@ -47,4 +55,7 @@ public readonly struct NumberedEvent
 
     /// <summary>Whether the event says that its run ends with it.</summary>
     public bool IsClosing { get; }
+
+    /// <summary>What the check for missing and repeated events needs besides.</summary>
+    internal RunReport Report { get; }
 }
