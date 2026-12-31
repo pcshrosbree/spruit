@@ -13,16 +13,16 @@ use super::{
 /// So that lists cannot get lost. There can be more, and each is played.
 const LISTS_AT_LEAST: usize = 111;
 
-fn number(value: &Value, key: &str) -> i64 {
+pub(super) fn number(value: &Value, key: &str) -> i64 {
     value[key].as_i64().unwrap()
 }
 
-fn limit(list: &Value, key: &str) -> usize {
+pub(super) fn limit(list: &Value, key: &str) -> usize {
     usize::try_from(number(list, key)).unwrap()
 }
 
 /// A key that is there only if it is true.
-fn is_set(value: &Value, key: &str) -> bool {
+pub(super) fn is_set(value: &Value, key: &str) -> bool {
     value.get(key).is_some_and(|set| {
         assert_eq!(*set, true, "{value}");
         true
@@ -57,7 +57,7 @@ fn numbered_of(event: &Value) -> Numbered {
     }
 }
 
-fn event_of(event: &Value, reason: EnvelopeFailure) -> Event {
+pub(super) fn event_of(event: &Value, reason: EnvelopeFailure) -> Event {
     match event.as_str() {
         None => numbered_of(event).event(),
         Some("ordinary") => Event::default(),
@@ -67,7 +67,7 @@ fn event_of(event: &Value, reason: EnvelopeFailure) -> Event {
     }
 }
 
-fn finding_of(finding: &Value, reason: EnvelopeFailure) -> Finding {
+pub(super) fn finding_of(finding: &Value, reason: EnvelopeFailure) -> Finding {
     let run = || name(number(finding, "run"));
     let numbers = || Span {
         first: number(finding, "from"),
@@ -94,7 +94,7 @@ fn finding_of(finding: &Value, reason: EnvelopeFailure) -> Finding {
 }
 
 /// How the lists write what became of an event.
-fn text_of_answer(event: &Value, answer: Option<Answer>) -> &str {
+pub(super) fn text_of_answer(event: &Value, answer: Option<Answer>) -> &str {
     match answer {
         Some(Answer::New) => "new",
         Some(Answer::CameBefore) => "came-before",
@@ -103,7 +103,7 @@ fn text_of_answer(event: &Value, answer: Option<Answer>) -> &str {
     }
 }
 
-fn counts_of(counts: &Value) -> Counts {
+pub(super) fn counts_of(counts: &Value) -> Counts {
     assert_eq!(counts.as_object().unwrap().len(), 7, "{counts}");
     let count = |key: &str| counts[key].as_u64().unwrap();
     Counts {

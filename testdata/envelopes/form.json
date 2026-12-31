@@ -1,0 +1,1678 @@
+{
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "cases": [
+    {
+      "name": "nothing-but-a-number",
+      "about": "No key, an empty body and no names",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000000000000000000000010000000000000000",
+      "hash": "6e72784eeb6572949a2661b3662c0104"
+    },
+    {
+      "name": "no-body",
+      "about": "No body isn't an empty one",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": null,
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010000000000000000000000000000000000000000000000000000",
+      "hash": "c9b9e2b01e5bbd45abd932deb3241776"
+    },
+    {
+      "name": "empty-key",
+      "about": "An empty key isn't the same as none",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": "",
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001010000000000000000000000000000000000000000000000000000000000000000010000000000000000",
+      "hash": "70a0de95ad21e97862ab17c21360e231"
+    },
+    {
+      "name": "key",
+      "about": "A key with letters of one, two, three and four bytes",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": "aä€😀",
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000101000000000000000a61c3a4e282acf09f9880000000000000000000000000000000000000000000000000010000000000000000",
+      "hash": "947a4aba9883e5f436d5ea71bf9f606f"
+    },
+    {
+      "name": "body",
+      "about": "A body with every byte",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w==",
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000000000000000000000010000000000000100000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "hash": "a58f01f5fe0374ae44fbaba0f0730666"
+    },
+    {
+      "name": "another-number",
+      "about": "The greatest number",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 9223372036854775807,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff7fffffffffffffff00000000000000000000000000000000000000000000000000010000000000000000",
+      "hash": "565ff4f0565f963734f953d6202b4d8d"
+    },
+    {
+      "name": "another-run",
+      "about": "A run with other digits",
+      "event": {
+        "run": "fedcba98765432100123456789abcdef",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "fedcba98765432100123456789abcdef000000000000000100000000000000000000000000000000000000000000000000010000000000000000",
+      "hash": "cb27d1256607886533a5b81a0472aaa4"
+    },
+    {
+      "name": "null",
+      "about": "A null is a value",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "null": null
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010000000000000000000000000000000001000000000000000170000000000000000000010000000000000000",
+      "hash": "703cbecfa00d9a618f2372105c9ae4c3"
+    },
+    {
+      "name": "empty-string",
+      "about": "A string without a letter",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "string": ""
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000010000000000000001700100000000000000000000000000000000010000000000000000",
+      "hash": "a32f21feb86320045e2dd738534b8c6d"
+    },
+    {
+      "name": "empty-bytes",
+      "about": "Bytes, and none of them: another kind than the empty string",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "bytes": ""
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000010000000000000001700400000000000000000000000000000000010000000000000000",
+      "hash": "28dd0712deae8ceb7819400ed537775b"
+    },
+    {
+      "name": "string",
+      "about": "A string",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "string": "1"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010000000000000000000000000000000001000000000000000170010000000000000001310000000000000000010000000000000000",
+      "hash": "0ec459c3ac35450a5ef44a03804281df"
+    },
+    {
+      "name": "long",
+      "about": "The number 1 is no string",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "long": 1
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000010000000000000001700200000000000000010000000000000000010000000000000000",
+      "hash": "a485c9b491fe19878acbc2a3f4fff33e"
+    },
+    {
+      "name": "long-below-zero",
+      "about": "A number below zero is in two's complement",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "long": -1
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000000000000000000000100000000000000017002ffffffffffffffff0000000000000000010000000000000000",
+      "hash": "0277d5a1ac64918e299bf58a7b046fde"
+    },
+    {
+      "name": "least-long",
+      "about": "The least number",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "long": -9223372036854775808
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000010000000000000001700280000000000000000000000000000000010000000000000000",
+      "hash": "f63e0de10ea4d4360a7d196c89c35fc8"
+    },
+    {
+      "name": "greatest-long",
+      "about": "The greatest number as a value",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "long": 9223372036854775807
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010000000000000000000000000000000001000000000000000170027fffffffffffffff0000000000000000010000000000000000",
+      "hash": "099b7a35ba7e87b033e575f4e42f2607"
+    },
+    {
+      "name": "zero",
+      "about": "Zero as a double",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "double": "0000000000000000"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000010000000000000001700300000000000000000000000000000000010000000000000000",
+      "hash": "5b4a2ee3526f319731691aa29d172284"
+    },
+    {
+      "name": "minus-zero",
+      "about": "Minus zero has other bits than zero",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "double": "8000000000000000"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000010000000000000001700380000000000000000000000000000000010000000000000000",
+      "hash": "9d0d4489e77f2d8f48f06c4e33bf7bae"
+    },
+    {
+      "name": "nan",
+      "about": "A NaN with a payload",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "double": "7ff82468a0000000"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010000000000000000000000000000000001000000000000000170037ff82468a00000000000000000000000010000000000000000",
+      "hash": "a4c202526e5aa15435659fd37e22473a"
+    },
+    {
+      "name": "another-nan",
+      "about": "A NaN with another payload and a sign",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "double": "fff8000000000001"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000000000000000000000100000000000000017003fff80000000000010000000000000000010000000000000000",
+      "hash": "e49e1d3fd2828bce299c48b6f30b0615"
+    },
+    {
+      "name": "bytes",
+      "about": "Bytes with the letters of the string",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "p": {
+            "bytes": "MQ=="
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010000000000000000000000000000000001000000000000000170040000000000000001310000000000000000010000000000000000",
+      "hash": "bd8968805f3940fd651ed86b25e11032"
+    },
+    {
+      "name": "a-then-bc",
+      "about": "A name and a value",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "a": {
+            "string": "bc"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000000000000000000000100000000000000016101000000000000000262630000000000000000010000000000000000",
+      "hash": "8d2b62ff6067e3e249c1d9b04d71e076"
+    },
+    {
+      "name": "ab-then-c",
+      "about": "The same letters, divided elsewhere",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "ab": {
+            "string": "c"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000000000000000000000100000000000000026162010000000000000001630000000000000000010000000000000000",
+      "hash": "31d4811c4031da800bca2aad2cd05b6d"
+    },
+    {
+      "name": "in-an-annotation",
+      "about": "The same name and value as an annotation",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {
+          "a": {
+            "string": "bc"
+          }
+        },
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000000000000000000000000000000000000010000000000000001610100000000000000026263010000000000000000",
+      "hash": "82d1ff7c481e262cfcbd82d6ecf489ca"
+    },
+    {
+      "name": "names-in-order",
+      "about": "Names rise, and one that begins another comes before it",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "b": {
+            "long": 1
+          },
+          "a": {
+            "long": 2
+          },
+          "ab": {
+            "long": 3
+          },
+          "": {
+            "long": 4
+          },
+          "B": {
+            "long": 5
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000050000000000000000020000000000000004000000000000000142020000000000000005000000000000000161020000000000000002000000000000000261620200000000000000030000000000000001620200000000000000010000000000000000010000000000000000",
+      "hash": "47b7ff5a942110115dd66a949bac2834"
+    },
+    {
+      "name": "names-turned",
+      "about": "The same event with its names in another order",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "B": {
+            "long": 5
+          },
+          "": {
+            "long": 4
+          },
+          "ab": {
+            "long": 3
+          },
+          "a": {
+            "long": 2
+          },
+          "b": {
+            "long": 1
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff000000000000000100000000000000000000000000000000050000000000000000020000000000000004000000000000000142020000000000000005000000000000000161020000000000000002000000000000000261620200000000000000030000000000000001620200000000000000010000000000000000010000000000000000",
+      "hash": "47b7ff5a942110115dd66a949bac2834"
+    },
+    {
+      "name": "names-beyond-utf-16",
+      "about": "By their bytes in UTF-8, U+FF5E comes before U+1F600. In UTF-16, it is the other way round",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "😀": {
+            "long": 1
+          },
+          "～": {
+            "long": 2
+          },
+          "ä": {
+            "long": 3
+          },
+          "z": {
+            "long": 4
+          }
+        },
+        "annotations": {
+          "😀": {
+            "long": 1
+          },
+          "～": {
+            "long": 2
+          },
+          "ä": {
+            "long": 3
+          },
+          "z": {
+            "long": 4
+          }
+        },
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000000000000000000000400000000000000017a0200000000000000040000000000000002c3a40200000000000000030000000000000003efbd9e0200000000000000020000000000000004f09f9880020000000000000001000000000000000400000000000000017a0200000000000000040000000000000002c3a40200000000000000030000000000000003efbd9e0200000000000000020000000000000004f09f9880020000000000000001010000000000000000",
+      "hash": "9365cdcefd246851d1fe875a5d105094"
+    },
+    {
+      "name": "names-as-they-are",
+      "about": "Only the fields have hyphens for their names. These two stay apart",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {
+          "message_id": {
+            "long": 1
+          },
+          "message-id": {
+            "long": 2
+          },
+          "cloudEvents:id": {
+            "string": "7"
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010000000000000000000000000000000003000000000000000e636c6f75644576656e74733a696401000000000000000137000000000000000a6d6573736167652d6964020000000000000002000000000000000a6d6573736167655f69640200000000000000010000000000000000010000000000000000",
+      "hash": "4a677a57b74b46ab40c27704af66eb7c"
+    },
+    {
+      "name": "all-fields",
+      "about": "Every field of the properties section",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": "k",
+        "body": "aGk=",
+        "properties": {},
+        "annotations": {},
+        "fields": {
+          "message-id": {
+            "string": "42"
+          },
+          "user-id": {
+            "bytes": "AQI="
+          },
+          "to": {
+            "string": "t"
+          },
+          "subject": {
+            "string": ""
+          },
+          "reply-to": {
+            "string": "r"
+          },
+          "correlation-id": {
+            "string": "c"
+          },
+          "content-type": {
+            "string": "text/plain"
+          },
+          "content-encoding": {
+            "string": "gzip"
+          },
+          "absolute-expiry-time": {
+            "time": "9999-12-31T23:59:59.998Z"
+          },
+          "creation-time": {
+            "time": "2026-12-20T10:00:00.123Z"
+          },
+          "group-id": {
+            "string": "g"
+          },
+          "group-sequence": {
+            "long": 4294967295
+          },
+          "reply-to-group-id": {
+            "string": "rg"
+          }
+        },
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010100000000000000016b000000000000000d00000000000000146162736f6c7574652d6578706972792d74696d65050000e677d21fdbfe0000000000000010636f6e74656e742d656e636f64696e67010000000000000004677a6970000000000000000c636f6e74656e742d7479706501000000000000000a746578742f706c61696e000000000000000e636f7272656c6174696f6e2d696401000000000000000163000000000000000d6372656174696f6e2d74696d6505000001a292e4d57b000000000000000867726f75702d696401000000000000000167000000000000000e67726f75702d73657175656e63650200000000ffffffff000000000000000a6d6573736167652d6964010000000000000002343200000000000000087265706c792d746f0100000000000000017200000000000000117265706c792d746f2d67726f75702d6964010000000000000002726700000000000000077375626a6563740100000000000000000000000000000002746f010000000000000001740000000000000007757365722d69640400000000000000020102000000000000000000000000000000000100000000000000026869",
+      "hash": "f74136a4a1f0ef1ad39e0dbed45ed3ba"
+    },
+    {
+      "name": "a-millisecond-later",
+      "about": "One millisecond of a time is a difference",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": "k",
+        "body": "aGk=",
+        "properties": {},
+        "annotations": {},
+        "fields": {
+          "message-id": {
+            "string": "42"
+          },
+          "user-id": {
+            "bytes": "AQI="
+          },
+          "to": {
+            "string": "t"
+          },
+          "subject": {
+            "string": ""
+          },
+          "reply-to": {
+            "string": "r"
+          },
+          "correlation-id": {
+            "string": "c"
+          },
+          "content-type": {
+            "string": "text/plain"
+          },
+          "content-encoding": {
+            "string": "gzip"
+          },
+          "absolute-expiry-time": {
+            "time": "9999-12-31T23:59:59.998Z"
+          },
+          "creation-time": {
+            "time": "2026-12-20T10:00:00.124Z"
+          },
+          "group-id": {
+            "string": "g"
+          },
+          "group-sequence": {
+            "long": 4294967295
+          },
+          "reply-to-group-id": {
+            "string": "rg"
+          }
+        },
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff00000000000000010100000000000000016b000000000000000d00000000000000146162736f6c7574652d6578706972792d74696d65050000e677d21fdbfe0000000000000010636f6e74656e742d656e636f64696e67010000000000000004677a6970000000000000000c636f6e74656e742d7479706501000000000000000a746578742f706c61696e000000000000000e636f7272656c6174696f6e2d696401000000000000000163000000000000000d6372656174696f6e2d74696d6505000001a292e4d57c000000000000000867726f75702d696401000000000000000167000000000000000e67726f75702d73657175656e63650200000000ffffffff000000000000000a6d6573736167652d6964010000000000000002343200000000000000087265706c792d746f0100000000000000017200000000000000117265706c792d746f2d67726f75702d6964010000000000000002726700000000000000077375626a6563740100000000000000000000000000000002746f010000000000000001740000000000000007757365722d69640400000000000000020102000000000000000000000000000000000100000000000000026869",
+      "hash": "6245e11fa9546cb4089ee6a4060edd27"
+    },
+    {
+      "name": "time-at-the-beginning",
+      "about": "The first moment of 1970",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {
+          "creation-time": {
+            "time": "1970-01-01T00:00:00.000Z"
+          }
+        },
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000001000000000000000d6372656174696f6e2d74696d6505000000000000000000000000000000000000000000000000010000000000000000",
+      "hash": "85cdbe56acac65d8a4bb2afdb01d2c04"
+    },
+    {
+      "name": "time-before-1970",
+      "about": "One millisecond before 1970",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {
+          "creation-time": {
+            "time": "1969-12-31T23:59:59.999Z"
+          }
+        },
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000001000000000000000d6372656174696f6e2d74696d6505ffffffffffffffff00000000000000000000000000000000010000000000000000",
+      "hash": "bf27fa8f49b9fd50c6c8a3178da4cd12"
+    },
+    {
+      "name": "first-time",
+      "about": "The first moment of the year 1",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {
+          "creation-time": {
+            "time": "0001-01-01T00:00:00.000Z"
+          }
+        },
+        "dropped": []
+      },
+      "bytes": "00112233445566778899aabbccddeeff0000000000000001000000000000000001000000000000000d6372656174696f6e2d74696d6505ffffc77cedd3280000000000000000000000000000000000010000000000000000",
+      "hash": "df47c94f7374a7bfa8e083a8e9e17827"
+    },
+    {
+      "name": "many-names",
+      "about": "A count and a length above 255",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5",
+        "properties": {
+          "n0": {
+            "long": 0
+          },
+          "n1": {
+            "long": 1
+          },
+          "n2": {
+            "long": 2
+          },
+          "n3": {
+            "long": 3
+          },
+          "n4": {
+            "long": 4
+          },
+          "n5": {
+            "long": 5
+          },
+          "n6": {
+            "long": 6
+          },
+          "n7": {
+            "long": 7
+          },
+          "n8": {
+            "long": 8
+          },
+          "n9": {
+            "long": 9
+          },
+          "n10": {
+            "long": 10
+          },
+          "n11": {
+            "long": 11
+          },
+          "n12": {
+            "long": 12
+          },
+          "n13": {
+            "long": 13
+          },
+          "n14": {
+            "long": 14
+          },
+          "n15": {
+            "long": 15
+          },
+          "n16": {
+            "long": 16
+          },
+          "n17": {
+            "long": 17
+          },
+          "n18": {
+            "long": 18
+          },
+          "n19": {
+            "long": 19
+          },
+          "n20": {
+            "long": 20
+          },
+          "n21": {
+            "long": 21
+          },
+          "n22": {
+            "long": 22
+          },
+          "n23": {
+            "long": 23
+          },
+          "n24": {
+            "long": 24
+          },
+          "n25": {
+            "long": 25
+          },
+          "n26": {
+            "long": 26
+          },
+          "n27": {
+            "long": 27
+          },
+          "n28": {
+            "long": 28
+          },
+          "n29": {
+            "long": 29
+          },
+          "n30": {
+            "long": 30
+          },
+          "n31": {
+            "long": 31
+          },
+          "n32": {
+            "long": 32
+          },
+          "n33": {
+            "long": 33
+          },
+          "n34": {
+            "long": 34
+          },
+          "n35": {
+            "long": 35
+          },
+          "n36": {
+            "long": 36
+          },
+          "n37": {
+            "long": 37
+          },
+          "n38": {
+            "long": 38
+          },
+          "n39": {
+            "long": 39
+          },
+          "n40": {
+            "long": 40
+          },
+          "n41": {
+            "long": 41
+          },
+          "n42": {
+            "long": 42
+          },
+          "n43": {
+            "long": 43
+          },
+          "n44": {
+            "long": 44
+          },
+          "n45": {
+            "long": 45
+          },
+          "n46": {
+            "long": 46
+          },
+          "n47": {
+            "long": 47
+          },
+          "n48": {
+            "long": 48
+          },
+          "n49": {
+            "long": 49
+          },
+          "n50": {
+            "long": 50
+          },
+          "n51": {
+            "long": 51
+          },
+          "n52": {
+            "long": 52
+          },
+          "n53": {
+            "long": 53
+          },
+          "n54": {
+            "long": 54
+          },
+          "n55": {
+            "long": 55
+          },
+          "n56": {
+            "long": 56
+          },
+          "n57": {
+            "long": 57
+          },
+          "n58": {
+            "long": 58
+          },
+          "n59": {
+            "long": 59
+          },
+          "n60": {
+            "long": 60
+          },
+          "n61": {
+            "long": 61
+          },
+          "n62": {
+            "long": 62
+          },
+          "n63": {
+            "long": 63
+          },
+          "n64": {
+            "long": 64
+          },
+          "n65": {
+            "long": 65
+          },
+          "n66": {
+            "long": 66
+          },
+          "n67": {
+            "long": 67
+          },
+          "n68": {
+            "long": 68
+          },
+          "n69": {
+            "long": 69
+          },
+          "n70": {
+            "long": 70
+          },
+          "n71": {
+            "long": 71
+          },
+          "n72": {
+            "long": 72
+          },
+          "n73": {
+            "long": 73
+          },
+          "n74": {
+            "long": 74
+          },
+          "n75": {
+            "long": 75
+          },
+          "n76": {
+            "long": 76
+          },
+          "n77": {
+            "long": 77
+          },
+          "n78": {
+            "long": 78
+          },
+          "n79": {
+            "long": 79
+          },
+          "n80": {
+            "long": 80
+          },
+          "n81": {
+            "long": 81
+          },
+          "n82": {
+            "long": 82
+          },
+          "n83": {
+            "long": 83
+          },
+          "n84": {
+            "long": 84
+          },
+          "n85": {
+            "long": 85
+          },
+          "n86": {
+            "long": 86
+          },
+          "n87": {
+            "long": 87
+          },
+          "n88": {
+            "long": 88
+          },
+          "n89": {
+            "long": 89
+          },
+          "n90": {
+            "long": 90
+          },
+          "n91": {
+            "long": 91
+          },
+          "n92": {
+            "long": 92
+          },
+          "n93": {
+            "long": 93
+          },
+          "n94": {
+            "long": 94
+          },
+          "n95": {
+            "long": 95
+          },
+          "n96": {
+            "long": 96
+          },
+          "n97": {
+            "long": 97
+          },
+          "n98": {
+            "long": 98
+          },
+          "n99": {
+            "long": 99
+          },
+          "n100": {
+            "long": 100
+          },
+          "n101": {
+            "long": 101
+          },
+          "n102": {
+            "long": 102
+          },
+          "n103": {
+            "long": 103
+          },
+          "n104": {
+            "long": 104
+          },
+          "n105": {
+            "long": 105
+          },
+          "n106": {
+            "long": 106
+          },
+          "n107": {
+            "long": 107
+          },
+          "n108": {
+            "long": 108
+          },
+          "n109": {
+            "long": 109
+          },
+          "n110": {
+            "long": 110
+          },
+          "n111": {
+            "long": 111
+          },
+          "n112": {
+            "long": 112
+          },
+          "n113": {
+            "long": 113
+          },
+          "n114": {
+            "long": 114
+          },
+          "n115": {
+            "long": 115
+          },
+          "n116": {
+            "long": 116
+          },
+          "n117": {
+            "long": 117
+          },
+          "n118": {
+            "long": 118
+          },
+          "n119": {
+            "long": 119
+          },
+          "n120": {
+            "long": 120
+          },
+          "n121": {
+            "long": 121
+          },
+          "n122": {
+            "long": 122
+          },
+          "n123": {
+            "long": 123
+          },
+          "n124": {
+            "long": 124
+          },
+          "n125": {
+            "long": 125
+          },
+          "n126": {
+            "long": 126
+          },
+          "n127": {
+            "long": 127
+          },
+          "n128": {
+            "long": 128
+          },
+          "n129": {
+            "long": 129
+          },
+          "n130": {
+            "long": 130
+          },
+          "n131": {
+            "long": 131
+          },
+          "n132": {
+            "long": 132
+          },
+          "n133": {
+            "long": 133
+          },
+          "n134": {
+            "long": 134
+          },
+          "n135": {
+            "long": 135
+          },
+          "n136": {
+            "long": 136
+          },
+          "n137": {
+            "long": 137
+          },
+          "n138": {
+            "long": 138
+          },
+          "n139": {
+            "long": 139
+          },
+          "n140": {
+            "long": 140
+          },
+          "n141": {
+            "long": 141
+          },
+          "n142": {
+            "long": 142
+          },
+          "n143": {
+            "long": 143
+          },
+          "n144": {
+            "long": 144
+          },
+          "n145": {
+            "long": 145
+          },
+          "n146": {
+            "long": 146
+          },
+          "n147": {
+            "long": 147
+          },
+          "n148": {
+            "long": 148
+          },
+          "n149": {
+            "long": 149
+          },
+          "n150": {
+            "long": 150
+          },
+          "n151": {
+            "long": 151
+          },
+          "n152": {
+            "long": 152
+          },
+          "n153": {
+            "long": 153
+          },
+          "n154": {
+            "long": 154
+          },
+          "n155": {
+            "long": 155
+          },
+          "n156": {
+            "long": 156
+          },
+          "n157": {
+            "long": 157
+          },
+          "n158": {
+            "long": 158
+          },
+          "n159": {
+            "long": 159
+          },
+          "n160": {
+            "long": 160
+          },
+          "n161": {
+            "long": 161
+          },
+          "n162": {
+            "long": 162
+          },
+          "n163": {
+            "long": 163
+          },
+          "n164": {
+            "long": 164
+          },
+          "n165": {
+            "long": 165
+          },
+          "n166": {
+            "long": 166
+          },
+          "n167": {
+            "long": 167
+          },
+          "n168": {
+            "long": 168
+          },
+          "n169": {
+            "long": 169
+          },
+          "n170": {
+            "long": 170
+          },
+          "n171": {
+            "long": 171
+          },
+          "n172": {
+            "long": 172
+          },
+          "n173": {
+            "long": 173
+          },
+          "n174": {
+            "long": 174
+          },
+          "n175": {
+            "long": 175
+          },
+          "n176": {
+            "long": 176
+          },
+          "n177": {
+            "long": 177
+          },
+          "n178": {
+            "long": 178
+          },
+          "n179": {
+            "long": 179
+          },
+          "n180": {
+            "long": 180
+          },
+          "n181": {
+            "long": 181
+          },
+          "n182": {
+            "long": 182
+          },
+          "n183": {
+            "long": 183
+          },
+          "n184": {
+            "long": 184
+          },
+          "n185": {
+            "long": 185
+          },
+          "n186": {
+            "long": 186
+          },
+          "n187": {
+            "long": 187
+          },
+          "n188": {
+            "long": 188
+          },
+          "n189": {
+            "long": 189
+          },
+          "n190": {
+            "long": 190
+          },
+          "n191": {
+            "long": 191
+          },
+          "n192": {
+            "long": 192
+          },
+          "n193": {
+            "long": 193
+          },
+          "n194": {
+            "long": 194
+          },
+          "n195": {
+            "long": 195
+          },
+          "n196": {
+            "long": 196
+          },
+          "n197": {
+            "long": 197
+          },
+          "n198": {
+            "long": 198
+          },
+          "n199": {
+            "long": 199
+          },
+          "n200": {
+            "long": 200
+          },
+          "n201": {
+            "long": 201
+          },
+          "n202": {
+            "long": 202
+          },
+          "n203": {
+            "long": 203
+          },
+          "n204": {
+            "long": 204
+          },
+          "n205": {
+            "long": 205
+          },
+          "n206": {
+            "long": 206
+          },
+          "n207": {
+            "long": 207
+          },
+          "n208": {
+            "long": 208
+          },
+          "n209": {
+            "long": 209
+          },
+          "n210": {
+            "long": 210
+          },
+          "n211": {
+            "long": 211
+          },
+          "n212": {
+            "long": 212
+          },
+          "n213": {
+            "long": 213
+          },
+          "n214": {
+            "long": 214
+          },
+          "n215": {
+            "long": 215
+          },
+          "n216": {
+            "long": 216
+          },
+          "n217": {
+            "long": 217
+          },
+          "n218": {
+            "long": 218
+          },
+          "n219": {
+            "long": 219
+          },
+          "n220": {
+            "long": 220
+          },
+          "n221": {
+            "long": 221
+          },
+          "n222": {
+            "long": 222
+          },
+          "n223": {
+            "long": 223
+          },
+          "n224": {
+            "long": 224
+          },
+          "n225": {
+            "long": 225
+          },
+          "n226": {
+            "long": 226
+          },
+          "n227": {
+            "long": 227
+          },
+          "n228": {
+            "long": 228
+          },
+          "n229": {
+            "long": 229
+          },
+          "n230": {
+            "long": 230
+          },
+          "n231": {
+            "long": 231
+          },
+          "n232": {
+            "long": 232
+          },
+          "n233": {
+            "long": 233
+          },
+          "n234": {
+            "long": 234
+          },
+          "n235": {
+            "long": 235
+          },
+          "n236": {
+            "long": 236
+          },
+          "n237": {
+            "long": 237
+          },
+          "n238": {
+            "long": 238
+          },
+          "n239": {
+            "long": 239
+          },
+          "n240": {
+            "long": 240
+          },
+          "n241": {
+            "long": 241
+          },
+          "n242": {
+            "long": 242
+          },
+          "n243": {
+            "long": 243
+          },
+          "n244": {
+            "long": 244
+          },
+          "n245": {
+            "long": 245
+          },
+          "n246": {
+            "long": 246
+          },
+          "n247": {
+            "long": 247
+          },
+          "n248": {
+            "long": 248
+          },
+          "n249": {
+            "long": 249
+          },
+          "n250": {
+            "long": 250
+          },
+          "n251": {
+            "long": 251
+          },
+          "n252": {
+            "long": 252
+          },
+          "n253": {
+            "long": 253
+          },
+          "n254": {
+            "long": 254
+          },
+          "n255": {
+            "long": 255
+          },
+          "n256": {
+            "long": 256
+          },
+          "n257": {
+            "long": 257
+          },
+          "n258": {
+            "long": 258
+          },
+          "n259": {
+            "long": 259
+          },
+          "n260": {
+            "long": 260
+          },
+          "n261": {
+            "long": 261
+          },
+          "n262": {
+            "long": 262
+          },
+          "n263": {
+            "long": 263
+          },
+          "n264": {
+            "long": 264
+          },
+          "n265": {
+            "long": 265
+          },
+          "n266": {
+            "long": 266
+          },
+          "n267": {
+            "long": 267
+          },
+          "n268": {
+            "long": 268
+          },
+          "n269": {
+            "long": 269
+          },
+          "n270": {
+            "long": 270
+          },
+          "n271": {
+            "long": 271
+          },
+          "n272": {
+            "long": 272
+          },
+          "n273": {
+            "long": 273
+          },
+          "n274": {
+            "long": 274
+          },
+          "n275": {
+            "long": 275
+          },
+          "n276": {
+            "long": 276
+          },
+          "n277": {
+            "long": 277
+          },
+          "n278": {
+            "long": 278
+          },
+          "n279": {
+            "long": 279
+          },
+          "n280": {
+            "long": 280
+          },
+          "n281": {
+            "long": 281
+          },
+          "n282": {
+            "long": 282
+          },
+          "n283": {
+            "long": 283
+          },
+          "n284": {
+            "long": 284
+          },
+          "n285": {
+            "long": 285
+          },
+          "n286": {
+            "long": 286
+          },
+          "n287": {
+            "long": 287
+          },
+          "n288": {
+            "long": 288
+          },
+          "n289": {
+            "long": 289
+          },
+          "n290": {
+            "long": 290
+          },
+          "n291": {
+            "long": 291
+          },
+          "n292": {
+            "long": 292
+          },
+          "n293": {
+            "long": 293
+          },
+          "n294": {
+            "long": 294
+          },
+          "n295": {
+            "long": 295
+          },
+          "n296": {
+            "long": 296
+          },
+          "n297": {
+            "long": 297
+          },
+          "n298": {
+            "long": 298
+          },
+          "n299": {
+            "long": 299
+          }
+        },
+        "annotations": {},
+        "fields": {},
+        "dropped": []
+      },
+      "length": 6548,
+      "hash": "d4b28ae6b9b22c193bff1660ae2bcc78"
+    },
+    {
+      "name": "dropped-value",
+      "about": "A value was dropped, so the event can't be compared",
+      "event": {
+        "run": "00112233445566778899aabbccddeeff",
+        "number": 1,
+        "partition_key": null,
+        "body": "",
+        "properties": {},
+        "annotations": {},
+        "fields": {},
+        "dropped": [
+          {
+            "place": "property",
+            "key": "price"
+          }
+        ]
+      },
+      "compared": false
+    }
+  ]
+}

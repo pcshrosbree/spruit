@@ -22,6 +22,10 @@ numbering = ["dep:getrandom"]
 getrandom = { workspace = true, optional = true, features = ["std"] }
 
 [dev-dependencies]
+# These three are for the list of delivered events, which is compiled for tests only. So nobody who takes this crate gets them.
+getrandom = { workspace = true, features = ["std"] }
+hmac.workspace = true
+sha2.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 # For the example in the README alone. The crate itself knows no reader of events.

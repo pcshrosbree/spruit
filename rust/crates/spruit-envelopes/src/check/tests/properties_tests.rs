@@ -103,7 +103,9 @@ impl Seen {
                 Finding::Missing { run, numbers, .. }
                 | Finding::GivenUp { run, numbers }
                 | Finding::NotChecked { run, numbers } => (run, numbers),
-                Finding::MoreRuns { .. } | Finding::CannotTell(_) => continue,
+                Finding::MoreRuns { .. }
+                | Finding::NumberUsedTwice { .. }
+                | Finding::CannotTell(_) => continue,
             };
             let found = self.found.entry(run.to_string()).or_default();
             let arrived = self.arrived.entry(run.to_string()).or_default();
