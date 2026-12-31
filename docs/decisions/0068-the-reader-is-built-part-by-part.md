@@ -2,7 +2,7 @@
 
 > *The specification of one partition need not be finished before any of the reader is built. A part can be built once the rules that it rests on are accepted and have golden data. Rules and golden data for behaviour that neither language has yet may land on `main` before the code. Once a language has the behaviour, a change to its rules lands together with the change to its code.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0187](0187-before-a-switch-after-a-stall-calls-events-lost.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0020](0020-conventions-signing-and-one-language-changes.md), its exception for the first specification and when its draft pull request is needed; [0039](0039-a-capture-file-in-memory-and-no-channels-in-the-api.md), its sentence on when the specification of that read lands

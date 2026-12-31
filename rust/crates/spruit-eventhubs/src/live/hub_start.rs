@@ -41,6 +41,10 @@ impl SoughtHubStart {
 
 /// See the module, and for each call the two machines.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a read has one at most, so its size costs less than an allocation"
+)]
 pub(crate) enum HubStart {
     Number(NumberStart),
     Time(TimeStart),

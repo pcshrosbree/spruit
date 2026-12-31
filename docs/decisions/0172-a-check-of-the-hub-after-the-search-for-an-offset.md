@@ -2,7 +2,7 @@
 
 > *A read starts at an offset. The hub gives another, later event for it, and the files hold the right one. The reader begins in the files and remembers the hub's event. That event no longer keeps it from looking in the hub when the files have run out, since the search never asked the hub for the last event of the files. If that look finds another event, the reader remembers both.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0187](0187-before-a-switch-after-a-stall-calls-events-lost.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0054](0054-a-chosen-switch-needs-the-position-in-both-sources.md) (points 4 and 5). This record adds an exception to each, for an event that the search for an offset has found: it holds back no check, and the reader can remember one more event beside it

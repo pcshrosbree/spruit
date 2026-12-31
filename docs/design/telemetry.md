@@ -245,7 +245,6 @@ Spruit adds no monitoring callbacks beyond those used by the interfaces above. A
 
 ## What other issues settle
 
-- **When a stall of Capture is noticed,** and what happens when the hub does not answer:
-  [#40](https://github.com/pcshrosbree/spruit/issues/40). For a stalled live link: [#30](https://github.com/pcshrosbree/spruit/issues/30).
+- **When a stall of Capture is noticed:** [#40](https://github.com/pcshrosbree/spruit/issues/40). What follows if the hub brings nothing then is in [decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md). For a stalled live link: [#30](https://github.com/pcshrosbree/spruit/issues/30).
 - **Which failures end the stream, and the bounds of unresolved gaps:** [#27](https://github.com/pcshrosbree/spruit/issues/27).
 - **Thresholds, the default values of the reader's set times ([decision 0067](../decisions/0067-the-readers-set-times.md)), and the names of settings:** [#28](https://github.com/pcshrosbree/spruit/issues/28).

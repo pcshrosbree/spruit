@@ -1,0 +1,19 @@
+{
+  "about": "The files run out with event 2, and the hub begins with 4. So a check has found a later event, and the read stays in the files. Then the hub removes everything up to 6. No file comes, and the silence time of the files runs out. The reader opens the hub at 2, and nothing comes. After the answer time, the hub names 6 as its newest event. One receiver can only have been slow, so the reader opens another one. That brings nothing within its answer time either. So everything up to 6 has gone. The read goes live, and a gap item without a next event says so. When 7 comes, it needs no second item.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Gives the gap item after one silent receiver",
+    "Waits in the files for ever, or ends with an error",
+    "Gives a second gap item before event 7",
+    "Names event 4 or 7 as the next event in the gap item",
+    "Gives the gap item before the mode change"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 6], "last_given": 6},
+  "steps": [{"ages_out": 6}, {"time_runs_out": "silence-of-the-files"}, {"time_runs_out": "answer-time"}, {"time_runs_out": "answer-time"}, {"arrives": 7}],
+  "lines_at_rest": [2, 2, 2, 2, 4, 5]
+}

@@ -32,7 +32,9 @@ use crate::live::tests::strategies::{Call, Noting, asking, at_once, silence, usu
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, Known, Remembered, beginning};
-use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
+use crate::partition::joined_read::{
+    JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
+};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::Reference;
 use crate::partition::search::Start;
@@ -50,7 +52,7 @@ const TIMES: JoinedTimes = JoinedTimes {
     },
 };
 
-fn at(sequence_number: i64, milliseconds: i64) -> EventPosition {
+pub(super) fn at(sequence_number: i64, milliseconds: i64) -> EventPosition {
     EventPosition {
         sequence_number,
         enqueued_time: Timestamp::new(milliseconds),
@@ -83,7 +85,7 @@ fn the_stream_does_not_go_past_the_remembered_event_without_it() {
         (vec![at(5, 51)], Err(Known::Event(remembered))),
         (vec![at(4, 50)], Ok(())),
     ] {
-        let mut rules = Remembered::new(remembered);
+        let mut rules = Remembered::of(Known::Event(remembered));
         let outcome = events.iter().try_for_each(|event| rules.meets(*event));
         assert_eq!(outcome, expected, "{events:?}");
     }
@@ -101,7 +103,7 @@ fn a_covered_remembered_event_may_be_passed_once() {
         (vec![at(5, 51)], Err(Known::Event(remembered))),
         (vec![at(4, 40), at(6, 60)], Err(Known::Event(remembered))),
     ] {
-        let mut rules = Remembered::new(remembered);
+        let mut rules = Remembered::of(Known::Event(remembered));
         rules.is_covered();
         let outcome = events.iter().try_for_each(|event| rules.meets(*event));
         assert_eq!(outcome, expected, "{events:?}");
@@ -118,7 +120,7 @@ fn an_event_can_be_remembered_by_its_number_alone() {
         (true, vec![at(6, 60)], Ok(())),
         (true, vec![at(4, 40), at(6, 60)], missed),
     ] {
-        let mut rules = Remembered::by_its_number(5);
+        let mut rules = Remembered::of(Known::Number(5));
         assert_eq!(rules.event(), None);
         if is_covered {
             rules.is_covered();
@@ -199,7 +201,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 38] = [
+const LEFT_OUT: [(&str, &str); 35] = [
     ("a-file-comes-behind-the-remembered-event", KNOWN_EVENT),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
     ("an-offset-that-neither-hub-nor-file-has", START),
@@ -240,9 +242,6 @@ const LEFT_OUT: [(&str, &str); 38] = [
     ("live-first-and-both-hold-the-start", LIVE_FIRST),
     ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
     ("newest-when-the-files-hold-events-too", START),
-    ("resume-and-the-files-fall-silent-before-the-hub", STALL),
-    ("the-files-fall-silent-and-the-hub-has-another-event", STALL),
-    ("the-files-fall-silent-and-the-hub-lacks-the-event", STALL),
     (
         "the-link-breaks-and-the-files-are-of-an-older-hub",
         WAY_BACK,
@@ -265,7 +264,6 @@ const LEFT_OUT: [(&str, &str); 38] = [
 ];
 const START: &str = "it begins at no time and no offset, and not at the newest event";
 const KNOWN_EVENT: &str = "it ends with an error where the item known-event-missing is due";
-const STALL: &str = "it ends with an error once the files have been silent for too long, and doesn't go live without their last event";
 const LIVE_FIRST: &str = "it knows no read that is live first";
 const WAY_BACK: &str = "a live read doesn't go back to the files";
 
@@ -296,7 +294,6 @@ fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
         | JoinedReadError::NoAnswer { .. }
         | JoinedReadError::TwoEventsOneWithoutOffset { .. }
         | JoinedReadError::TwoHistories { .. }
-        | JoinedReadError::HubLacksTheLast { .. }
         | JoinedReadError::PastUnreadable
         | JoinedReadError::WouldMiss { .. } => panic!("no case has this: {error}"),
     }
@@ -304,14 +301,25 @@ fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
 
 /// What came until the read rests, or until its end. Whether it rests.
 fn takes(read: &mut Read<'_>, asked: &Value, lines: &mut Vec<Value>) -> bool {
-    while let Some(next) = call(read) {
-        match next {
+    let next = call(read);
+    goes_on_with(next, read, asked, lines)
+}
+
+/// The same behind what has come already.
+fn goes_on_with(
+    mut next: Option<Option<Result<JoinedItem, JoinedReadError>>>,
+    read: &mut Read<'_>,
+    asked: &Value,
+    lines: &mut Vec<Value>,
+) -> bool {
+    while let Some(come) = next {
+        match come {
             None => return false,
             Some(Ok(JoinedItem::Gap(gap))) => lines.push(written_gap(&gap)),
             Some(Ok(JoinedItem::ModeChange(change))) => lines.push(json!({ "mode_change": {
                 "from": "files",
                 "to": "live",
-                "reason": "caught-up",
+                "reason": change.reason.word(),
                 "reference": change.reference,
             }})),
             Some(Ok(JoinedItem::Events { origin, events })) => {
@@ -334,6 +342,7 @@ fn takes(read: &mut Read<'_>, asked: &Value, lines: &mut Vec<Value>) -> bool {
                 lines.push(json!({ "end": { "error": name } }));
             }
         }
+        next = call(read);
     }
     true
 }
@@ -354,6 +363,24 @@ async fn comes(step: &Value, folder: &Path, shelf: &Shelf) -> bool {
     shelf.gets(Ok(fs::read(folder.join(file.as_str().unwrap())).unwrap()));
     time::advance(TIMES.waits.listing_interval).await;
     true
+}
+
+/// Waits until the silence of the files is over, and gives what comes then. If the read waits for the hub, that is nothing yet. The silence counts only while the program
+/// waits, and stands still during a check, so nobody can say beforehand how long it takes.
+async fn after_the_silence(
+    read: &mut Read<'_>,
+    name: &str,
+) -> Option<Option<Result<JoinedItem, JoinedReadError>>> {
+    let begun = time::Instant::now();
+    while begun.elapsed() < TIMES.waits.silence * 5 {
+        if let Ok(next) = time::timeout(TIMES.waits.listing_interval / 10, read.next()).await {
+            return Some(next);
+        }
+        if read.decides_a_switch() {
+            return None;
+        }
+    }
+    panic!("{name}: the silence does not end");
 }
 
 async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
@@ -410,6 +437,11 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
             break;
         };
         match step.get("time_runs_out") {
+            Some(time) if time == "silence-of-the-files" => {
+                let next = after_the_silence(&mut read, &name).await;
+                rests = goes_on_with(next, &mut read, asked, &mut lines);
+                continue;
+            }
             Some(time) => {
                 assert_eq!(time, "answer-time", "{name}");
                 time::advance(ANSWER_TIME).await;
@@ -450,7 +482,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 42, "{played}");
+    assert!(played >= 49, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
@@ -777,7 +809,7 @@ async fn the_hub_does_not_go_past_the_first_event_of_the_files() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_hub_that_lacks_the_last_event_ends_the_read_once_the_files_have_been_silent() {
+async fn a_hub_that_lacks_the_last_event_is_read_once_the_files_have_been_silent() {
     for hands_over in BOTH_WAYS {
         let hub = hub_with(hands_over, [1, 2, 3, 6]);
         let files = files_with(&[&[1, 2, 3]]);
@@ -789,12 +821,11 @@ async fn a_hub_that_lacks_the_last_event_ends_the_read_once_the_files_have_been_
         hub.removes_up_to(3);
         assert!(matches!(all(&mut read), (words, None) if words.is_empty()));
         let next = time::timeout(TIMES.waits.silence * 2, read.next()).await;
-        assert!(
-            matches!(next, Ok(Some(Err(JoinedReadError::HubLacksTheLast { last, next })))
-            if last == at(3, time_of(3)) && next == Some(at(6, time_of(6))))
-        );
-        assert!(read.next().await.is_none());
-        assert_eq!((hub.openings(), hub.still_open()), (2, 0));
+        assert!(matches!(next, Ok(Some(Ok(JoinedItem::ModeChange(change))))
+            if change.reason == WhyLive::FilesStalled && change.reference == 3));
+        assert_eq!(all(&mut read).0, "live-position-missing 6l ");
+        // The first look, the check, and the switch.
+        assert_eq!((hub.openings(), hub.still_open()), (3, 1));
     }
 }
 
@@ -831,9 +862,12 @@ async fn a_panic_of_the_strategy_goes_before_a_missing_last_event() {
                 ))))
             ));
         } else {
+            assert!(matches!(next, Ok(Some(Ok(JoinedItem::ModeChange(_))))));
+            let (words, error) = all(&mut read);
+            assert_eq!(words, "live-position-missing ");
             assert!(matches!(
-                next,
-                Ok(Some(Err(JoinedReadError::HubLacksTheLast { .. })))
+                error,
+                Some(JoinedReadError::Hub(LiveReadError::Message(_)))
             ));
         }
     }

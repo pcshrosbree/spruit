@@ -95,18 +95,27 @@ impl History {
         })
     }
 
-    /// Behind a check that has found an event, none comes until the files have reached that event. Then one comes at once.
+    /// Once the hub has given an event in place of the last one, in a check or at a switch, no check comes until the files have reached that event. Then one comes at once.
     fn a_check_is_due(&self) -> bool {
-        let Some(place) = self.last(|what| matches!(what, What::Checks(_))) else {
-            return true;
-        };
-        if self.rows[place].what == What::Checks(Checked::FoundALaterEvent) {
-            self.rows[place..].iter().any(
-                |row| matches!(row.what, What::Lists(Some(ahead)) if ahead != Ahead::FoundByACheck),
+        let given = self.last(|what| {
+            matches!(
+                what,
+                What::Checks(Checked::FoundALaterEvent) | What::Lists(Some(Ahead::HasLostTheLast))
             )
-        } else {
-            self.since(place) >= self.check_interval
+        });
+        let checked = self.last(|what| matches!(what, What::Checks(_)));
+        if let Some(given) = given {
+            let reached = self.rows[given + 1..]
+                .iter()
+                .position(|row| matches!(row.what, What::Lists(Some(_))));
+            let Some(reached) = reached.map(|place| given + 1 + place) else {
+                return false;
+            };
+            if checked.is_none_or(|checked| checked < reached) {
+                return true;
+            }
         }
+        checked.is_none_or(|checked| self.since(checked) >= self.check_interval)
     }
 
     /// `None` if nothing is due.
@@ -170,7 +179,7 @@ fn chance() -> impl Strategy<Value = Chance> {
     let ahead = prop_oneof![
         Just(Ahead::No),
         Just(Ahead::Known),
-        Just(Ahead::FoundByACheck),
+        Just(Ahead::HasLostTheLast),
     ];
     (0..12_u64, prop::bool::weighted(0.15), checked, ahead).prop_map(
         |(seconds, is_the_rare_one, checked, ahead)| Chance {
@@ -182,17 +191,11 @@ fn chance() -> impl Strategy<Value = Chance> {
     )
 }
 
-/// The hub can stand no further ahead of the new events than it stood ahead of the old ones.
+/// If the hub isn't known to be ahead, new events don't change that.
 fn ahead_of_new_events(history: &History, wanted: Ahead) -> Ahead {
-    let is_a_check = |what| matches!(what, What::Checks(_));
-    let is_found = history.last(is_a_check).is_some_and(|place| {
-        history.rows[place].what == What::Checks(Checked::FoundALaterEvent)
-            && !history.a_check_is_due()
-    });
-    match (history.reason(history.rows.len()), wanted) {
-        (Some(Reason::HubIsAhead), Ahead::FoundByACheck) if !is_found => Ahead::Known,
-        (Some(Reason::HubIsAhead), wanted) => wanted,
-        (Some(Reason::HubIsAway) | None, _) => Ahead::No,
+    match history.reason(history.rows.len()) {
+        Some(Reason::HubIsAhead) => wanted,
+        Some(Reason::HubIsAway) | None => Ahead::No,
     }
 }
 

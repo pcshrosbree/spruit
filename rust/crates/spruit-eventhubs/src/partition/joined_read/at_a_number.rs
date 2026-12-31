@@ -16,7 +16,7 @@ use crate::live::jump_check::{Heard, NotUseful, RepeatedQuestion, Useful};
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::number_start::{NumberStart, SoughtStart, Wanted, reference_of};
 use crate::partition::files_error::FilesError;
-use crate::partition::join::{Beginning, Look, Remembered, beginning, look};
+use crate::partition::join::{Beginning, Known, Look, beginning, look};
 use crate::partition::resume::Reference;
 use crate::partition::search::LastInTheFiles;
 use crate::partition::{FilesRead, Gap, GapReason, Item};
@@ -117,6 +117,9 @@ where
 {
     /// The files are looked at first, and the hub isn't asked for it.
     pub(super) fn begins_at_a_number(&mut self, mut files: Box<FilesRead<'f>>, start: SoughtStart) {
+        if let Wanted::Number(number) = start.wanted() {
+            self.heard.goes_on_behind(number.saturating_sub(1));
+        }
         let mut is_before_them = false;
         let found = loop {
             match files.next() {
@@ -186,7 +189,7 @@ where
             outcome,
             ..
         } = question;
-        self.heard = heard;
+        self.hears(heard);
         let is_over = match &outcome {
             Ok(Err(NotUseful::Failed(why))) => why.then() == AfterNoRange::AskAgain,
             Ok(Err(NotUseful::TooOld | NotUseful::NoneCame)) => true,
@@ -286,7 +289,8 @@ where
                 return;
             }
             // From here on, it is a start in the hub alone, but the stream may not go past the files' event without it.
-            self.remembered = Remembered::new(of_the_files);
+            self.known
+                .is_from_the_start(Known::Event(of_the_files), None);
             hub.remembers(of_the_files);
             self.phase = Phase::InTheHub(Box::new(hub));
             return;
@@ -327,7 +331,7 @@ where
         first: FirstOfTheFiles<'f>,
         of_the_hub: FirstOfTheHub,
     ) {
-        self.heard = question.heard;
+        self.hears(question.heard);
         let place = first.event.position;
         let (start, found) = (question.start, place.sequence_number);
         match question.outcome {
@@ -370,12 +374,9 @@ where
             (Some(_), None, Some(fault)) => fault.into(),
             (_, _, fault) => {
                 // If it has the number of the files' event, that one settles it.
-                self.remembered = match place {
-                    Some(place) => Remembered::new(place),
-                    // Its time can't be used.
-                    None => Remembered::by_its_number(number),
-                };
-                self.its_fault = fault.map(JoinedReadError::from);
+                let known = place.map_or(Known::Number(number), Known::Event);
+                let fault = fault.map(JoinedReadError::from);
+                self.known.is_from_the_start(known, fault);
                 self.begins_in_the_files(first.files, gap, first.block);
                 return;
             }
@@ -399,7 +400,10 @@ where
         block: EventBatch,
     ) {
         self.phase = Phase::InTheFiles(files);
-        self.ready.extend(gap.map(|gap| Ok(JoinedItem::Gap(gap))));
+        if let Some(gap) = gap {
+            self.known.named_ones_are_covered();
+            self.ready.push_back(Ok(JoinedItem::Gap(gap)));
+        }
         self.gives(Origin::Files, Item::Events(block));
     }
 

@@ -133,7 +133,9 @@ impl Trial {
                     last_known,
                     next_found,
                 } => format!("{reason} {last_known:?} {next_found:?}"),
-                FirstHubItem::ModeChange { reference } => format!("change at {reference}"),
+                FirstHubItem::ModeChange { reason, reference } => {
+                    format!("{reason} at {reference}")
+                }
             });
             if Some(items.len()) == most {
                 drop(stop.take());
@@ -255,7 +257,7 @@ async fn the_files_and_the_hub_give_one_stream() {
             "1 at 100, files",
             "2 at 200, files",
             "3 at 300, files",
-            "change at 3",
+            "caught-up at 3",
             "4 at 400, hub"
         ]
     );
@@ -603,13 +605,6 @@ fn endings_of_both() -> Vec<(JoinedReadError, &'static str)> {
                 hub: position,
             },
             "two-histories",
-        ),
-        (
-            JoinedReadError::HubLacksTheLast {
-                last: position,
-                next: None,
-            },
-            "hub-lacks-the-last",
         ),
         (
             JoinedReadError::WouldMiss {

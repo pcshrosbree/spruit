@@ -271,6 +271,7 @@ class Model:
         # The number of the message before, from the same receiver.
         self.passed = None
         self.asks = False  # No answer of the hub has come as far as the files.
+        self.silent = 0  # The receivers that have brought nothing at the switch after a stall, the open one included.
 
     def named(self, event):
         return {key: event[key] for key in ("seq", "offset", "enqueued")}
@@ -841,10 +842,13 @@ class Model:
         need(self.case["read"] == "files-first", "the model has no rule for silent files in a read that is live first")
         known = self.reference
         need(self.last > known["seq"], "without a later event in the hub, the files have not stalled")
-        self.stays = False
         # The hub is checked once more. The files hold the last event, so it is compared with the hub's first one from there on.
         place = next((seq for seq in self.held if seq >= known["seq"]), None)
-        need(place is not None, "the model has no rule for a check that gets no answer")
+        if place is None:
+            # Nothing comes, and the files are still listed. The answer time says what follows (decision 0187).
+            self.silent = 1
+            return
+        self.stays = False
         kind, first = self.found(place)
         need(kind == "event", "the model has no rule for a forced switch that meets such a message")
         if first["seq"] == known["seq"]:
@@ -861,11 +865,39 @@ class Model:
         self.gap = ("live-position-missing", known, None)
         self.after = known["seq"]
 
+    def switch_waits(self, step):
+        """What ends the wait of the switch after a stall while the hub brings nothing (decision 0187)."""
+        known = self.reference
+        if "arrives" in step:
+            first = self.found(self.held[0])
+            need(first[0] == "event", "the model has no rule for a switch that meets such a message")
+        else:
+            need(step == {"time_runs_out": "answer-time"}, "the model has no rule for this step while the switch waits")
+            need(self.last > known["seq"], "the hub names a later event")
+            if self.silent == 1:
+                # One receiver can only have been slow. The reader opens another one.
+                self.silent = 2
+                return
+        self.silent, self.stays = 0, False
+        self.lines.append(
+            {"mode_change": {"from": "files", "to": "live", "reason": "files-stalled", "reference": known["seq"]}}
+        )
+        # The item covers what the reader has remembered of the hub.
+        self.remembered, self.after = None, known["seq"]
+        if "arrives" in step:
+            self.gap = ("live-position-missing", known, None)
+        else:
+            self.gap_item("live-position-missing", known, None)
+            self.covers = True
+
     def goes_live(self, reason):
         """The check at a switch by choice, by the hub's first event from the reference on, and what follows (ITEM-18)."""
         known = self.reference
         place = next((seq for seq in self.held if seq >= known["seq"]), None)
-        need(place is not None, "the model has no rule for a check that gets no answer")
+        if place is None:
+            # The hub has nothing left and names the last event of the files as its newest. So the read waits.
+            need(self.last == known["seq"], "the model has no rule for a check that gets no answer")
+            return False
         kind, first = self.found(place)
         need(kind in ("event", "unreadable"), "the model has no rule for a check that meets such a fault")
         if first["seq"] > known["seq"]:
@@ -955,8 +987,14 @@ class Model:
                 self.held += [seq for seq in self.hub if self.last < seq <= step["arrives"]]
                 self.last = step["arrives"]
                 self.held = [seq for seq in self.held if seq > step.get("ages_out", -1)]
+                if self.silent:
+                    self.switch_waits(step)
             elif step and "file_comes" in step:
+                # A later event in a file ends the switch, and nothing says so.
+                self.silent = 0
                 self.file_comes(step["file_comes"])
+            elif step and self.silent:
+                self.switch_waits(step)
             elif step and self.asks:
                 need(
                     step == {"time_runs_out": "answer-time"},

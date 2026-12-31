@@ -344,5 +344,7 @@
   href: ../../../decisions/0185-the-receiver-of-a-look-is-kept-where-the-read-begins.md
 - name: "0186. The look into the files at a lost place"
   href: ../../../decisions/0186-the-look-into-the-files-at-a-lost-place.md
+- name: "0187. Before a switch after a stall calls events lost"
+  href: ../../../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md
 - name: "0188. What a look at the hub has shown at a start at a time"
   href: ../../../decisions/0188-what-a-look-at-the-hub-has-shown-at-a-start-at-a-time.md

@@ -88,8 +88,9 @@ stored as a string, as a property and as an annotation.
 - If the overlap cannot be made for another reason than the next point's, the reader emits a gap item, after the mode-change item if there
   is one, with the bounds it knows ([invariant 7](invariants.md)). If every later event has
   expired, it emits the gap item then, with the reference as its lower bound and an unknown upper
-  bound; it does not wait for an event to bound it. Which reason that gap carries, and how the
-  reader tells that case from a check still pending, are open.
+  bound; it does not wait for an event to bound it. The item's reason is `live-position-missing`. To
+  tell that case from a check still pending, the reader asks the hub for its newest event and opens a second receiver ([decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md)).
+- If Capture goes on just then, the reader stays in the files, and remembers the event of the hub that it has met. After several such tries, it keeps two of these events: the lowest that is still to come, and the one with the highest number. Of the events that the hub has only named, it keeps two in the same way. If a file lacks another one in the middle, no gap item says so. *For example,* the hub names 6, 8 and 9, and one file holds 4, 5, 6, 7 and 9: nothing tells of 8 ([decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md)).
 - If the check finds another event under the reference's number in the hub, or did so earlier and still does not find the reference there, the read ends with an error, and there is no mode change. A gap item comes before the error only if this was not reported yet ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 - A new reader that starts at the earliest event, when none of the files holds an event, starts at
   the hub's earliest event and emits no gap item.
@@ -291,7 +292,7 @@ events and nothing else is missing:
 - **When a live read has to open the hub again,** and neither the hub nor the files hold the event that it goes on from (ITEM-18 too). After a lost connection, that is normally the last event that the program got;
   after a restart, the one that its checkpoint names. If only the files hold that event, the read normally goes on there without a gap item. If its offset differs, there is one ([decision 0186](../decisions/0186-the-look-into-the-files-at-a-lost-place.md), point 2).
 
-Inside one file, a hole in the numbers gives no gap item. In a live read, the reader is normally to ask the hub once for each delivery with a hole ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). That makes the read slower, and a gap item can come if the hub has since removed the event before the hole, or gives no useful answer.
+Inside one file, a hole in the numbers alone gives no gap item. In a live read, the reader is normally to ask the hub once for each delivery with a hole ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). That makes the read slower, and a gap item can come if the hub has since removed the event before the hole, or gives no useful answer.
 
 **Status.** Not tested. Not known: what Capture's files hold for such a hub, and how often gap items would come.
 

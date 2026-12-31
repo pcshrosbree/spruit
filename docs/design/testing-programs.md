@@ -499,7 +499,7 @@ Two of the planned faults are in the first release because every program has to 
 - **How the simulation learns that everything is idle,** above all in Rust, and the rule for the end of a history (rule 2).
 - **How a run call gives both the log and what the program returned,** in each language, and the log of a run that failed.
 - **The default values, range and precision of [the reader's set times](api.md#the-readers-set-times),** but for the default of the live link's silence. They are settings of the hub, which a test can read, so that it can move the clock past them ([decision 0067](../decisions/0067-the-readers-set-times.md)).
-- **A receiver that opens and gives nothing.** [Decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md) says what an ordinary live read does then, and a read after a break. For the switch to live after Capture has stalled, it is open ([#40](https://github.com/pcshrosbree/spruit/issues/40)), and so is what ends a simulated run in that case.
+- **A receiver that opens and gives nothing.** [Decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md) says what an ordinary live read does then, and a read after a break. [Decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md) says what the reader does if it happens during a switch to live after Capture has stalled. What ends a simulated run in that case is open.
 - **Whether the simulated files are real Avro files** that go through the decoder. Either way, they hold each value in the form that Capture stores.
 - **How a test writes an AMQP value** for which its language has no type of its own.
 - **What form a recording has** ([#155](https://github.com/pcshrosbree/spruit/issues/155)).

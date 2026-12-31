@@ -11,9 +11,10 @@
 //! event that the read hasn't got, a new receiver shows whether the link has stalled or the event has gone. `silence.rs` has the rules.
 //!
 //! What is different at a start at a sequence number, at the newest event or at a time stands in `live_read/at_a_number.rs`, and what is at an offset, in
-//! `live_read/at_an_offset.rs`.
+//! `live_read/at_an_offset.rs`. While the read decides a switch after a stall of Capture, `live_read/at_a_forced_switch.rs` holds.
 
 mod at_a_checkpoint;
+mod at_a_forced_switch;
 mod at_a_number;
 mod at_an_offset;
 
@@ -25,6 +26,7 @@ use std::time::Duration;
 use tokio::task;
 use tokio::time::Instant;
 
+use self::at_a_forced_switch::ForcedSwitch;
 use super::hub::{Ending, EndingKind, HubPartition, HubReceiver, Message, Place};
 use super::hub_question::{HubQuestion, NoRange};
 use super::hub_start::{HubStart, SoughtHubStart};
@@ -255,6 +257,8 @@ enum Came {
     Messages(Result<(), Ending>),
     /// Nothing, for as long as the read has waited for it.
     Nothing,
+    /// Nothing, and the receiver has been open for long enough to count as repaired.
+    Repaired,
     /// Nor will it, for all tries together.
     TimeIsUp,
     /// Nothing, but the hub has said how far the partition goes, or gives no useful answer.
@@ -312,6 +316,8 @@ pub(crate) struct LiveRead<P: HubPartition> {
     silence: Silence,
     /// It counts once the program takes items. Whoever only looks whether the hub has a place has a time of their own for that (decision 0067, point 2).
     silence_counts: bool,
+    /// While the read decides a switch after a stall of Capture.
+    forced: Option<ForcedSwitch>,
     /// Why the hub is silent, or where the start is. It is never under way together with the one at a jump.
     question: Option<RepeatedQuestion>,
     /// It failed in a way that ends the read, but something came from the receiver at the same moment. That comes out first.
@@ -372,6 +378,7 @@ where
             link: Link::Closed,
             silence: Silence::new(access.silence),
             silence_counts: false,
+            forced: None,
             question: None,
             failed_question: None,
             sought: None,
@@ -398,8 +405,8 @@ where
         read
     }
 
-    /// Whoever takes the items ends the stream if it would go past this event without it. So the hub isn't asked about a jump over it. To be
-    /// called before the event behind such a jump is looked at.
+    /// Whoever takes the items ends the stream if it would go past this event without it. So the hub isn't asked about a jump over it. To be called before the event
+    /// behind such a jump is looked at, and once for each such event.
     pub(crate) fn remembers(&mut self, event: EventPosition) {
         self.steps.remembers(event);
     }
@@ -542,28 +549,52 @@ where
 
     /// The look for an offset has a time of its own.
     fn counts_the_silence(&self) -> bool {
-        self.silence_counts && self.sought_offset.is_none()
+        match &self.forced {
+            Some(forced) => forced.counts_the_silence(),
+            None => self.silence_counts && self.sought_offset.is_none(),
+        }
+    }
+
+    /// Whether the limit for all tries runs although a receiver is open (decision 0174). After a stall of Capture, it is only about the opening.
+    fn runs_out_while_open(&self) -> bool {
+        self.is_looking() && self.forced.is_none()
+    }
+
+    /// Until when the open receiver may bring nothing before the hub is asked why. `None` if it isn't asked.
+    fn silent_until(&self, opened: Instant) -> Option<(Instant, Duration)> {
+        if self.forced.as_ref().is_some_and(ForcedSwitch::is_new) {
+            return Some((opened, self.answer_time));
+        }
+        (self.counts_the_silence()).then(|| (Instant::now(), self.silence.left()))
     }
 
     /// Waits for the receiver that is open, and does what follows.
     async fn waits_for_messages(&mut self) {
         let looks = self.is_looking();
         let counts = self.counts_the_silence();
-        if self.question.is_none() && !looks && counts && self.silence.left().is_zero() {
+        let can_be_repaired = !self.runs_out_while_open();
+        let Link::Open(Open { since, .. }) = self.link else {
+            return;
+        };
+        let silent = self.silent_until(since);
+        let is_silent = silent.is_some_and(|(since, length)| since.elapsed() >= length);
+        if self.question.is_none() && !looks && is_silent {
             self.question = Some(RepeatedQuestion::begins(&self.partition, None));
+            if let Some(forced) = &mut self.forced {
+                forced.is_asked();
+            }
         }
         let Link::Open(open) = &mut self.link else {
             return;
         };
-        let since = open.since;
-        let repaired = (open.owes_repair && !looks).then_some((since, REPAIRED_AFTER));
+        let repaired = (open.owes_repair && can_be_repaired).then_some((since, REPAIRED_AFTER));
         self.jumps.forgets_the_answer();
         let came = if let Some(question) = &mut self.question {
             // The answer time bounds this, and no longer the limit for all tries: what the hub says still counts behind that.
             tokio::select! {
                 biased;
                 came = open.receiver.receive(&mut self.messages) => Came::Messages(came),
-                () = ends(repaired) => Came::Nothing,
+                () = ends(repaired) => Came::Repaired,
                 answer = question.ends(&self.partition, self.answer_time, self.jumps.heard(), hears(&mut self.number)) => Came::Answer(answer),
             }
         } else if looks {
@@ -579,23 +610,23 @@ where
                 came = open.receiver.receive(&mut self.messages) => Came::Messages(came),
                 () = ends(end_of_tries.filter(|_| is_cut_short)) => Came::TimeIsUp,
                 () = passes(since, self.answer_time) => Came::Nothing,
+                () = ends(repaired) => Came::Repaired,
             }
         } else {
-            let now = Instant::now();
-            let silent = counts.then(|| (now, self.silence.left()));
             let _waiting = counts.then_some(Waiting {
                 silence: &mut self.silence,
-                since: now,
+                since: Instant::now(),
             });
             tokio::select! {
                 biased;
                 came = open.receiver.receive(&mut self.messages) => Came::Messages(came),
-                () = ends(repaired) => Came::Nothing,
+                () = ends(repaired) => Came::Repaired,
                 () = ends(silent) => Came::Nothing,
             }
         };
+        self.counts_what_ran_out(since, looks);
         // The program may have been away as the repair fell due. Then that comes first, and what has come after it.
-        let is_repaired = !looks && since.elapsed() >= REPAIRED_AFTER;
+        let is_repaired = can_be_repaired && since.elapsed() >= REPAIRED_AFTER;
         let told = if is_repaired {
             self.has_answered()
         } else {
@@ -625,8 +656,8 @@ where
                 },
                 None => self.question = Some(RepeatedQuestion::begins(&self.partition, None)),
             },
-            // The connection is repaired, and the strategy has heard so. Or the silence is over, and the question comes next.
-            Came::Nothing => {}
+            // The strategy has heard that the connection is repaired. Or the silence is over, and the question comes next.
+            Came::Repaired | Came::Nothing => {}
             Came::Answer(answer) => {
                 self.question = None;
                 match answer {
@@ -700,6 +731,10 @@ where
             return;
         }
         self.silence.begins_anew();
+        if self.forced.is_some() && !matches!(said, Some((Newest::Later, _))) {
+            // The hub has held a later event already, so this answer is old and shows nothing, not even that the place is right.
+            return;
+        }
         match said {
             None => {}
             Some((Newest::Known, _)) => self.steps.is_confirmed(),
@@ -720,6 +755,11 @@ where
 
     /// The receiver has brought nothing for the answer time.
     fn looked_in_vain(&mut self, last: Option<LastEvent>, said: Option<Said>) {
+        if let Some(forced) = &mut self.forced {
+            // It isn't a loss yet: the files can have the events by now.
+            forced.is_silent_again(said);
+            return;
+        }
         let has_named_a_place = last.is_some() || self.number.is_some();
         match self.silence.looked_in_vain(has_named_a_place, said) {
             EmptyLook::Failed => {
@@ -809,7 +849,7 @@ where
         );
         if last.is_some() || unreadable.is_some() {
             self.steps.is_opened_again(last, unreadable);
-        } else if self.has_been_open {
+        } else if self.has_been_open && self.forced.is_none() {
             self.steps.starts_again();
         }
         Ok(place)
@@ -825,7 +865,10 @@ where
             since: Instant::now(),
             owes_repair: true,
         });
-        if !self.is_looking() {
+        if let Some(forced) = &mut self.forced {
+            forced.is_opened();
+        }
+        if !self.runs_out_while_open() {
             self.tries.stands_still();
         }
     }
@@ -875,6 +918,9 @@ where
         self.link = Link::Closed;
         // What the hub had named before is forgotten. If the next receiver brings nothing either, it is asked anew.
         self.sought = None;
+        if let Some(forced) = &mut self.forced {
+            forced.try_failed();
+        }
         self.trouble = Some(trouble);
         self.tries.has_failed(why);
     }
@@ -960,6 +1006,9 @@ where
         self.question = None;
         self.failed_question = None;
         self.sought = None;
+        if let Some(forced) = &mut self.forced {
+            forced.read_is_over();
+        }
         // The program can keep a read that is over, and it needs none of this memory then.
         self.messages = VecDeque::new();
         self.reader = LiveEventReader::new(0);

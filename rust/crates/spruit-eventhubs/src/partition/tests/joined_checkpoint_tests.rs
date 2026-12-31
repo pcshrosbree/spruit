@@ -53,7 +53,7 @@ fn fault(fault: &str) -> Value {
 }
 
 /// It can hold any event, and the read can't open it.
-fn hidden() -> Value {
+pub(super) fn hidden() -> Value {
     fault("file-in-archive-tier")
 }
 
@@ -134,12 +134,13 @@ async fn the_checkpoints_merge_time_holds_in_each_source() {
     }
 }
 
-/// The files can still bring the later ones. Once they have been silent for too long, the read ends.
+/// The files can still bring the later ones. Once they have been silent for too long, the read goes live without the event.
 #[tokio::test(start_paused = true)]
-async fn if_the_event_is_the_last_one_of_the_files_and_the_hub_lacks_it_the_read_waits_and_ends() {
+async fn if_the_event_is_the_last_one_of_the_files_and_the_hub_lacks_it_the_read_waits() {
     let mut stage = reads(AFTER, [numbers(&[4, 5])], [7, 8]);
     assert_eq!(stage.now().await, "");
-    assert_eq!(stage.waits(TIMES.waits.silence).await, "hub-lacks-the-last");
+    let words = stage.waits(TIMES.waits.silence).await;
+    assert_eq!(words, "live-position-missing[5..7] 7l 8l ");
 }
 
 // The files end with the event, and the hub gives nothing. So the read stays there.
@@ -170,7 +171,13 @@ async fn behind_the_files_a_quiet_hub_is_asked_again_and_again() {
         // Something comes at last. The files can still bring it.
         stage.hub.gets(6, message(6));
         assert_eq!(stage.now().await, "");
-        assert_eq!(stage.waits(TIMES.waits.silence).await, "hub-lacks-the-last");
+        let change = if first.is_empty() {
+            ""
+        } else {
+            "stalled-at-5 "
+        };
+        let words = stage.waits(TIMES.waits.silence).await;
+        assert_eq!(words, format!("{change}live-position-missing[5..6] 6l "));
     }
 }
 
@@ -221,14 +228,17 @@ async fn what_comes_at_the_end_of_a_check_counts_however_late_the_program_looks(
     assert_eq!(stage.hub.openings(), 1);
 }
 
+/// All that the hub had behind the files' last event has gone.
+const GONE: &str = "live-position-missing[5..-] ";
+
 /// Only a later event shows that the hub is ahead, and so that Capture may have stalled. Any other answer leaves the read where it is (decision 0166, points 4 and 7).
 #[tokio::test(start_paused = true)]
-async fn only_a_later_event_ends_the_read_behind_the_files_once_they_have_been_silent() {
+async fn only_a_later_event_leads_away_from_files_that_have_been_silent() {
     let newest = |number, time| range_at(6, number, time);
     for (answer, expected) in [
         // The hub has had them, and has removed them.
-        (newest(9, time_of(9)), "hub-lacks-the-last"),
-        (newest(6, time_of(6)), "hub-lacks-the-last"),
+        (newest(9, time_of(9)), GONE),
+        (newest(6, time_of(6)), GONE),
         // It had another event under this number.
         (newest(5, time_of(5) + 1), ""),
         (newest(4, time_of(4)), ""),
@@ -241,7 +251,7 @@ async fn only_a_later_event_ends_the_read_behind_the_files_once_they_have_been_s
         // As often as it is asked.
         stage.hub.is_told_to_say((0..100).map(|_| answer.clone()));
         assert_eq!(stage.waits(ANSWER_TIME * 8).await, expected);
-        assert!(expected.is_empty() || stage.hub.still_open() == 0);
+        assert_eq!(stage.hub.still_open() == 1, expected == GONE);
     }
 }
 
@@ -291,7 +301,8 @@ async fn each_check_asks_the_hub_anew() {
     assert_eq!(stage.waits(ANSWER_TIME).await, "");
     stage.hub.has_had(6, &message(6));
     assert_eq!(stage.waits(TIMES.waits.check_interval).await, "");
-    assert_eq!(stage.waits(ANSWER_TIME * 7).await, "hub-lacks-the-last");
+    // The silence, and two receivers that bring nothing.
+    assert_eq!(stage.waits(ANSWER_TIME * 10).await, GONE);
 }
 
 /// The hub says nothing for a while, and the program drops its calls meanwhile.
@@ -333,7 +344,8 @@ async fn a_read_that_knows_of_a_later_event_does_not_stay_behind_the_files_for_e
     assert!(matches!(gap, JoinedItem::Gap(_)));
     stage.hub.removes_up_to(9);
     assert_eq!(stage.waits(ANSWER_TIME).await, "6f 7f ");
-    assert_eq!(stage.waits(ANSWER_TIME * 7).await, "hub-lacks-the-last");
+    let words = stage.waits(ANSWER_TIME * 7).await;
+    assert_eq!(words, "stalled-at-7 live-position-missing[7..-] ");
 }
 
 #[tokio::test(start_paused = true)]
@@ -613,7 +625,7 @@ async fn a_much_older_event_of_the_files_does_not_follow() {
         (vec![hidden(), six(TEN_SECONDS + 1, json!("6"))], mismatch),
         (
             vec![six(TEN_SECONDS, json!("6"))],
-            "files-position-missing[5..6] 6f hub-lacks-the-last",
+            "files-position-missing[5..6] 6f stalled-at-6 live-position-missing[6..7] 7l 8l ",
         ),
         // The error would have to name all of it.
         (
@@ -814,7 +826,15 @@ fn whole_stream(files: &[i64], oldest: i64, side: Side) -> String {
         last = **it;
     }
     if last < oldest {
-        return words + "hub-lacks-the-last";
+        let change = if behind.is_empty() {
+            String::new()
+        } else {
+            format!("stalled-at-{last} ")
+        };
+        return words
+            + &change
+            + &format!("live-position-missing[{last}..{oldest}] ")
+            + &live(oldest);
     }
     if !behind.is_empty() {
         words += &format!("live-at-{last} ");

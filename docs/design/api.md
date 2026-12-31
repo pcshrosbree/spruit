@@ -637,7 +637,7 @@ Silence alone never shows that an event is missing. But the reader has to decide
 
 | Time | What it limits |
 | --- | --- |
-| **Answer time** | How long the reader waits for a source in a check by choice, in a search for an offset in the hub, when it has lost its place, or when it asks the hub how far a partition goes |
+| **Answer time** | How long the reader waits for a source in a check by choice, in a search for an offset in the hub, when it has lost its place, or when it asks the hub how far a partition goes. When the read goes live because Capture has stalled, each receiver has this much time from the moment at which it is open |
 | **Silence of the live link** | How long an ordinary live read may bring no event before the reader looks for a later one: in the files if it may use them, and in the hub if they show none |
 | **Silence of the files** | How long a read that goes on may get no later event from the files, although the reader knows of one, before Capture counts as stalled. If a read of files only knows of no later event, it logs a warning when no file has arrived for this long |
 | **Check interval** | How soon the reader may check the same source again for a switch by choice, after a check that got no answer or found no later event. It goes on delivering meanwhile |
@@ -645,7 +645,7 @@ Silence alone never shows that an event is missing. But the reader has to decide
 - **Each has a default,** so a program need not set any. For the silence of the live link, it is one minute, and each partition adds a share of up to half a minute that it draws anew for each silence ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)). No measurement stands behind that, and it can change. The other values are not chosen yet, because nothing has been measured that they could rest on.
 - **A program can read the value that holds,** a default too. So a [test](testing-programs.md) can move its clock past it.
 - **All partitions of a hub have the same settings, and each counts for itself.** A silence counts only while the reader waits for the source and has room. So a slow program does not look like a stall.
-- **They do not end every wait.** After Capture has stalled, the switch to live waits on its open receiver for the hub's answer without a limit. To open that receiver, [the limit for the hub](#when-the-connection-to-the-hub-breaks) holds ([#40](https://github.com/pcshrosbree/spruit/issues/40)).
+- **They do not end every wait.** After Capture has stalled, the hub's receiver can bring nothing, and the hub can give no useful answer when it is asked for its newest event. As long as that is so, the switch to live waits. An event, a useful answer or a new file can end the wait. To open the receiver, [the limit for the hub](#when-the-connection-to-the-hub-breaks) holds ([decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md)).
 - **They can change what a program gets:** when it hears of a stall, and which source an event comes from. If an answer comes too late, the reader can go on in the other source with a gap item, although the events were still there.
 - **The silence of the files has to be longer than Capture's window,** with room for writing, finding and reading the file. Otherwise healthy Capture looks stalled. Spruit cannot check that, since it may not know the window.
 - **No value means "at once" or "never".** Spruit refuses a value outside the range when the program sets it.
