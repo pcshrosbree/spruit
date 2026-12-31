@@ -691,6 +691,25 @@ public sealed class NewFilesTests
         });
     }
 
+    /// <summary>The files begin with event 5, which has no time that can be used. A failed question goes before the files' error for it too.</summary>
+    [Fact]
+    public async Task ReadAsync_AQuestionHasFailedBeforeTheFilesEventIsPassedOver_EndsWithThat()
+    {
+        HubStandIn then = HubWith(Held(3));
+        using Stage stage = new(["5-t"], then)
+        {
+            Start = JoinedCheckpointTests.Resume(3),
+            Held = HeldThenNames(oldest: 3, newest: 6),
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            RangeReply reply = SilenceTests.EndsTheRead("the strategy throws");
+            await FailBehindFourAsync(stage, then, reply);
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(FailedBehind(4, reply));
+        });
+    }
+
     /// <summary>The first question is held back, and the hub answers the next one with these numbers.</summary>
     private static SilenceTests.HeldQuestion HeldThenNames(long oldest, long newest) =>
         new(
@@ -700,16 +719,20 @@ public sealed class NewFilesTests
             )
         );
 
-    /// <summary>
-    /// The files end with event 3, and the read goes live. The hub is asked in a silence, and gives 4 and 6 before it has answered. Once 4 is out, the question fails, or with null it stays under way.
-    /// </summary>
+    /// <summary>The files end with event 3, and the read goes live. Then the same as in <see cref="FailBehindFourAsync"/>.</summary>
     private static async Task GoLiveAndFailBehindFourAsync(Stage stage, HubStandIn then, RangeReply? reply)
     {
         await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
         Task<PartitionItem> asked = await stage.AskAsync();
         await stage.PassAsync(asked, Wait.Silence);
         (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
-        asked = stage.Reader.ReadAsync().AsTask();
+        await FailBehindFourAsync(stage, then, reply);
+    }
+
+    /// <summary>The hub is asked in a silence, and gives 4 and 6 before it has answered. Once 4 is out, the question fails, or with null no reply comes.</summary>
+    private static async Task FailBehindFourAsync(Stage stage, HubStandIn then, RangeReply? reply)
+    {
+        Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
         await stage.LiveFallsSilentAsync(asked);
         then.Partition().Arrive(Held(4), Held(6));
         (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Events, $"{stage.Reader.Failure}");

@@ -69,7 +69,7 @@ public sealed class JoinedCheckpointTests
     private static bool WaitsForLong(SetClock clock) => clock.Next > StoredPartition.AnswerTime;
 
     /// <summary>The event of the checkpoint is the one that a file or the hub has under this number.</summary>
-    private static Start.Resume Resume(long number, bool isDue = false, long? mergeTime = null) =>
+    internal static Start.Resume Resume(long number, bool isDue = false, long? mergeTime = null) =>
         new(
             new Reference(Position(number), FileSketch.OffsetOf($"{number}")),
             isDue,

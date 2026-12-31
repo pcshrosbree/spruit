@@ -107,9 +107,9 @@ public sealed class CaptureHeaderTests
     [Fact]
     public void Read_UnknownCodec_IsNamedInShortAndEscaped()
     {
-        byte[] name = [(byte)'a', (byte)'\n', 0xFF, (byte)'"', (byte)'\\', .. Enumerable.Repeat((byte)'z', 50)];
+        byte[] name = [.. "a\t\r\n"u8, 0xFF, .. "\"\\"u8, .. Enumerable.Repeat((byte)'z', 50)];
         byte[] header = Header(Entry(CodecKey, name), s_schema);
-        string expected = "\"a\\n\\xff\\\"\\\\" + new string('z', 27) + "\"";
+        string expected = "\"a\\t\\r\\n\\xff\\\"\\\\" + new string('z', 25) + "\"";
         ShouldRefuse(() => Read(header), CaptureError.UnsupportedCodec, 17).Message.ShouldContain(expected);
     }
 
