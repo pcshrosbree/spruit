@@ -184,6 +184,7 @@ decisions/0167-where-rust-takes-the-name-of-a-run.html
 decisions/0168-how-a-send-in-rust-tells-what-became-of-its-events.html
 decisions/0169-a-probable-match-in-the-hub-names-no-next-event.html
 decisions/0170-a-lost-place-behind-an-unreadable-event.html
+decisions/0171-where-the-hub-is-opened-again-behind-an-unreadable-event.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

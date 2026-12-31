@@ -23,6 +23,15 @@ public sealed class PlaceAgainTests
     public void Take_TheLastEventAsItWas_ProvesThePlace(bool isReadable) =>
         new PlaceAgain(Event(5), unreadable: null).Take(Event(5), isReadable).ShouldBe(PlaceAgainStep.Proven);
 
+    /// <summary>The hub is opened at the last event. From there on, lower ones than the reported one come again. Without a last event, it is opened at the reported one itself.</summary>
+    [Theory]
+    [InlineData(true, nameof(PlaceAgainStep.NotYet))]
+    [InlineData(false, nameof(PlaceAgainStep.Falls))]
+    public void Take_AnEventBelowTheReportedOne_DependsOnWhereTheHubWasOpened(bool hasLast, string step) =>
+        new PlaceAgain(hasLast ? Event(4) : null, Event(6))
+            .Take(Event(5), isReadable: false)
+            .ShouldBe(Enum.Parse<PlaceAgainStep>(step));
+
     /// <summary>Only one of the three fields differs in each row.</summary>
     [Theory]
     [InlineData("a greater number", nameof(PlaceAgainStep.Lost))]
@@ -62,13 +71,12 @@ public sealed class PlaceAgainTests
         place.Take(Event(8), isReadable).ShouldBe(isReadable ? PlaceAgainStep.Another : PlaceAgainStep.Proven);
     }
 
-    /// <summary>The read has reported unreadable events alone, and began where no event was named.</summary>
+    /// <summary>The read has reported unreadable events alone, and began where no event was named. So the hub is opened at the newest of them, and that one comes first.</summary>
     [Fact]
     public void Take_WithoutALastEvent_IsProvenByTheNewestUnreadableOne()
     {
         PlaceAgain place = new(last: null, Event(2));
         place.NeedsNothing.ShouldBeFalse();
-        place.Take(Event(1), isReadable: false).ShouldBe(PlaceAgainStep.NotYet);
         place.Take(Event(2), isReadable: false).ShouldBe(PlaceAgainStep.Proven);
     }
 

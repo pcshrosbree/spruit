@@ -822,7 +822,7 @@ public sealed class OpenAgainTests
         ]);
     }
 
-    /// <summary>The read has given no event yet, only unreadable ones. The newest of them has to come back, from the start on.</summary>
+    /// <summary>The read has given no event yet, only unreadable ones. So the hub is opened at the newest of them, and that one has to come back (decision 0171).</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -831,7 +831,7 @@ public sealed class OpenAgainTests
         HubReader reader = Reader();
         _hub.Give(Unreadable(5), Unreadable(6));
         _hub.End(s_broken);
-        _hub.Give(Unreadable(5), comesBack ? Unreadable(6) : Message(6), Message(7));
+        _hub.Give(comesBack ? Unreadable(6) : Message(6), Message(7));
         await ShouldReportAsync(reader, 5);
         await ShouldReportAsync(reader, 6);
 
@@ -843,7 +843,24 @@ public sealed class OpenAgainTests
         {
             await ShouldFailAsync(reader, LiveFailure.Of(new PlaceLost(Event(6), Event(6))));
         }
-        _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.Beginning]);
+        _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.At(6)]);
+    }
+
+    /// <summary>The search for the offset has found event 5, which can't be read, and neither can event 6. The found one is the place then, and not event 6 (decision 0171).</summary>
+    [Fact]
+    public async Task Read_TheEventOfTheOffsetWasUnreadable_IsStillThePlace()
+    {
+        HubReader reader = Reader(new Start.AtOffset(Offset));
+        _hub.Give(Unreadable(5), Unreadable(6));
+        _hub.End(s_broken);
+        _hub.Give(Unreadable(5), Unreadable(6), Message(7));
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Gap);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Gap);
+
+        await ShouldGiveAsync(reader, 7);
+
+        _hub.Openings.ShouldBe(2);
+        _hub.Asked.ShouldBe(HubPlace.At(5));
     }
 
     /// <summary>Something else comes where the newest unreadable event had been: another field each time, or an event that can be read before it.</summary>

@@ -2,7 +2,7 @@
 
 > *After a break, the reader looks in the hub for the last event that it gave out. If the hub no longer holds it, the place is lost, and a gap item says so. But the reader may have reported a later event as unreadable, and the hub may still hold that one. Then nothing is missing, and from now on no item comes.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0171](0171-where-the-hub-is-opened-again-behind-an-unreadable-event.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0057](0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md), one half sentence of point 1: that a live reader has lost its place when the hub no longer holds the reference. That is no longer so if the hub still holds the event of point 1 below. All else in 0057 stays

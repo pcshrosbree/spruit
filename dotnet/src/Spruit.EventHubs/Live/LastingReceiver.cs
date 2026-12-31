@@ -136,17 +136,23 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     private bool _hasOpened;
     private bool _isClosed;
 
-    /// <summary>Where the hub is opened until <see cref="Last"/> is there. The caller can change it until then.</summary>
+    /// <summary>Where the hub is opened until one of the two events below is there, but for a look at the newest event of the start. The caller can change it until then.</summary>
     public HubPlace Place { get; set; } = request.Place;
 
-    /// <summary>So many receivers were open. If one more has opened and there is no <see cref="Last"/>, the hub gives its events again from <see cref="Place"/> on.</summary>
+    /// <summary>So many receivers were open. If one more has opened and there is neither of the two events below, the hub gives its events again from <see cref="Place"/> on.</summary>
     public int Openings { get; private set; }
 
-    /// <summary>The last event of the read, as the hub gave it. Null as long as the hub has given none in this read. The caller sets it.</summary>
+    /// <summary>
+    /// The last event of the read, as the hub gave it. Or that of the checkpoint, once a later one was reported as unreadable, also if the hub no longer has it (decision 0171). Null as
+    /// long as there is neither. The caller sets it.
+    /// </summary>
     public (EventPosition Position, string Offset)? Last { get; set; }
 
     /// <summary>The newest event behind <see cref="Last"/> that was reported as unreadable. Null if there is none. The caller sets it.</summary>
     public (EventPosition Position, string Offset)? Unreadable { get; set; }
+
+    /// <summary>The one of these two at which the hub is opened again (decision 0171). Null if that is at <see cref="Place"/>.</summary>
+    private (EventPosition Position, string Offset)? OpensAt => Last ?? Unreadable;
 
     /// <summary>Only a break needs it as an object, so a read without one makes none.</summary>
     private static Reference? AsReference((EventPosition Position, string Offset)? one) =>
@@ -379,13 +385,13 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
 #pragma warning disable IDISP003 // The one before was let go of with its opening.
         _openingTime = new LimitedTime(AtMost(OpeningLimit), access.Clock, _closing.Token);
 #pragma warning restore IDISP003
-        // It goes on behind the last event. Before there is one, the start is made again.
+        // It goes on behind the last event, or behind the newest one that was reported. Before there is one, the start is made again.
         ReceiverRequest next = request with
         {
             Place =
                 _sought is { Why: NewestMeans.BeforeNewest } && silence.Start.Newest is { } newest
                     ? HubPlace.At(newest.SequenceNumber)
-                : Last is { } last ? HubPlace.At(last.Position.SequenceNumber)
+                : OpensAt is { } known ? HubPlace.At(known.Position.SequenceNumber)
                 : Place,
             AvoidConnection = _silentConnection,
         };
@@ -673,8 +679,8 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         }
         // Where the hub refuses the place of an event that it had given, the place is lost.
         return EndByAnswer(
-            ending.Kind is HubEndingKind.PlaceRefused && AsReference(Last) is { } last
-                ? LiveFailure.Of(new PlaceLost(last, Found: null))
+            ending.Kind is HubEndingKind.PlaceRefused && AsReference(OpensAt) is { } known
+                ? LiveFailure.Of(new PlaceLost(known, Found: null))
                 : LiveFailure.Of(ending)
         );
     }
