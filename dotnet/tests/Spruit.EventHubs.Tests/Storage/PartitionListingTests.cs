@@ -50,25 +50,41 @@ public sealed class PartitionListingTests
             bounds ?? ListBounds.Default
         );
 
-    /// <summary>While the list grows, its old room and its new one are there together. So the new one is no greater than it can ever need.</summary>
+    /// <summary>
+    /// While the list grows, its old room and its new one are there together. So the new one is no greater than it can ever need. The runtime can take memory for itself on
+    /// this thread while an entry is added. So each entry counts with the least that it takes in several lists: what the list itself takes is the same each time.
+    /// </summary>
     [Fact]
     public void Add_TheRoomIsFull_TakesNoMoreThanTheBoundNeeds()
     {
         const int Names = 600;
-        PartitionListing listing = Listing(bounds: ListBounds.Default with { Names = Names });
-        long most = 0;
-        for (int i = 0; i < Names; i++)
+        const int Lists = 5;
+        long[][] taken = [.. Enumerable.Range(0, Lists).Select(_ => TakenByEach(Names))];
+
+        long[] least = [.. Enumerable.Range(0, Names).Select(entry => taken.Min(list => list[entry]))];
+        long most = least.Max();
+        int at = Array.IndexOf(least, most);
+        // A file takes 32 bytes. The rest is for its name, which is taken apart. Twice the room before would be for 1,024 files.
+        most.ShouldBeLessThan(
+            (Names * 32) + 4_000,
+            $"File {at + 1} of {Names}. Its bytes in each list: {string.Join(", ", taken.Select(list => list[at]))}."
+        );
+    }
+
+    /// <summary>The bytes that each entry of a list takes, but for the first one: with that comes a piece for the texts too, which is enough for all of them.</summary>
+    private static long[] TakenByEach(int names)
+    {
+        PartitionListing listing = Listing(bounds: ListBounds.Default with { Names = names });
+        long[] taken = new long[names];
+        for (int i = 0; i < names; i++)
         {
             ListedBlob entry = Entry($"14/14_{i + 1}.avro", 508);
             long before = GC.GetAllocatedBytesForCurrentThread();
             _ = listing.Add(entry);
-            // With the first entry comes a piece for the texts too, which is enough for all of them.
-            most = i == 0 ? 0 : Math.Max(most, GC.GetAllocatedBytesForCurrentThread() - before);
+            taken[i] = i == 0 ? 0 : GC.GetAllocatedBytesForCurrentThread() - before;
         }
-
         listing.IsTooLong.ShouldBeFalse();
-        // A file takes 32 bytes. The rest is for its name, which is taken apart. Twice the room before would be for 1,024 files.
-        most.ShouldBeLessThan((Names * 32) + 4_000);
+        return taken;
     }
 
     /// <summary>An entry of the default format's hour above.</summary>

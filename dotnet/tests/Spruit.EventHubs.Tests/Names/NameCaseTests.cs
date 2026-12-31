@@ -101,13 +101,19 @@ public sealed class NameCaseTests
     [Fact]
     public void Error_VeryLongName_IsNotCopied()
     {
+        const int Rounds = 5;
         string name = new('a', 10_000_000);
-        long before = GC.GetAllocatedBytesForCurrentThread();
+        // In a single round, the runtime can take memory for itself on this thread. A copy would come in each.
+        long least = long.MaxValue;
+        for (int round = 0; round < Rounds; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            NameInError kept = NameInError.Of(name);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+            kept.Field.ShouldBeNull();
+        }
 
-        NameInError kept = NameInError.Of(name);
-
-        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(100_000);
-        kept.Field.ShouldBeNull();
+        least.ShouldBeLessThan(100_000);
     }
 
     /// <summary>

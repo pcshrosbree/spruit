@@ -1445,8 +1445,10 @@ public sealed class FilesStepsTests
     public void Failure_ItsNewStart_NeedsNoMemory()
     {
         Events found = new(FileSketch.Of("9").Blocks[0]);
-        // The first round is only there so that all of it has been compiled.
-        for (int round = 0; round < 2; round++)
+        const int Rounds = 10;
+        // In a single round, the runtime can take memory for itself on this thread. What the steps themselves take, they take in each.
+        long least = long.MaxValue;
+        for (int round = 0; round < Rounds; round++)
         {
             FilesSteps<string> steps = new(files: 2, new Start.Earliest());
             long before = GC.GetAllocatedBytesForCurrentThread();
@@ -1457,11 +1459,9 @@ public sealed class FilesStepsTests
 
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             (steps.Step, steps.Failure?.NewStart).ShouldBe((FilesStep.Failed, 9));
-            if (round == 1)
-            {
-                allocated.ShouldBe(0);
-            }
+            least = Math.Min(least, allocated);
         }
+        least.ShouldBe(0);
     }
 
     /// <summary>In a build for debugging, that is an error at once. In any other, it does no harm.</summary>
