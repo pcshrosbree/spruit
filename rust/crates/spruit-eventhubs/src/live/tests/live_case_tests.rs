@@ -20,21 +20,20 @@ use crate::live::hub::{EndingKind, HubPartition, Room};
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::{LiveRead, LiveReadError};
-use crate::live::number_start::NumberStart;
+use crate::live::number_start::SoughtStart;
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
 use crate::partition::Item;
 use crate::partition::resume::Side;
 
 /// The cases that no run plays yet because of their start: the reader first has to ask the hub, or to look for the event.
-const LEFT_OUT: [&str; 23] = [
+const LEFT_OUT: [&str; 16] = [
     "after-an-offset",
     "after-an-offset-before-an-unreadable-message",
     "after-an-offset-without-a-time",
     "an-offset-that-only-another-event-has",
     "an-offset-with-a-number-that-cannot-be-used",
     "an-offset-with-the-number-of-the-next-event",
-    "an-unreadable-message-while-the-read-waits",
     "at-a-time",
     "at-a-time-ahead",
     "at-a-time-ahead-and-events-go",
@@ -45,20 +44,15 @@ const LEFT_OUT: [&str; 23] = [
     "at-an-offset",
     "at-an-offset-that-the-hub-has-twice",
     "at-an-offset-with-its-number",
-    "newest",
-    "newest-and-everything-goes",
-    "newest-on-a-partition-without-events",
-    "newest-when-events-go-while-the-reader-waits",
-    "newest-when-every-event-has-gone",
-    "newest-without-events-when-the-first-ones-go",
 ];
 
 /// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
-const TIMED: [(&str, usize, usize); 7] = [
+const TIMED: [(&str, usize, usize); 8] = [
     ("a-quiet-partition", 0, 2),
     ("everything-goes-and-nothing-follows", 1, 2),
     ("everything-goes-behind-a-first-unreadable-message", 1, 1),
     ("everything-goes-twice-and-one-gap-item", 2, 2),
+    ("newest-and-everything-goes", 1, 2),
     ("resume-at-an-event-that-has-gone-and-nothing-follows", 1, 1),
     ("the-link-breaks-and-everything-goes", 0, 1),
     ("the-link-breaks-on-a-quiet-partition", 0, 1),
@@ -74,14 +68,18 @@ pub(crate) fn breaks(asked: &Value) -> usize {
 
 enum Begins {
     At(LiveStart),
-    AtNumber(NumberStart),
+    AtNumber(SoughtStart),
 }
 
 /// `None` for a start that Rust doesn't have yet.
 fn start_of(asked: &Value) -> Option<Begins> {
     let start = &asked["start"];
     if let Some(word) = start.as_str() {
-        return (word == "earliest").then_some(Begins::At(LiveStart::Earliest));
+        return match word {
+            "earliest" => Some(Begins::At(LiveStart::Earliest)),
+            "newest" => Some(Begins::AtNumber(SoughtStart::newest())),
+            _ => None,
+        };
     }
     let (kind, event) = start.as_object().unwrap().iter().next().unwrap();
     let side = match &**kind {
@@ -90,10 +88,10 @@ fn start_of(asked: &Value) -> Option<Begins> {
             merge_time: Some(milliseconds(&event["merge_time"])),
         },
         "after_undelivered_event" => Side::After { merge_time: None },
-        "at_sequence_number" => return NumberStart::at(event.as_i64()).map(Begins::AtNumber),
+        "at_sequence_number" => return SoughtStart::at(event.as_i64()).map(Begins::AtNumber),
         "after_sequence_number" => {
             let next = event.as_i64().unwrap().checked_add(1);
-            return NumberStart::at(next).map(Begins::AtNumber);
+            return SoughtStart::at(next).map(Begins::AtNumber);
         }
         _ => return None,
     };
@@ -361,5 +359,5 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     }
     assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());
     // So that cases cannot get lost.
-    assert!(played >= 60, "{played}");
+    assert!(played >= 67, "{played}");
 }

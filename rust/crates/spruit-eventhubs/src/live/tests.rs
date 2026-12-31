@@ -31,6 +31,8 @@ mod live_read_tests;
 #[cfg(feature = "storage")]
 pub(crate) mod messages;
 #[cfg(feature = "storage")]
+mod newest_event_tests;
+#[cfg(feature = "storage")]
 mod number_start_tests;
 #[cfg(feature = "storage")]
 mod open_again_random_tests;

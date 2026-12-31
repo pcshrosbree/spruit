@@ -1,4 +1,4 @@
-//! What a read does until the first event of a start at a sequence number has come out (decisions 0161, 0166 and 0176).
+//! What a read does until the first event of a start at a sequence number, or at the newest event, has come out (decisions 0161, 0166 and 0176).
 //!
 //! It asks the hub how far the partition goes before it opens it. If the first event has a higher number than the start, the read asks for the hub's oldest
 //! number before that event comes out, unless a gap item covers the start already. `number_start.rs` has the rules.
@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use super::{
     HubHasGoneBack, HubMismatch, Link, LiveRead, LiveReadError, NoRange, NotUseful, NumberStart,
-    RepeatedQuestion, Said, why_it_ends,
+    RepeatedQuestion, Said, SoughtStart, why_it_ends,
 };
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
-use crate::live::number_start::{Comes, Unusable};
+use crate::live::number_start::{Comes, Unusable, Wanted};
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::silence::{LastEvent, Newest, newest_of};
 use crate::live::steps::{Arrival, LiveStart, Then};
@@ -43,23 +43,24 @@ impl<P: HubPartition + HubQuestion> LiveRead<P>
 where
     P::Receiver: 'static,
 {
-    /// The read starts at a number (ITEM-19). From its first event on, it is as one from the earliest event. The rest is as at [`Self::new`].
+    /// The read starts at a number, or at the newest event (ITEM-19). From its first event on, it is as one from the earliest event. The rest is as at
+    /// [`Self::new`].
     pub(crate) fn at_a_number(
         partition: P,
-        number: NumberStart,
+        start: SoughtStart,
         max_map_entries: u64,
         answer_time: Duration,
         access: HubAccess,
     ) -> Self {
-        let start = LiveStart::Earliest;
+        let from = LiveStart::Earliest;
         Self {
-            number: Some(number),
-            ..Self::new(partition, start, max_map_entries, answer_time, access)
+            sought_start: Some(start),
+            ..Self::new(partition, from, max_map_entries, answer_time, access)
         }
     }
 
     /// Asks how far the partition goes. The hub is opened only after that.
-    pub(super) async fn looks_for_the_start(&mut self) {
+    pub(super) async fn looks_for_the_start(&mut self, start: SoughtStart) {
         let question =
             (self.question).get_or_insert_with(|| RepeatedQuestion::begins(&self.partition, None));
         let heard = self.jumps.heard();
@@ -67,15 +68,20 @@ where
             .ends(&self.partition, self.answer_time, heard, |_| ())
             .await;
         self.question = None;
-        match outcome {
+        let why = match outcome {
             Ok(Ok(useful)) => {
-                if let Some(number) = &mut self.number {
-                    number.finds(useful.range);
+                if let Some(number) = start.found(useful.range) {
+                    self.sought_start = None;
+                    self.number = Some(number);
+                    return;
                 }
+                // The hub names an event behind which there can be none.
+                NotUseful::Failed(NoRange::NotValid)
             }
-            Ok(Err(why)) => self.does_not_start(None, why),
-            Err(why) => self.does_not_start(None, NotUseful::Failed(why)),
-        }
+            Ok(Err(why)) => why,
+            Err(why) => NotUseful::Failed(why),
+        };
+        self.does_not_start(start.wanted(), None, why);
     }
 
     /// Finds out whether something is missing before the first event. Its gap item, if one is due, and the event become ready together.
@@ -96,14 +102,21 @@ where
             )
             .await;
         self.question = None;
-        match outcome {
-            Ok(Ok(_)) => {}
-            Ok(Err(why)) => return self.does_not_start(Some(first_found), why),
-            Err(why) => return self.does_not_start(Some(first_found), NotUseful::Failed(why)),
-        }
         let (Some(first), Some(number)) = (self.first_event.take(), self.number.take()) else {
             return;
         };
+        let why = match outcome {
+            Ok(Ok(_)) => None,
+            Ok(Err(why)) => Some(why),
+            Err(why) => Some(NotUseful::Failed(why)),
+        };
+        if let Some(why) = why {
+            // If a question of a silence has failed before this one, the read ends with that.
+            return match self.failed_question.take() {
+                Some(first) => self.is_not_told(first, None),
+                None => self.does_not_start(number.wanted(), Some(first_found), why),
+            };
+        }
         let gap = number.gap(first_found, first.next_found);
         self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
         match first.item {
@@ -113,11 +126,7 @@ where
     }
 
     /// The hub hasn't said what the start needs. Nothing comes out.
-    fn does_not_start(&mut self, first_found: Option<i64>, why: NotUseful) {
-        let Some(number) = &self.number else {
-            return;
-        };
-        let requested = number.asked_for();
+    fn does_not_start(&mut self, requested: Wanted, first_found: Option<i64>, why: NotUseful) {
         self.fails(match why {
             NotUseful::Failed(NoRange::StrategyPanicked(panic)) => {
                 LiveReadError::StrategyPanicked(panic)

@@ -1,10 +1,15 @@
 //! The rules for a read of the hub that starts at a sequence number (ITEM-19, decision 0161), as a machine: it is told what the hub says of itself and
 //! which events come, and says what follows. It asks nobody, and knows nothing of clocks.
 //!
+//! A start at the newest event is one at the number behind that event. Only the hub can say which one that is. So a start is a [`SoughtStart`] until a
+//! useful answer has come, and that answer makes it a [`NumberStart`]. From then on its number stands: if it moved on with a later answer, the events between the two
+//! would be missing without a sign.
+//!
 //! Numbers have holes. So if the first event has a higher number than the one asked for, the answers of the hub decide whether events may be missing. They
 //! can't always tell: if the number was in a hole, and the hub has since removed everything before that, a gap item comes although nothing is missing.
 
 use std::cmp::Ordering;
+use std::fmt;
 
 use super::hub::Place;
 use super::silence::{Newest, newest_of};
@@ -14,13 +19,72 @@ use crate::partition::resume::Reference;
 use crate::partition::{Gap, GapReason};
 use crate::question::PartitionRange;
 
+/// Where the program wants the read to start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wanted {
+    /// With the first event that has this number or a higher one.
+    Number(i64),
+    /// With the first event behind the newest one.
+    Newest,
+}
+
+impl fmt::Display for Wanted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Number(number) => write!(f, "the sequence number {number}"),
+            Self::Newest => f.write_str("the newest event"),
+        }
+    }
+}
+
+/// A start for which no useful answer of the hub has come yet.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SoughtStart(Wanted);
+
+impl SoughtStart {
+    /// `None` if no event can have that number, so the hub needn't be asked. A start behind a number is one at the next.
+    pub(crate) fn at(number: Option<i64>) -> Option<Self> {
+        (number.filter(|&number| number >= 0)).map(|number| Self(Wanted::Number(number)))
+    }
+
+    pub(crate) fn newest() -> Self {
+        Self(Wanted::Newest)
+    }
+
+    pub(crate) fn wanted(self) -> Wanted {
+        self.0
+    }
+
+    /// The first answer that counts. It decides where the hub is opened, for the whole look. `None` if the start lies behind the newest event, and that one has
+    /// the highest possible number.
+    pub(crate) fn found(self, range: PartitionRange) -> Option<NumberStart> {
+        let asked_for = match (self.0, &range) {
+            (Wanted::Number(number), _) => number,
+            (Wanted::Newest, PartitionRange::HadEvents { newest, .. }) => newest.checked_add(1)?,
+            (Wanted::Newest, PartitionRange::NeverHadAnEvent) => 0,
+        };
+        let mut start = NumberStart {
+            wanted: self.0,
+            asked_for,
+            newest: None,
+            oldest: None,
+            named: None,
+            doubt: None,
+            before: None,
+            is_covered: false,
+        };
+        start.hears(&range);
+        start.newest = reference_of(range);
+        Some(start)
+    }
+}
+
 /// See the module. It ends with the first event from the number on.
 #[derive(Debug)]
 pub(crate) struct NumberStart {
-    /// The number that the program has asked for.
+    wanted: Wanted,
+    /// The number that the program has asked for, or the one behind the newest event.
     asked_for: i64,
-    /// Whether the reader has looked for the start.
-    is_found: bool,
     /// The newest event that the hub named when the reader looked for the start. `None` if the partition never had one.
     newest: Option<Reference>,
     /// The greatest oldest number of all answers. Within one history it never falls, so a lower one is older.
@@ -77,34 +141,8 @@ pub(crate) enum Unusable {
 }
 
 impl NumberStart {
-    /// `None` if no event can have that number, so the hub needn't be asked. A start behind a number is one at the next.
-    pub(crate) fn at(number: Option<i64>) -> Option<Self> {
-        number.filter(|&number| number >= 0).map(|asked_for| Self {
-            asked_for,
-            is_found: false,
-            newest: None,
-            oldest: None,
-            named: None,
-            doubt: None,
-            before: None,
-            is_covered: false,
-        })
-    }
-
-    pub(crate) fn asked_for(&self) -> i64 {
-        self.asked_for
-    }
-
-    /// Whether the hub has said where the start is.
-    pub(crate) fn is_found(&self) -> bool {
-        self.is_found
-    }
-
-    /// The first answer that counts. It decides where the hub is opened, for the whole look.
-    pub(crate) fn finds(&mut self, range: PartitionRange) {
-        self.hears(&range);
-        self.newest = reference_of(range);
-        self.is_found = true;
+    pub(crate) fn wanted(&self) -> Wanted {
+        self.wanted
     }
 
     /// Every answer shows what the hub had, also one that is too old for its question (decision 0164, point 8).
@@ -172,7 +210,7 @@ impl NumberStart {
         let newest = (self.newest.as_ref()).map(|newest| newest.position.sequence_number);
         if let Some(newest) = newest.filter(|_| self.doubt.is_some()) {
             if number <= newest {
-                // The receiver began there, and not at the start. So it hasn't gone past anything.
+                // It is at or before the event that the look is for. So it doesn't show that anything from the start on has gone.
                 return Unusable::Ends;
             }
             self.doubt = None;
