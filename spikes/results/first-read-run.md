@@ -73,4 +73,4 @@ For the first 12,072 events of partition 0, the two controls agreed in every fie
 - **Other set-ups:** other tiers, regions and sizes, Data Lake Storage, or several partitions read at once.
 - **The built package.** Only its source was tried.
 - **Speed,** and long reads. Each reading took minutes at most.
-- **Rust,** which needs a run of its own.
+- **Rust,** which has had [a run of its own](rust-first-read-run.md).
