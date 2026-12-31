@@ -45,21 +45,32 @@ impl Stage {
 
     fn with_limit(number: i64, oldest: i64, newest: i64, limit: Option<Duration>) -> Self {
         let start = SoughtStart::at(Some(number)).unwrap();
-        Self::at(start, oldest, newest, limit)
+        Self::at(start, oldest, newest, limit, SILENCE)
     }
 
     /// The same with a start at the newest event.
     pub(super) fn newest(oldest: i64, newest: i64) -> Self {
-        Self::at(SoughtStart::newest(), oldest, newest, None)
+        Self::at(SoughtStart::newest(), oldest, newest, None, SILENCE)
     }
 
-    fn at(start: SoughtStart, oldest: i64, newest: i64, limit: Option<Duration>) -> Self {
+    /// The same, and the hub is asked after such a silence.
+    pub(super) fn newest_after(silence: Duration, oldest: i64, newest: i64) -> Self {
+        Self::at(SoughtStart::newest(), oldest, newest, None, silence)
+    }
+
+    fn at(
+        start: SoughtStart,
+        oldest: i64,
+        newest: i64,
+        limit: Option<Duration>,
+        its_silence: Duration,
+    ) -> Self {
         let hub = StandIn::new(HandsOver::All, 100);
         gets(&hub, 0..=newest);
         hub.removes_up_to(oldest - 1);
         let strategy = Noting::waiting([]);
         let access = HubAccess {
-            silence: silence(SILENCE),
+            silence: silence(its_silence),
             ..asking(Arc::clone(&strategy), limit)
         };
         let read = LiveRead::at_a_number(hub.clone(), start, 10, ANSWER_TIME, access);

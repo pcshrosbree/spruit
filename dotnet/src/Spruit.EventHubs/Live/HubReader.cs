@@ -478,7 +478,7 @@ internal sealed class HubReader
         // It is new. What was passed over is no sign of a repair.
         if (_receiver.Repaired() is { Failure: { } thrown })
         {
-            _due = thrown;
+            _due = First(thrown);
             return true;
         }
         (long number, EventPosition? position) = _first.GetValueOrDefault();
@@ -497,6 +497,12 @@ internal sealed class HubReader
         bool beginsWithTheCallers = _own > from && Oldest == _own;
         if (canMissSome && !beginsWithTheCallers)
         {
+            if (FirstFault is not null && _silence.End is { } earlier)
+            {
+                // The read ends here whatever the hub says.
+                _due = earlier;
+                return true;
+            }
             if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
             {
                 return false;
@@ -504,7 +510,7 @@ internal sealed class HubReader
             // An answer that doesn't know of the event in hand is older, and says nothing of what was removed before that. It counts as none, so what comes here reaches it.
             if (reply.Answer?.Range is not { } range)
             {
-                _due = LiveFailure.Of(reply);
+                EndBy(LiveFailure.Of(reply));
                 return true;
             }
             NoteStartGone(from, first, position, range);
@@ -557,12 +563,12 @@ internal sealed class HubReader
             || (_time is not null && position is null)
         )
         {
-            _due = LiveFailure.Of(error.GetValueOrDefault());
+            EndBy(LiveFailure.Of(error.GetValueOrDefault()));
             return;
         }
         if (_passed is var (last, opening) && opening == _receiver.Openings && number <= last)
         {
-            _due = LiveFailure.Of(new LiveError(LiveFault.SequenceNumberNotRising, number, position?.EnqueuedTime));
+            EndBy(LiveFailure.Of(new LiveError(LiveFault.SequenceNumberNotRising, number, position?.EnqueuedTime)));
             return;
         }
         bool isOfTheRead = _time is null ? number >= from : _time.Has(position.GetValueOrDefault().EnqueuedTime);
@@ -571,12 +577,14 @@ internal sealed class HubReader
             if (found is null)
             {
                 // Nobody can tell which event it is.
-                _due = LiveFailure.Of(error.GetValueOrDefault());
+                EndBy(LiveFailure.Of(error.GetValueOrDefault()));
                 return;
             }
             // The hub counts anew. The offset says nothing: over HTTPS, the hub can write another one (decision 0098).
-            _gaps.Enqueue(new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
-            _due = LiveFailure.Of(new Mismatch(known, found));
+            EndBy(
+                LiveFailure.Of(new Mismatch(known, found)),
+                new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null)
+            );
         }
         else if (isOfTheRead)
         {
@@ -599,6 +607,28 @@ internal sealed class HubReader
             }
         }
     }
+
+    /// <summary>
+    /// An event ends the read, or a question about one. The strategy hears that the receiver has worked, unless it has heard so before. If it throws at that, nothing is said of
+    /// the event, and the read ends with what it threw (decision 0110, point 16), unless a question has failed before.
+    /// </summary>
+    /// <param name="why">What the event says, or the question. A question that has failed before goes first: see <see cref="First"/>.</param>
+    /// <param name="shown">What a gap item says about that event. It is known already, whatever has failed.</param>
+    private void EndBy(LiveFailure why, Gap? shown = null)
+    {
+        LiveFailure? thrown = _receiver.Repaired()?.Failure;
+        if (thrown is null && shown is { } gap)
+        {
+            _gaps.Enqueue(gap);
+        }
+        _due = First(thrown ?? why);
+    }
+
+    /// <summary>
+    /// What the read ends with. If the question in a silence has failed before in a way that ends the read, it is this, and not what the hub has shown since. The read hasn't gone past that.
+    /// A question that is still under way doesn't count.
+    /// </summary>
+    private LiveFailure First(LiveFailure why) => _silence.End ?? why;
 
     /// <summary>
     /// The event that the hub has shown before and that this one can't stand beside, if it has another history now. Null if there is none. The newest event of the start is compared only where the read begins
@@ -667,6 +697,10 @@ internal sealed class HubReader
     /// <summary>Notes what follows from the look.</summary>
     private PlaceCheck Settle(PlaceCheck check)
     {
+        if (check.Failure is { } why)
+        {
+            check = check with { Failure = First(why) };
+        }
         if (check.Outcome is PlaceOutcome.Passed or PlaceOutcome.ProbablyPassed && check.Found is { } found)
         {
             // As the hub gave it: in a file, the same event can have another offset.
@@ -851,7 +885,7 @@ internal sealed class HubReader
             {
                 return false;
             }
-            _due = _jumps.Failure;
+            _due = _jumps.Failure is { } why ? First(why) : null;
             jump = _jumps.Judge(last, next.SequenceNumber);
         }
         if (jump is Jump.Lost or Jump.Unproven)
@@ -904,15 +938,17 @@ internal sealed class HubReader
         LiveReading reading = _reader.Read(_messages[_at++].Span);
         if (reading.Error is { } error)
         {
-            _due = LiveFailure.Of(error);
+            EndBy(LiveFailure.Of(error));
             return true;
         }
         EventPosition position = PositionOf(reading);
         if (position.SequenceNumber <= _lastSeen)
         {
             // The resolver knows only the events, and not those that could not be read.
-            _due = LiveFailure.Of(
-                new LiveError(LiveFault.SequenceNumberNotRising, position.SequenceNumber, position.EnqueuedTime)
+            EndBy(
+                LiveFailure.Of(
+                    new LiveError(LiveFault.SequenceNumberNotRising, position.SequenceNumber, position.EnqueuedTime)
+                )
             );
             return true;
         }
@@ -973,7 +1009,7 @@ internal sealed class HubReader
             {
                 _gaps.Enqueue(new Gap(GapReason.PositionMismatch, _lastHad ?? _behind, NextFound: null));
             }
-            _due = why;
+            _due = First(why);
         }
         else if (delivery.IsGone)
         {

@@ -14,7 +14,7 @@ use super::live_read_tests::{call, gets};
 use super::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use super::stand_in::questions::range_at;
 use super::stand_in::{HandsOver, StandIn};
-use super::strategies::{Noting, asking, silence};
+use super::strategies::{Call, Noting, asking, silence};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Step};
@@ -24,8 +24,8 @@ use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::reader::event_of;
 use crate::live::silence::{EmptyLook, Newest, Silence, SilenceTime};
 use crate::live::steps::LiveStart;
-use crate::partition::Item;
 use crate::partition::resume::Side;
+use crate::partition::{GapReason, Item};
 use crate::question::PartitionRange;
 
 const ANSWER_TIME: Duration = Duration::from_secs(10);
@@ -411,6 +411,105 @@ async fn a_failed_question_at_a_jump_does_not_hide_the_panic_before_it() {
     gets(&stage.hub, [3]);
     assert_eq!(stage.waits(SECOND).await, "StrategyPanicked ");
     assert_eq!(stage.calls(), (1, 2));
+}
+
+/// A read ends with one error, and that is the first one: the question's. The good events before the bad one come out (decision 0183).
+#[tokio::test(start_paused = true)]
+async fn an_event_that_ends_the_read_does_not_hide_the_failure_before_it() {
+    for (why, error) in [
+        (a_panic().0, "StrategyPanicked "),
+        (NoRange::OutOfMemory, "NotAsked "),
+    ] {
+        for (number, bad) in [(3, without_an_offset(3)), (0, message(0))] {
+            for is_behind_a_good_one in [false, true] {
+                let mut stage = Stage::behind_the_first(None).await;
+                stage.hub.answers_no_question();
+                assert_eq!(stage.waits(SILENCE + SECOND).await, "");
+                stage.hub.is_told_to_say([Err(why.clone())]);
+                stage.hub.answers_questions();
+                let mut expected = error.to_owned();
+                if is_behind_a_good_one {
+                    gets(&stage.hub, [1]);
+                    expected.insert_str(0, "1 ");
+                }
+                stage.hub.finds_again(number, bad.clone());
+                assert_eq!(stage.waits(Duration::ZERO).await, expected, "{number}");
+                assert_eq!((stage.calls(), stage.hub.still_open()), ((1, 1), 0));
+                assert!(stage.read.next().await.is_none());
+            }
+        }
+    }
+}
+
+/// The event 3 comes behind an unreadable 5, so its number doesn't rise. It has been read by then, but it hasn't come out.
+#[tokio::test(start_paused = true)]
+async fn the_failure_names_the_last_event_that_came_out() {
+    let mut stage = Stage::behind_the_first(None).await;
+    stage.hub.answers_no_question();
+    assert_eq!(stage.waits(SILENCE + SECOND).await, "");
+    stage.hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
+    stage.hub.answers_questions();
+    stage.hub.gets(5, unreadable(5));
+    stage.hub.finds_again(3, message(3));
+    let item = stage.read.next().await;
+    assert!(
+        matches!(&item, Some(Ok(Item::Gap(gap))) if gap.reason == GapReason::EventUnreadable { event: event_of(&message(5)).unwrap().position }),
+        "{item:?}"
+    );
+    let Some(Err(error)) = stage.read.next().await else {
+        panic!("something else has come");
+    };
+    assert!(
+        matches!(
+            error,
+            LiveReadError::NotAsked {
+                last_sequence_number: Some(0),
+                ..
+            }
+        ),
+        "{error}"
+    );
+}
+
+/// Then nobody knows yet whether the question fails, and the read doesn't wait for that.
+#[tokio::test(start_paused = true)]
+async fn while_the_question_is_out_the_event_ends_the_read() {
+    let mut stage = Stage::behind_the_first(None).await;
+    stage.hub.answers_no_question();
+    assert_eq!(stage.waits(SILENCE + SECOND).await, "");
+    assert_eq!(stage.hub.questions_under_way(), 1);
+    stage.hub.finds_again(1, without_an_offset(1));
+    assert_eq!(stage.waits(Duration::ZERO).await, "Message ");
+    assert_eq!(stage.hub.questions_under_way(), 0);
+}
+
+/// Behind a break, the event itself shows that the last one has gone, or that the hub has another history. No question is needed for that, so the item comes
+/// before the failure. If the strategy also fails as it hears of the repair, the first failure ends the read all the same, and then nothing of the event comes.
+#[tokio::test(start_paused = true)]
+async fn an_item_that_needs_no_question_comes_before_the_failure() {
+    for (number, bad, expected) in [
+        (3, without_an_offset(3), "live-position-missing[0..3] "),
+        (0, message_with(0, 77, "secret"), "position-mismatch[0..-] "),
+    ] {
+        for panics_at_the_repair in [false, true] {
+            let mut stage = Stage::behind_the_first(None).await;
+            stage.hub.removes_up_to(0);
+            stage.hub.answers_no_question();
+            stage.breaks();
+            assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, "");
+            stage.hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
+            stage.hub.answers_questions();
+            stage.hub.finds_again(number, bad.clone());
+            let expected = if panics_at_the_repair {
+                stage.strategy.panics_in(Call::Ended);
+                "NotAsked "
+            } else {
+                &format!("{expected}NotAsked ")
+            };
+            assert_eq!(stage.waits(Duration::ZERO).await, expected);
+            assert_eq!((stage.calls(), stage.hub.still_open()), ((2, 1), 0));
+        }
+    }
 }
 
 /// The message uses up the rest of the task's turn, and then the program gives up its wait. The failure is there all the same.

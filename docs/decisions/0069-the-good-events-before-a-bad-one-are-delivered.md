@@ -2,7 +2,7 @@
 
 > *A Capture file can be sound as a file and still hold an event that Spruit cannot use: it has no usable enqueued time, its offset is empty, or its sequence number does not rise. Such an event ends the read with an error. The good events stored before it are delivered first, also those in its own block. Nothing after it is delivered.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0183](0183-which-failure-ends-a-live-read-after-a-silence.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issues:** [#19](https://github.com/pcshrosbree/spruit/issues/19) and [#16](https://github.com/pcshrosbree/spruit/issues/16)

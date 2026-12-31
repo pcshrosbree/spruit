@@ -2,7 +2,7 @@
 
 > *A read starts at a time. Events of that time or later can go after the reader has looked at the hub, or between the files and the hub. A gap item now says so if the hub holds nothing any more in front of the first event. For that, most starts at a time ask the hub one more question, and without an answer the read ends with an error.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0183](0183-which-failure-ends-a-live-read-after-a-silence.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0055](0055-where-a-read-can-start.md) (points 7 and 8), for a start at a time: that events which are gone bring no gap item, and that a time before everything that is held is the same as the earliest event. And point 1, where the hub's clock went back around that time: that the read begins with the first event of that time or later

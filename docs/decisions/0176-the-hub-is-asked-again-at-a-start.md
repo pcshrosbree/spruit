@@ -2,7 +2,7 @@
 
 > *A read of the hub starts at a sequence number, at a time or at the newest event. It asks the hub up to two questions before its first event comes out. If one fails for a moment, or the answer is too old, the read now asks again, until the answer time is over. Before, one busy moment of the hub could end a sound read.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0183](0183-which-failure-ends-a-live-read-after-a-silence.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0161](0161-a-second-question-to-the-hub-at-a-start-at-a-number.md) (point 4): that the read ends as soon as the second question has failed or got an answer that is too old. And [0166](0166-when-a-live-read-hears-nothing.md) (point 1): that an answer with a lower newest number than an earlier one is none at a jump alone

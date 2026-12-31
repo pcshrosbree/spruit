@@ -445,9 +445,7 @@ where
             return;
         }
         if let Some(message) = self.messages.pop_front() {
-            if let Err(error) = self.look_at(message) {
-                self.fails(error);
-            }
+            self.works_off(message);
             return;
         }
         if let Some(why) = self.failed_question.take() {
@@ -475,6 +473,22 @@ where
             }
             Link::Open(_) => self.waits_for_messages().await,
             Link::Over => {}
+        }
+    }
+
+    /// Does what follows from a message. If that ends the read, and a question of a silence had failed before the message came, the failure ends it (decision 0183).
+    /// An item that is ready by then is settled without that question, and comes first. One that still needs the hub's answer isn't ready.
+    fn works_off(&mut self, message: Message) {
+        // A message that ends the read can count there already.
+        let last_sequence_number = self.state.last_sequence_number();
+        let outcome = self.look_at(message);
+        // The first event of a start can wait for an answer although its own error comes behind that.
+        let is_the_end = outcome.is_err()
+            || (self.first_event.as_ref()).is_some_and(|first| first.item.is_err());
+        if is_the_end && let Some(why) = self.failed_question.take() {
+            self.is_not_told(why, last_sequence_number);
+        } else if let Err(error) = outcome {
+            self.fails(error);
         }
     }
 
