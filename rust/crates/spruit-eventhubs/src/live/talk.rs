@@ -202,6 +202,21 @@ impl Talk {
         self.tokens.outcome()
     }
 
+    /// Whether the token of the last outcome had gone out. A hub that refuses the link for tokens has seen none.
+    pub(crate) const fn token_had_gone_out(&self) -> bool {
+        self.tokens.had_gone_out()
+    }
+
+    /// The token that the hub hasn't got yet.
+    pub(crate) const fn waiting_token(&self) -> Option<&HubToken> {
+        self.tokens.waiting_token()
+    }
+
+    /// It doesn't go out any more. The next one can.
+    pub(crate) fn lets_go_of_the_token(&mut self) {
+        self.tokens.lets_go_of_the_token();
+    }
+
     /// Whether the hub has opened the receiver.
     pub(crate) fn is_open(&self) -> bool {
         self.events.is_open()

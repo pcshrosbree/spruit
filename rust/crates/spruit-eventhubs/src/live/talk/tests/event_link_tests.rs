@@ -201,6 +201,36 @@ fn credit_is_a_goal_and_no_addition() {
     ]);
 }
 
+/// We settle what we accept, so a word of the hub's on it is one too many. It does no harm.
+#[test]
+fn a_word_on_what_we_have_accepted_is_passed_over() {
+    let mut line = Line::receiving();
+    line.talk.wants(2);
+    line.frames();
+    line.hears(&event(5, WHOLE, b"a")).unwrap();
+    line.frames();
+    let accepts = events_command(0x15, &[&boolean(false), &uint(5), &uint(5), TRUE]);
+    line.hears(&accepts).unwrap();
+    line.hears(&event(6, WHOLE, b"b")).unwrap();
+    assert_eq!(line.messages(), [b"a", b"b"]);
+}
+
+/// A `flow` can be about the session alone. One about a link that the hub doesn't have breaks the protocol.
+#[test]
+fn a_flow_is_about_the_session_or_about_our_link() {
+    let numbers = uint(1);
+    let of_the_session = [&numbers[..], &numbers, &numbers, &numbers];
+    let mut line = Line::receiving();
+    line.hears(&events_command(0x13, &of_the_session)).unwrap();
+    line.talk.wants(1);
+    line.frames();
+    line.hears(&event(5, WHOLE, b"a")).unwrap();
+    assert_eq!(line.messages(), [b"a"]);
+    let other = uint(LINK + 1);
+    let of_another_link = [&of_the_session[..], &[&other]].concat();
+    assert_eq!(line.hears(&events_command(0x13, &of_another_link)), BROKEN);
+}
+
 /// Before the program asks for the first time, the hub may send nothing.
 #[test]
 fn without_credit_no_message_may_come() {
@@ -317,6 +347,12 @@ fn a_refusal_keeps_its_own_reason() {
             Place::Beginning,
             EndingKind::TooManyReaders,
             Condition::ResourceLimitExceeded,
+        ),
+        (
+            "amqp:link:message-size-exceeded",
+            Place::Beginning,
+            EndingKind::MessageTooLarge,
+            Condition::MessageSizeExceeded,
         ),
         (
             "com.microsoft:argument-error",

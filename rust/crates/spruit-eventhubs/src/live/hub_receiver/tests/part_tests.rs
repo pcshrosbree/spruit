@@ -94,7 +94,7 @@ async fn a_last_word_is_read_before_a_write_fails() {
 /// It has a word to read, but no end. Its first write fails, and then it says nothing more of that.
 struct FailsOnce {
     word: &'static [u8],
-    has_failed: bool,
+    has_failed: Arc<AtomicBool>,
 }
 
 impl AsyncRead for FailsOnce {
@@ -112,12 +112,8 @@ impl AsyncRead for FailsOnce {
 }
 
 impl AsyncWrite for FailsOnce {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        _: &mut Context<'_>,
-        _: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        if std::mem::replace(&mut self.has_failed, true) {
+    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<io::Result<usize>> {
+        if self.has_failed.swap(true, Ordering::Relaxed) {
             return Poll::Pending;
         }
         Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
@@ -135,15 +131,66 @@ impl AsyncWrite for FailsOnce {
 #[tokio::test(start_paused = true)]
 async fn a_failed_write_is_told_behind_what_was_read() {
     let now = Instant::now();
+    let has_failed = Arc::new(AtomicBool::new(false));
     let bytes = FailsOnce {
         word: b"theirs",
-        has_failed: false,
+        has_failed: Arc::clone(&has_failed),
     };
     let mut line = Line::new(bytes, now).unwrap();
     line.takes(Written::plain(b"ours"), now);
     assert_eq!(moves(&mut line).await, Some(Ok(Moved::Read)));
+    // Beside the read, and not only after it.
+    assert!(has_failed.load(Ordering::Relaxed));
     assert_eq!(line.came(), b"theirs");
     assert_eq!(moves(&mut line).await, Some(Err(Broken)));
+}
+
+/// It says that it has taken nothing of a frame that isn't empty. So it never will.
+struct TakesNothing;
+
+impl AsyncRead for TakesNothing {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        _: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Poll::Pending
+    }
+}
+
+impl AsyncWrite for TakesNothing {
+    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<io::Result<usize>> {
+        Poll::Ready(Ok(0))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_that_takes_nothing_is_broken() {
+    let now = Instant::now();
+    let mut line = Line::new(TakesNothing, now).unwrap();
+    line.takes(Written::plain(b"ours"), now);
+    assert_eq!(moves(&mut line).await, Some(Err(Broken)));
+}
+
+/// A token without an attempt that waits for it isn't kept.
+#[tokio::test(start_paused = true)]
+async fn a_renewal_keeps_no_token_that_it_has_not_asked_for() {
+    let now = Instant::now();
+    let mut renewal = Renewal::new(date() + HOUR, now);
+    let token = HubToken {
+        token: Secret::new("made-up"),
+        runs_out: date() + 2 * HOUR,
+    };
+    renewal.goes_to_the_hub(token);
+    assert!(renewal.has_failed(now).is_none());
 }
 
 /// There is always something to read, and ours goes out all the same.
@@ -151,18 +198,23 @@ async fn a_failed_write_is_told_behind_what_was_read() {
 async fn whoever_never_stops_talking_gets_our_frames_too() {
     let (ours, mut theirs) = duplex(4);
     let mut line = Line::new(ours, Instant::now()).unwrap();
-    line.takes(Written::plain(b"ours, all"), Instant::now());
+    line.takes(Written::plain(b"ours, all of"), Instant::now());
     let mut taken = [0; 4];
-    for part in [b"ours", b", al"] {
+    for part in [b"ours", b", al", b"l of"] {
         passes(MINUTE).await;
         theirs.write_all(b"more").await.unwrap();
         assert_eq!(moves(&mut line).await, Some(Ok(Moved::Read)));
         line.uses(4);
-        theirs.read_exact(&mut taken).await.unwrap();
+        // Without the clock. If nothing had gone out, this would wait for ever.
+        let read = looks(pin!(theirs.read_exact(&mut taken))).await;
+        assert!(matches!(read, Some(Ok(4))));
         assert_eq!(&taken, part);
-        // It counts as progress.
-        assert_eq!(line.end_of_the_wait(), Some(Instant::now() + 2 * MINUTE));
+        if !line.is_free() {
+            // It counts as progress.
+            assert_eq!(line.end_of_the_wait(), Some(Instant::now() + 2 * MINUTE));
+        }
     }
+    assert!(line.is_free());
 }
 
 /// Each byte that the other side takes gives it two minutes more, and a line with nothing to write waits for nobody.

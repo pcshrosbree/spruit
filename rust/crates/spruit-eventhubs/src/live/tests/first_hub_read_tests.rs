@@ -13,7 +13,8 @@ use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf, duplex};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
-use super::frames::SECRET;
+use super::bytes::NULL;
+use super::frames::{SECRET, command};
 use super::messages::{message, message_with, time_of};
 use super::speaking_hub::{Credential, NAMESPACE, SpeakingHub, Way, date, good_tokens, settles};
 use super::stand_in::{HandsOver, StandIn};
@@ -391,6 +392,7 @@ async fn the_copy_is_what_the_hub_sent_on_each_connection() {
     assert_eq!(trial.hub.seen().closes, 2);
     for (copy, sent) in copies.iter().zip(&*sent) {
         assert!(copy.len() > 500 && copy == sent);
+        assert!(copy.ends_with(&command(0, 0x18, &[NULL])), "no last word");
     }
 }
 
@@ -622,6 +624,7 @@ async fn a_stop_at_the_last_event_of_the_files_opens_no_other_connection() {
     let outcome = trial.joined(dial.clone(), &file, 3).await;
     settles().await;
     assert_eq!((outcome.end, outcome.connections), (None, 1));
+    assert_eq!((outcome.events_of_files, outcome.events_of_the_hub), (3, 0));
     assert_eq!(dial.sent.lock().unwrap().len(), 1);
 }
 
