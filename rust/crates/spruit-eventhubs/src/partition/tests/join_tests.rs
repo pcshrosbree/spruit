@@ -199,7 +199,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 31] = [
+const LEFT_OUT: [(&str, &str); 38] = [
     ("a-file-comes-behind-the-remembered-event", KNOWN_EVENT),
     ("after-an-offset-that-the-hub-gives-to-another-event", START),
     ("an-offset-that-neither-hub-nor-file-has", START),
@@ -243,11 +243,31 @@ const LEFT_OUT: [(&str, &str); 31] = [
     ("resume-and-the-files-fall-silent-before-the-hub", STALL),
     ("the-files-fall-silent-and-the-hub-has-another-event", STALL),
     ("the-files-fall-silent-and-the-hub-lacks-the-event", STALL),
+    (
+        "the-link-breaks-and-the-files-are-of-an-older-hub",
+        WAY_BACK,
+    ),
+    ("the-link-breaks-and-the-files-go-on-first", WAY_BACK),
+    ("the-link-breaks-and-the-files-have-begun-again", WAY_BACK),
+    (
+        "the-link-breaks-and-the-files-have-another-offset",
+        WAY_BACK,
+    ),
+    (
+        "the-link-breaks-and-the-files-hold-the-last-event",
+        WAY_BACK,
+    ),
+    ("the-link-breaks-and-the-hub-goes-on-first", WAY_BACK),
+    (
+        "the-link-breaks-and-the-hub-goes-on-lower-and-later",
+        WAY_BACK,
+    ),
 ];
 const START: &str = "it begins at no time and no offset, and not at the newest event";
 const KNOWN_EVENT: &str = "it ends with an error where the item known-event-missing is due";
 const STALL: &str = "it ends with an error once the files have been silent for too long, and doesn't go live without their last event";
 const LIVE_FIRST: &str = "it knows no read that is live first";
+const WAY_BACK: &str = "a live read doesn't go back to the files";
 
 type Read<'f> = JoinedRead<'f, StandIn>;
 

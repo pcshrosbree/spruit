@@ -578,26 +578,19 @@ public sealed class LostPlaceTests
         reader.Close();
     }
 
-    /// <summary>The caller knows of an event from the files. If the hub has gone past it, the caller ends the read, and no item may come before that.</summary>
+    /// <summary>The caller knows of an event from the files. The gap item comes also if the hub has gone past that one: the caller first looks whether the files go on.</summary>
     [Theory]
-    [InlineData(7, 0, false)]
-    [InlineData(8, 1, false)]
-    [InlineData(8, 0, true)]
-    [InlineData(9, 0, true)]
-    public async Task Read_AnEventIsKnownFromTheFiles_IsReportedOnlyIfTheHubHasNotGonePastIt(
-        long known,
-        int milliseconds,
-        bool isReported
-    )
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    public async Task Read_AnEventIsKnownFromTheFiles_IsReportedAllTheSame(long known)
     {
         HubReader reader = await BrokenBehindFiveAsync();
-        reader.KnownAhead = Position(known, milliseconds);
+        reader.KnownAhead = Position(known, 0);
         _hub.Give(Message(8));
 
-        if (isReported)
-        {
-            await ShouldReportAsync(reader, Lost(5, 8));
-        }
+        await ShouldReportAsync(reader, Lost(5, 8));
+        reader.NumberBehindLoss.ShouldBe(8);
         await ShouldGiveAsync(reader, 8);
 
         _question.Asked.ShouldBe(0);

@@ -1120,6 +1120,28 @@ public sealed class StartAtTimeTests
     }
 
     /// <summary>
+    /// The hub names 7 with another time, and the look brings the 7 that was known. So the wrong one was never there. If the read loses its place later, its caller must not remember that one, but the known one.
+    /// </summary>
+    [Fact]
+    public async Task NamedAhead_ALookHasRefutedTheAnswer_IsTheKnownEvent()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 7, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(5, 7, second: 9);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(7, 12));
+        await UntilAsync(() => _hub.Openings == 3);
+        HubNames(1, 8, second: 13);
+        _hub.Give(Message(3, 11));
+        await ShouldGiveAsync(reader, reading, 3);
+
+        reader.NamedAhead.ShouldBe(At(7, 12));
+        reader.Close();
+    }
+
+    /// <summary>
     /// The other way round: only the look has brought 47, and no answer has named it. The read begins with 45, and 49 comes behind 46. By then an event that a look has brought doesn't count, and the hub's
     /// oldest number says that nothing has gone. So no item comes, though 47 was there (decision 0188).
     /// </summary>

@@ -62,6 +62,9 @@ public sealed class NewFilesTests
         /// <summary>Comes before the server's answer to a listing. What it gives takes its place.</summary>
         public Func<ServerAnswer?>? AtListing { get; set; }
 
+        /// <summary>A live read has lost its place, and looks for it in the files. Its receiver stays open meanwhile.</summary>
+        public bool MayLook { get; set; }
+
         public WaitTimes? Times { get; init; }
 
         public Start Start { get; init; } = new Start.Earliest();
@@ -100,8 +103,8 @@ public sealed class NewFilesTests
                         return null;
                     }
                     Listings++;
-                    // One origin is open at a time.
-                    return _hubs.OpenReceivers > 0
+                    // Otherwise one origin is open at a time.
+                    return _hubs.OpenReceivers > 0 && !MayLook
                         ? throw new InvalidOperationException("A receiver is open.")
                         : AtListing?.Invoke();
                 },
@@ -678,6 +681,7 @@ public sealed class NewFilesTests
         using Stage stage = new(["1 2 3"], HubWith(known, Held(6)), HubFrom(Held(12), Held(13)), then)
         {
             Held = HeldThenNames(oldest: 6, newest: 6),
+            MayLook = true,
         };
 
         await stage.PlayAsync(async () =>
@@ -845,6 +849,7 @@ public sealed class NewFilesTests
             Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
             await SignInStage.UntilAsync(() => stage.Question.Asked == 2 || asked.IsCompleted);
             stage.Question.Asked.ShouldBe(2);
+            stage.MayLook = true;
             stage.HubNames(oldest: 11, newest: 11);
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
             stage.Reader.Gap.ShouldBe(new Gap(GapReason.LivePositionMissing, Position(9), Position(11)));

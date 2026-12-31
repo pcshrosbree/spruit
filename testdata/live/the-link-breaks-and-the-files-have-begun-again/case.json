@@ -1,0 +1,20 @@
+{
+  "about": "The read goes on from a checkpoint behind event 3, and event 4 is its last one. Then the hub is made again, and its numbers begin anew. Capture writes a file with the new hub's events 1 and 2, four hours later. The link breaks, and the new hub has removed everything up to 5. By the numbers, the files only trail, and the hub's 6 would come next. But an event 1 that is hours later than event 4 shows that the numbers have begun again. The read ends with an error that names the two.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-22", "ITEM-25"],
+  "wrong_reader": [
+    "Goes on with the hub's event 6 behind a gap item",
+    "Goes on in the files with event 1",
+    "Takes the files for ones that only trail",
+    "Names event 2 in the error, and not event 1",
+    "Gives a mode change before the end"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "merge_time": "2026-12-17T09:00:03.021Z"}},
+  "first_checkpoint": {"after_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "merge_time": "2026-12-17T09:00:03.021Z"}},
+  "files": [],
+  "hub": {"holds": [3, 4], "last_given": 4},
+  "steps": [{"file_comes": "blobs/1.avro"}, {"link_breaks": 7, "ages_out": 5}],
+  "lines_at_rest": [1, 1],
+  "other_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T13:00:01.007Z"}
+}

@@ -20,6 +20,9 @@ internal enum ModeChangeReason
 
     /// <summary><c>files-stalled</c>: the hub is ahead, and for the silence time no file has brought an event.</summary>
     FilesStalled,
+
+    /// <summary><c>live-position-expired</c>: the hub no longer has the read's last event, and the files go on behind it.</summary>
+    LivePositionExpired,
 }
 
 /// <summary>A read goes on from another origin. A program may pass it over (ITEM-9).</summary>

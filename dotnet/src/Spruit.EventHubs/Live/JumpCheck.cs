@@ -34,7 +34,7 @@ internal sealed class JumpCheck
     private readonly LastingQuestion _question;
 
     /// <summary>What the hub has said since the delivery in hand came. Null if nothing.</summary>
-    private PartitionRange? _said;
+    public PartitionRange? Said { get; private set; }
 
     /// <summary>The hub was asked since then, and no answer helped.</summary>
     private bool _isUnproven;
@@ -61,8 +61,8 @@ internal sealed class JumpCheck
     /// <summary>Another delivery is in hand. What the hub said before it came can't clear a jump in it, but it can still show a loss.</summary>
     public void Begin()
     {
-        Hear(_said);
-        (_said, _isUnproven) = (null, false);
+        Hear(Said);
+        (Said, _isUnproven) = (null, false);
     }
 
     /// <summary>Remembers what an answer has shown that came before the delivery in hand, or for the start of the read.</summary>
@@ -76,7 +76,7 @@ internal sealed class JumpCheck
     /// <param name="last">The number of the last event before it.</param>
     /// <param name="next">The number of the event behind it.</param>
     public Jump Judge(long last, long next) =>
-        _said is { } said ? (HasLost(said, last, next) ? Jump.Lost : Jump.Hole)
+        Said is { } said ? (HasLost(said, last, next) ? Jump.Lost : Jump.Hole)
         : _isUnproven || (_unprovenAt is { } then && _clock.GetElapsedTime(then) < Rest) ? Jump.Unproven
         : Jump.Unknown;
 
@@ -104,7 +104,7 @@ internal sealed class JumpCheck
         }
         if (reply.Answer is { } answer)
         {
-            _said = answer.Range;
+            Said = answer.Range;
         }
         else if (reply.Failure is QuestionFailure.NoMemory || reply.Token?.Reason is RequestEndReason.StrategyThrew)
         {
