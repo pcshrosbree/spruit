@@ -27,6 +27,8 @@ mod message_error;
 pub(crate) mod reader;
 mod sections;
 pub(crate) mod steps;
+#[cfg(feature = "storage")]
+mod talk;
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,

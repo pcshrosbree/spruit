@@ -28,6 +28,9 @@ mod code {
     pub(super) const SASL_MECHANISMS: u64 = 0x40;
     pub(super) const SASL_INIT: u64 = 0x41;
     pub(super) const SASL_OUTCOME: u64 = 0x44;
+    pub(super) const PROPERTIES: u64 = 0x73;
+    pub(super) const APPLICATION_PROPERTIES: u64 = 0x74;
+    pub(super) const VALUE: u64 = 0x77;
     /// A filter by an expression. The number is Apache's.
     pub(super) const SELECTOR: u64 = 0x0000_468c_0000_0004;
 }

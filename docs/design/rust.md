@@ -10,7 +10,7 @@
 - AMQP: a narrow transport trait hides the implementation
   ([decision 0010](../decisions/0010-amqp-transport.md)). Spruit reads and writes the frames and commands of AMQP
   itself, and the product has no AMQP library ([decision 0160](../decisions/0160-rust-speaks-amqp-itself.md)). That part is
-  built, and so is the opening of a connection. The login and the receiver on top of it are not. Our earlier runs against real hubs used the
+  built, and so are the opening of a connection and the rules for the login and the exchange of tokens. What joins them, and the receiver, are not. Our earlier runs against real hubs used the
   library [`fe2o3-amqp`](https://docs.rs/fe2o3-amqp/): token renewal over CBS (claims-based security, AMQP's token
   exchange) [worked](../../spikes/results/renewal-run.md#token-renewal), and memory, credit and takeover
   were [measured](../../spikes/results/rust-memory-credit-takeover-run.md).

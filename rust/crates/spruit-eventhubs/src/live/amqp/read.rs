@@ -222,8 +222,8 @@ impl Login {
             code::SASL_MECHANISMS => {
                 let (mut mssbcbs, mut anonymous) = (false, false);
                 fields.symbols(|way| {
-                    mssbcbs |= way == "MSSBCBS";
-                    anonymous |= way == "ANONYMOUS";
+                    mssbcbs |= way == super::write::MSSBCBS;
+                    anonymous |= way == super::write::ANONYMOUS;
                 })?;
                 Self::Ways { mssbcbs, anonymous }
             }

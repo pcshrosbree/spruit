@@ -8,7 +8,8 @@ use super::super::amqp::read::{
     SenderSettles,
 };
 use super::super::amqp::write::{
-    self, NotWritten, OurAttach, OurBegin, OurFlow, OurLinkFlow, OurOpen, SIGN_OF_LIFE, Values,
+    self, NotWritten, OurAttach, OurBegin, OurFlow, OurLinkFlow, OurOpen, PutToken, SIGN_OF_LIFE,
+    Values,
 };
 use super::super::hub::Condition;
 use super::super::message_error::MessageFault::{
@@ -1093,4 +1094,41 @@ fn no_body_shows_what_is_in_it() {
     for (shown, kind) in shown.iter().zip(["Data", "SeveralData", "Encoded"]) {
         assert!(shown.ends_with(&format!("body: {kind} }}")), "{kind}");
     }
+}
+
+#[test]
+fn a_token_is_handed_over_in_a_message() {
+    let message = PutToken {
+        id: "question",
+        answer_to: "address",
+        audience: "amqp://host/hub",
+        runs_out: 2,
+        token: "made-up",
+    };
+    let text = |text: &str| long(0xb1, text.as_bytes());
+    let entries = [
+        text("operation"),
+        text("put-token"),
+        text("type"),
+        text("jwt"),
+        text("name"),
+        text("amqp://host/hub"),
+        text("expiration"),
+        hex("83 0000000000000002"),
+    ];
+    let entries: Vec<&[u8]> = entries.iter().map(Vec::as_slice).collect();
+    assert_eq!(
+        written(|to| message.write(to)),
+        [
+            &ours(
+                0x73,
+                &[&text("question"), NULL, NULL, NULL, &text("address")]
+            )[..],
+            &hex("00 80 0000000000000074"),
+            &long_compound(0xd1, &entries),
+            &hex("00 80 0000000000000077"),
+            &text("made-up"),
+        ]
+        .concat()
+    );
 }

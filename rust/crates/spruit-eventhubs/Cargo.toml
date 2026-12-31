@@ -28,6 +28,7 @@ storage = [
     "dep:tokio",
     "dep:tokio-native-tls",
     "dep:tokio-rustls",
+    "dep:zeroize",
 ]
 
 [dependencies]
@@ -39,6 +40,7 @@ quick-xml = { workspace = true, optional = true }
 thiserror.workspace = true
 # "rt-multi-thread" alone lets Spruit tell a runtime that a call of the program's can block. Microsoft's library for storage has it switched on too.
 tokio = { workspace = true, optional = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+zeroize = { workspace = true, optional = true }
 
 # What Windows brings, so that nobody needs a C compiler there (decision 0099, point 3).
 [target.'cfg(windows)'.dependencies]
