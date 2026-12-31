@@ -78,7 +78,8 @@ internal sealed class StorageFilesReader(
     public FileMark? LastFile { get; private set; }
 
     /// <summary>
-    /// After <see cref="PartitionItem.End"/>, if the read was to start at a number and has given no event: the last event of the files. Null if they have none.
+    /// After <see cref="PartitionItem.End"/>, if the read was to start at a number or a time and has given no event: the last event of the files. Null if they have none. At a start at a time,
+    /// it is also there with the first events: the last one before that time.
     /// </summary>
     public EventFields? LastBefore => _steps.LastPassed;
 

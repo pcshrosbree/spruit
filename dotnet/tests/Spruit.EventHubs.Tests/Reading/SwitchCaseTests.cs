@@ -21,7 +21,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class SwitchCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more.</summary>
-    private const int AtLeast = 103;
+    private const int AtLeast = 153;
 
     private const string NeedsAnotherStart = "a start at an event, in a read with files";
     private const string NeedsAGapInABlock = "a gap item in the middle of a block";
@@ -55,6 +55,7 @@ public sealed class SwitchCaseTests
                 or "newest"
                 or "at_sequence_number"
                 or "after_sequence_number"
+                or "at_time"
                 or "at_offset"
                 or "after_offset";
 
@@ -235,17 +236,20 @@ public sealed class SwitchCaseTests
                         bool isBreak = step.TryGetProperty(LiveCaseTests.Breaks, out JsonElement last);
                         long upTo = (isBreak ? last : step.GetProperty("arrives")).GetInt64();
                         HeldEvent[] next = [.. events.Where(one => one.Number > newest && one.Number <= upTo)];
+                        long gone = step.TryGetProperty(LiveCaseTests.AgesOut, out JsonElement old)
+                            ? old.GetInt64()
+                            : -1;
                         newest = upTo;
                         if (isBreak)
                         {
                             int openings = hub.Openings.Count;
-                            hub.BreakAnd(() => hub.Partition().Arrive(next));
+                            hub.BreakAnd(() => hub.Partition().ArriveAndAgeOut(gone, next));
                             // The stream would be the same without a break. So the reader has to ask for another receiver.
                             await SignInStage.UntilAsync(() => hub.Openings.Count > openings || reading.IsCompleted);
                         }
                         else
                         {
-                            hub.Partition().Arrive(next);
+                            hub.Partition().ArriveAndAgeOut(gone, next);
                         }
                     }
                 }
@@ -353,15 +357,19 @@ public sealed class SwitchCaseTests
         ];
         if (failure.Behind is { } behind)
         {
-            // The last event of the block with the files' first one from the number on is compared with the hub's newest one, or else the files' last one.
-            long wanted = LiveCaseTests.StartOf(question).ShouldBeOfType<Start.AtNumber>().Number;
+            // The last event of the block with the files' first one from the number or the time on is compared with the hub's newest one, or else the files' last one.
+            Start start = LiveCaseTests.StartOf(question);
+            bool Belongs(long number) =>
+                start is Start.AtTime(var time)
+                    ? events.Single(one => one.Position.SequenceNumber == number).Position.EnqueuedTime >= time
+                    : number >= start.ShouldBeOfType<Start.AtNumber>().Number;
             Dictionary<string, long[][]> files = LiveCaseTests
                 .JsonOf(folder, "events.json")
                 .GetProperty("files")
                 .Deserialize<Dictionary<string, long[][]>>()
                 .ShouldNotBeNull();
             long[][] blocks = [.. files.Values.SelectMany(static file => file)];
-            long compared = (blocks.FirstOrDefault(block => block[^1] >= wanted) ?? blocks[^1])[^1];
+            long compared = (blocks.FirstOrDefault(block => block.Any(Belongs)) ?? blocks[^1])[^1];
             Reference last = events.Single(one => one.Position.SequenceNumber == compared);
             behind.ShouldBe(
                 new HubIsBehind(
@@ -372,6 +380,13 @@ public sealed class SwitchCaseTests
             return;
         }
         Reference inHub = other.ShouldNotBeNull();
+        if (failure.Hub is { } atTheStart && LiveCaseTests.StartOf(question) is Start.AtTime(var from))
+        {
+            // Nothing has come out. The hub's event is held against the files' last one before the time.
+            atTheStart.Mismatch.ShouldBe(new Mismatch(events.Last(one => one.Position.EnqueuedTime < from), inHub));
+            (failure.Beginnings, failure.LastSequenceNumber).ShouldBe((null, null));
+            return;
+        }
         Reference inFiles = events.Single(one => one.Position.SequenceNumber == inHub.Position.SequenceNumber);
         if (failure.Hub is { } live)
         {

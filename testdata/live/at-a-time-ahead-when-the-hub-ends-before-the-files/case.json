@@ -1,0 +1,18 @@
+{
+  "about": "The time lies ahead of everything. The files end with event 6, and the hub has only come to 4, as after a failover that has lost 5 and 6. Its answers count as none. The reader asks again, and when no answer gets as far as 6, the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Waits in the hub for an event at that time or later",
+    "Ends the read after the first answer",
+    "Gives the gap item start-unavailable"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:08.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:08.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 4], "last_given": 4},
+  "steps": [{"time_runs_out": "answer-time"}],
+  "lines_at_rest": [0],
+  "other_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}
+}

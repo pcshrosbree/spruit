@@ -21,7 +21,7 @@ public sealed class JoinedStartTests
     private const long Wanted = 5;
 
     /// <summary>A read, its hub, and how often the hub was asked.</summary>
-    private sealed class Stage(
+    internal sealed class Stage(
         string[] files,
         HubStandIn hub,
         IHubQuestion? question = null,
@@ -100,7 +100,7 @@ public sealed class JoinedStartTests
         return hub;
     }
 
-    private static async Task ShouldGiveGapAsync(PartitionReader reader, Gap gap)
+    internal static async Task ShouldGiveGapAsync(PartitionReader reader, Gap gap)
     {
         (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
         reader.Gap.ShouldBe(gap);
@@ -112,7 +112,7 @@ public sealed class JoinedStartTests
     private static readonly Gap s_mismatch = new(GapReason.PositionMismatch, LastKnown: null, NextFound: null);
 
     /// <summary>Lets the answer time go by, once the read waits for the hub in this way.</summary>
-    private static async Task<PartitionItem> WaitInVainAsync(Stage stage, PartitionReader reader, Func<bool> waits)
+    internal static async Task<PartitionItem> WaitInVainAsync(Stage stage, PartitionReader reader, Func<bool> waits)
     {
         Task<PartitionItem> waiting = reader.ReadAsync().AsTask();
         await SignInStage.UntilAsync(() => (stage.Clock.Waiting > 0 && waits()) || waiting.IsCompleted);
@@ -922,7 +922,15 @@ public sealed class JoinedStartTests
         Stage stage = new(["7"], HubWith(Held(7)));
 
         await Should.ThrowAsync<NotSupportedException>(() =>
-            stage.PlayAsync(new Start.AtTime(FileSketch.Moment), static _ => Task.CompletedTask)
+            stage.PlayAsync(
+                new Start.Resume(
+                    new Reference(Position(7), Held(7).Offset),
+                    IsDue: false,
+                    MergeTime: null,
+                    PastUnreadable: false
+                ),
+                static _ => Task.CompletedTask
+            )
         );
 
         stage.Listings.ShouldBe(0);

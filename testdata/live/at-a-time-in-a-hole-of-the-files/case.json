@@ -1,0 +1,16 @@
+{
+  "about": "The file holds events 1, 2 and 7, and the hub begins with 7. The time lies between 2 and 7. The hub held nothing in front of 7 when the reader looked, and the file goes on from 2 to 7. The number lies in a hole, and holes are normal. So the read begins with 7, without a gap item.",
+  "rules": ["ITEM-12", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item, since the hub holds nothing in front of 7",
+    "Begins with event 2, the last one before the time"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "first_checkpoint": {"at_event": {"seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:07.049Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [7, 8], "last_given": 8},
+  "steps": [],
+  "lines_at_rest": [3]
+}

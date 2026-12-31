@@ -1,0 +1,18 @@
+{
+  "about": "The files end with event 3, before the time. The hub holds 3 to 6, and its first event at that time or later has the number 3 as well. An event can't be both, so the two hold different histories, and the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with the hub's event 3",
+    "Leaves out the hub's event 3, since its number is not above that of the files, and begins with 6",
+    "Ends the read only after the answer time"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:04.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:04.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:05.035Z"}
+}

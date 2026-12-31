@@ -1,0 +1,18 @@
+{
+  "about": "The hub was made again, and its numbers have begun anew. It holds 1 to 4, and the files hold 1 to 3 of the old one. The hub's first event at the time or later is 2. Its number is lower than that of event 3 in the files, which is before the time, and it was enqueued twelve seconds later. No clock goes back so far, so the two hold different histories, and the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with the hub's event 2",
+    "Begins with event 4, the first number behind the files",
+    "Gives the gap item start-unavailable"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:10.000Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:10.000Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:15.014Z"}
+}

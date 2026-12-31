@@ -1,0 +1,17 @@
+{
+  "about": "The file begins with event 5, and the hub holds 3 to 7. The time lies between 4 and 5. The file has no event before it, so the reader looks in the hub, whose first event at that time or later is 5 as well. The hub still holds 3 and 4, so nothing is missing, and the read begins with 5 in the file.",
+  "rules": ["ITEM-12", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item, since the file has no event before the time",
+    "Gives a gap item, since 5 is not the hub's oldest event",
+    "Begins with event 3 of the hub"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:05.000Z"},
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 7], "last_given": 7},
+  "steps": [],
+  "lines_at_rest": [4]
+}

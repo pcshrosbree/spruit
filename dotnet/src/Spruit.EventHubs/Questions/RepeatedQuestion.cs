@@ -23,6 +23,9 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
     /// <summary>What earlier answers have shown. An answer that doesn't reach the number comes to them. Not to be used while a question is under way.</summary>
     public ShownNumbers Shown { get; set; }
 
+    /// <summary>Hears each answer as soon as it is there, also one that doesn't count. Null if nobody wants that. To be set while no question is under way.</summary>
+    public Action<PartitionRange?>? Hears { get; set; }
+
     /// <summary>The last answer that did not reach the number. Null if there was none. Not to be used while a question is under way.</summary>
     public RangeAnswer? Short { get; private set; }
 
@@ -37,6 +40,10 @@ internal sealed class RepeatedQuestion(IHubQuestion hub, TimeProvider clock) : I
             {
                 long began = clock.GetTimestamp();
                 RangeReply reply = await hub.AskAsync(question, stop).ConfigureAwait(false);
+                if (reply.Answer is { } heard)
+                {
+                    Hears?.Invoke(heard.Range);
+                }
                 if (reply.Answer is { } answer ? Counts(answer.Range) : !CanHelp(reply.Failure))
                 {
                     return reply.Failure is QuestionFailure.GivenUp ? reply with { LastFailure = last } : reply;

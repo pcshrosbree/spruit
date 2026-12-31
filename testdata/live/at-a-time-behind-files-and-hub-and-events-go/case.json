@@ -1,0 +1,17 @@
+{
+  "about": "The time lies ahead. The files end with event 3, and the hub's newest event is 4, before the time. The read waits. Then 5, 6 and 7 come, and the hub removes everything up to 6 before the receiver gives any of them. The first event that comes is 7. Events may be missing from 5 on, the number behind the hub's newest event at the start, and a gap item says so.",
+  "rules": ["ITEM-13", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives event 7 without a gap item",
+    "Names 4 as the number asked for, the one behind the files",
+    "Names event 4 as the last event known"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:05.500Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:05.500Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 4], "last_given": 4},
+  "steps": [{"arrives": 7, "ages_out": 6}],
+  "lines_at_rest": [0, 2]
+}

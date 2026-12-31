@@ -38,8 +38,8 @@ internal sealed class HubReader
     /// </summary>
     private readonly RepeatedQuestion? _repeated;
 
-    /// <summary>The number of the caller's own first event. 0 if the caller has named none.</summary>
-    private long _own;
+    /// <summary>The number of the caller's own first event. Null if the caller has named none.</summary>
+    private long? _own;
     private readonly RangeQuestion _range;
     private readonly JumpCheck _jumps;
 
@@ -143,7 +143,11 @@ internal sealed class HubReader
         }
         if (start is Start.Newest or Start.AtNumber or Start.AtTime)
         {
-            _repeated = new RepeatedQuestion(access.Question, access.Clock) { Shown = _jumps.Shown };
+            _repeated = new RepeatedQuestion(access.Question, access.Clock)
+            {
+                Shown = _jumps.Shown,
+                Hears = _time is { } atTime ? atTime.Hear : null,
+            };
             _question = new LastingQuestion(_repeated, _range, answerTime, access.Clock);
         }
         if (start is Start.Resume { MergeTime: DateTimeOffset mergeTime })
@@ -187,6 +191,20 @@ internal sealed class HubReader
     /// (decision 0164).
     /// </summary>
     public bool HasNamedOneBefore(long number) => _jumps.Shown.FromStart < number;
+
+    /// <summary>
+    /// At a start at a time: the number that a gap item names as asked for (decision 0165, point 1), if the hub has removed something in front of the files' first event since it was first asked, or has
+    /// named an event of this read there. Null otherwise. Only for a hub that no longer holds anything in front of that event, after <see cref="AskAsync"/>.
+    /// </summary>
+    /// <param name="first">The number of that event.</param>
+    public long? MissingFrom(long first) =>
+        _time is { } start && (start.HasRemovedBefore(first) || HasNamedOneBefore(first)) ? start.Place : null;
+
+    /// <summary>At a start at a time, the caller has files too. To be called before the hub is asked. For the other starts, it does nothing.</summary>
+    /// <param name="before">Their last event before the time. Null if they have none.</param>
+    /// <param name="first">The number of their first event at the time or later. Null if they have none.</param>
+    public void Join(EventFields? before, long? first) =>
+        _time?.Join(before is { Position: { } at, Offset: var offset } ? new Reference(at, offset) : null, first);
 
     /// <summary>
     /// The greatest numbers that the hub's answers have named, also those from <see cref="Remember"/>. For the next reader of the same read (decision 0163). Not to be used while the hub
@@ -345,6 +363,11 @@ internal sealed class HubReader
         {
             _receiver.Place = _time.Begin(answer.Range);
             _from = _time.Place;
+            if (_repeated is not null)
+            {
+                // The question about the time before the first event moves the place no more.
+                _repeated.Hears = null;
+            }
         }
         else if ((_from ?? LivePlace.Behind(answer.Range)) is { } from)
         {
@@ -440,9 +463,11 @@ internal sealed class HubReader
         (long number, EventPosition? position) = _first.GetValueOrDefault();
         // If it can't be read, a break behind it opens here again. What was passed over would then come back too, and look like another event.
         _receiver.Place = HubPlace.At(number);
+        // The caller's own event comes out first if this one lies behind it.
+        long first = _own is { } own && own >= from ? Math.Min(number, own) : number;
         // A gap item that has come out covers all up to this event.
-        bool canMissSome = number > from && !_silence.Steps.Covers;
-        if (!canMissSome && _time is not null && !_silence.Steps.Covers && _jumps.Shown.FromStart < number)
+        bool canMissSome = first > from && !_silence.Steps.Covers;
+        if (!canMissSome && _time is not null && !_silence.Steps.Covers && _jumps.Shown.FromStart < first)
         {
             // The place needs no question, but the hub has named an event of this read in front of it.
             _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
@@ -461,7 +486,7 @@ internal sealed class HubReader
                 _due = LiveFailure.Of(reply);
                 return true;
             }
-            NoteStartGone(from, number, position, range);
+            NoteStartGone(from, first, position, range);
         }
         _from = null;
         return true;
@@ -469,10 +494,10 @@ internal sealed class HubReader
 
     /// <summary>The hub has answered about the time before the first event. If events of the read can have gone there, a gap item says so.</summary>
     /// <param name="from">The number at which the read starts.</param>
-    /// <param name="number">The first event's number.</param>
-    /// <param name="position">The first event. Null if its time can't be used.</param>
+    /// <param name="first">The number of the event that comes out first: this one, or the caller's own.</param>
+    /// <param name="position">The hub's first event. Null if its time can't be used.</param>
     /// <param name="range">The answer, which knows of the first event.</param>
-    private void NoteStartGone(long from, long number, EventPosition? position, PartitionRange range)
+    private void NoteStartGone(long from, long first, EventPosition? position, PartitionRange range)
     {
         if (_repeated is not null)
         {
@@ -481,11 +506,9 @@ internal sealed class HubReader
         }
         ShownNumbers earlier = _jumps.Shown;
         _jumps.Hear(range);
-        // The caller's own event comes out first if this one lies behind it.
-        long first = _own > from ? Math.Min(number, _own) : number;
         // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more. At a start at a time, an event that the hub still holds in front of the first one is
         // from before that time, and so are all in front of it (decision 0165).
-        long leastGone = _time is null ? from : number;
+        long leastGone = _time is null ? from : first;
         // An earlier answer has named an event of this read, and the receiver has gone past it. So that one is gone, whatever this answer says.
         if (earlier.FromStart < first || Math.Max(range.OldestNumber, earlier.Oldest) >= leastGone)
         {

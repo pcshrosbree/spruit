@@ -1,0 +1,16 @@
+{
+  "about": "The time lies before every event that is held. The file begins with event 5, and the hub with 6. The read begins with 5. Whether anything was there before that, nobody can say, and the program has named no event. So no gap item comes.",
+  "rules": ["ITEM-12", "ITEM-19"],
+  "wrong_reader": [
+    "Gives a gap item for what may have been there before 5",
+    "Begins with event 6, the hub's oldest one"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:01.000Z"},
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [6, 7], "last_given": 7},
+  "steps": [],
+  "lines_at_rest": [4]
+}
