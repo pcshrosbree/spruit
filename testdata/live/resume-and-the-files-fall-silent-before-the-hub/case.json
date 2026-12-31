@@ -1,0 +1,17 @@
+{
+  "about": "Neither the files nor the hub hold event 4, the checkpoint's. The files hold 6 and 7, and the hub goes on with 9. The reader remembers 9, and waits for the next file. None comes, so Capture has stalled. The read goes live, and a second gap item says that 8 may be missing.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Goes live right behind event 7, without waiting for the next file",
+    "Forgets event 9, and never notices that Capture has stalled",
+    "Goes on with event 9 without a second gap item"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "first_checkpoint": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [9, 10], "last_given": 10},
+  "steps": [{"time_runs_out": "silence-of-the-files"}],
+  "lines_at_rest": [3, 7]
+}

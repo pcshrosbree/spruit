@@ -1,0 +1,18 @@
+{
+  "about": "The files end before event 4, the checkpoint's. The hub has another event under that number, with a later time. So it isn't the hub that the checkpoint speaks of, and the read ends.",
+  "rules": ["ITEM-17", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on with event 5 of the other hub",
+    "Gives event 4 of the other hub",
+    "Waits for the files to come as far as event 4"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "first_checkpoint": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T10:00:04.028Z"}
+}

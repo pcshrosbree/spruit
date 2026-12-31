@@ -329,6 +329,9 @@ class Model:
 
     def comes_to(self, event):
         """The reader is at this event: it is one that it remembers, or it passes one or both of those."""
+        for known in (self.remembered, self.searched):
+            same = not known or known["seq"] != event["seq"] or event["enqueued"] in (None, known["enqueued"])
+            need(same, "the model has no rule for another event under the number of a remembered one")
         known = [e["seq"] for e in (self.remembered, self.searched) if e]
         if any(seq < event["seq"] for seq in known):
             need(self.had, "the model has no rule for a remembered event before the first one")
@@ -580,19 +583,53 @@ class Model:
         if self.least is not None:
             self.files_from_a_number()
             return
-        need(kind in ("earliest", "after_event"), "the model has no rule for this start in the files")
-        if kind == "earliest" and not self.files:
-            return
-        ahead = self.files
         if kind == "after_event":
-            numbers = [event["seq"] for event in self.files]
-            need(value["seq"] in numbers[:-1], "the files hold the checkpoint's event, and a later one")
-            place = numbers.index(value["seq"])
-            need(self.named(self.files[place]) == self.named(value), "the files hold the checkpoint's own event")
-            ahead = self.files[place + 1 :]
-        need(ahead, "the files hold an event")
-        if kind == "earliest" and self.held and not self.files_begin(ahead[0]):
+            self.files_from_a_checkpoint(value)
             return
+        need(kind == "earliest", "the model has no rule for this start in the files")
+        if not self.files:
+            return
+        if self.held and not self.files_begin(self.files[0]):
+            return
+        self.give_files(self.files)
+
+    def files_from_a_checkpoint(self, known):
+        """A resume after an event: the files are searched first, and the hub is asked if they lack it (decision 0177)."""
+        ahead = [event for event in self.files if event["seq"] > known["seq"]]
+        own = [event for event in self.files if event["seq"] == known["seq"]]
+        if own and ahead:
+            need(own[0]["enqueued"] == known["enqueued"], "the model has no rule for another event in the files")
+            if own[0]["offset"] != known["offset"]:
+                self.gap_item("position-unproven", known, ahead[0])
+            self.give_files(ahead)
+            return
+        self.after = known["seq"]
+        place = next((seq for seq in self.held if seq >= known["seq"]), None)
+        need(place is not None, "the model has no rule for a hub that brings nothing at such a resume")
+        what, first = self.found(place)
+        need(what == "event", "the model has no rule for a first event of the hub with such a fault")
+        if own:
+            need(self.named(own[0]) == self.named(known) == self.named(first), "both hold the checkpoint's own event")
+            return
+        next_one = ahead[0] if ahead else None
+        is_old = next_one and (moment(known["enqueued"]) - moment(next_one["enqueued"])).total_seconds() > 10
+        if first["seq"] == known["seq"]:
+            if self.confirm(known) and not is_old:
+                self.remembered = next_one
+            return
+        if is_old:
+            # Its number is higher, but it is from another history.
+            self.gap_item("position-mismatch", known, None)
+            self.other = self.named(next_one)
+            self.end("position-mismatch")
+            return
+        if next_one is None or first["seq"] < next_one["seq"]:
+            self.gap, self.remembered = ("live-position-missing", known, None), next_one
+            return
+        same = first["seq"] > next_one["seq"] or self.named(first) == self.named(next_one)
+        need(same, "the model has no rule for two events under one number")
+        self.gap = ("files-position-missing", known, None)
+        self.remembered = first if first["seq"] > next_one["seq"] else None
         self.give_files(ahead)
 
     def files_from_a_number(self):
