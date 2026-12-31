@@ -2,9 +2,11 @@
 //!
 //! What follows from an answer stands in `steps.rs`. This has the times: how long the hub is asked, how often, and when it is left alone.
 
-use std::pin::Pin;
+use std::pin::{Pin, pin};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use tokio::task::unconstrained;
 use tokio::time::Instant;
 
 use super::hub_question::{AfterNoRange, HubQuestion, NoRange};
@@ -34,15 +36,20 @@ pub(super) struct JumpCheck {
 
 /// What all answers of the read have named so far, also those that were too old to decide anything. They can still show a loss.
 #[derive(Default)]
-struct Heard {
+pub(super) struct Heard {
     greatest_oldest: Option<i64>,
     greatest_newest: Option<i64>,
 }
 
 impl Heard {
-    fn takes(&mut self, oldest: i64, newest: i64) {
-        self.greatest_oldest = self.greatest_oldest.max(Some(oldest));
-        self.greatest_newest = self.greatest_newest.max(Some(newest));
+    /// Gives the number of the newest event, if there has been one.
+    fn takes(&mut self, range: &PartitionRange) -> Option<i64> {
+        let PartitionRange::HadEvents { oldest, newest, .. } = range else {
+            return None;
+        };
+        self.greatest_oldest = self.greatest_oldest.max(Some(*oldest));
+        self.greatest_newest = self.greatest_newest.max(Some(*newest));
+        Some(*newest)
     }
 }
 
@@ -55,6 +62,11 @@ impl JumpCheck {
             heard: Heard::default(),
             question: None,
         }
+    }
+
+    /// Where the answers to other questions of the read go too.
+    pub(super) fn heard(&mut self) -> &mut Heard {
+        &mut self.heard
     }
 
     /// More messages are about to come. An answer from before can't show that nothing is missing among them.
@@ -81,10 +93,19 @@ impl JumpCheck {
             return Ok(Known::NotProven);
         }
         let question =
-            (self.question).get_or_insert_with(|| RepeatedQuestion::begins(hub, greatest()));
+            (self.question).get_or_insert_with(|| RepeatedQuestion::begins(hub, Some(greatest())));
         let outcome = question.ends(hub, self.answer_time, &mut self.heard).await;
         self.question = None;
-        let known = outcome?;
+        let known = match outcome? {
+            Some(Useful {
+                range: PartitionRange::HadEvents { oldest, .. },
+                named_before,
+            }) => Known::Answered {
+                oldest: self.heard.greatest_oldest.unwrap_or(oldest),
+                named_before,
+            },
+            Some(_) | None => Known::NotProven,
+        };
         if known == Known::NotProven {
             self.unproven_since = Some(Instant::now());
         }
@@ -92,11 +113,18 @@ impl JumpCheck {
     }
 }
 
+/// An answer that helps.
+pub(super) struct Useful {
+    pub(super) range: PartitionRange,
+    /// The greatest newest number of the answers before it.
+    named_before: Option<i64>,
+}
+
 /// One question that is asked until an answer helps, or none can.
-struct RepeatedQuestion {
+pub(super) struct RepeatedQuestion {
     /// The number that an answer has to reach. The event with it is in hand, so a lower answer is older than that event, and doesn't say
-    /// what the hub had removed by then.
-    reach: i64,
+    /// what the hub had removed by then. Without such a number, each answer helps as it is.
+    reach: Option<i64>,
     /// When the first try went out.
     began: Instant,
     /// When the last one did.
@@ -106,7 +134,7 @@ struct RepeatedQuestion {
 }
 
 impl RepeatedQuestion {
-    fn begins(hub: &impl HubQuestion, reach: i64) -> Self {
+    pub(super) fn begins(hub: &impl HubQuestion, reach: Option<i64>) -> Self {
         let now = Instant::now();
         Self {
             reach,
@@ -116,18 +144,47 @@ impl RepeatedQuestion {
         }
     }
 
-    async fn ends(
+    /// Nobody needs an answer any more. One that is there by now is still heard, and no other question goes out.
+    ///
+    /// # Errors
+    ///
+    /// The question had failed in a way that ends the read.
+    pub(super) fn gives_up(self, heard: &mut Heard) -> Result<(), NoRange> {
+        let Some(answer) = self.answer else {
+            return Ok(());
+        };
+        // One look, also if the task has used up its turn. Nobody waits for more, so nobody has to be woken.
+        let look = pin!(unconstrained(answer)).poll(&mut Context::from_waker(Waker::noop()));
+        let Poll::Ready(there) = look else {
+            return Ok(());
+        };
+        match there {
+            Ok(range) => {
+                heard.takes(&range);
+                Ok(())
+            }
+            Err(why) if why.then() == AfterNoRange::EndTheRead => Err(why),
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// The answer that helps. `None` if there is none within the answer time, or none can come. If the future is dropped, the question goes on.
+    ///
+    /// # Errors
+    ///
+    /// The read has to end with this.
+    pub(super) async fn ends(
         &mut self,
         hub: &impl HubQuestion,
         answer_time: Duration,
         heard: &mut Heard,
-    ) -> Result<Known, NoRange> {
+    ) -> Result<Option<Useful>, NoRange> {
         loop {
             let Some(answer) = &mut self.answer else {
                 tokio::select! {
                     // If both are over, no other question goes out.
                     biased;
-                    () = passes(self.began, answer_time) => return Ok(Known::NotProven),
+                    () = passes(self.began, answer_time) => return Ok(None),
                     () = passes(self.last_try, BETWEEN_TWO_QUESTIONS) => {}
                 }
                 self.last_try = Instant::now();
@@ -138,27 +195,28 @@ impl RepeatedQuestion {
                 // An answer that is there counts, however late the program looks.
                 biased;
                 answer = answer.as_mut() => answer,
-                () = passes(self.began, answer_time) => return Ok(Known::NotProven),
+                () = passes(self.began, answer_time) => return Ok(None),
             };
             self.answer = None;
             match answer {
-                Ok(PartitionRange::HadEvents { oldest, newest, .. }) => {
+                Ok(range) => {
                     // This answer goes past every jump, so it must not cover up what one before it has named inside.
                     let named_before = heard.greatest_newest;
-                    heard.takes(oldest, newest);
-                    // One that names less than an answer before it is older than that one.
-                    let is_older = named_before.is_some_and(|named| newest < named);
-                    if newest >= self.reach && !is_older {
-                        return Ok(Known::Answered {
-                            oldest: heard.greatest_oldest.unwrap_or(oldest),
+                    let newest = heard.takes(&range);
+                    let helps = self.reach.is_none_or(|reach| {
+                        // One that names less than an answer before it is older than that one.
+                        newest.is_some_and(|newest| newest >= reach && Some(newest) >= named_before)
+                    });
+                    if helps {
+                        return Ok(Some(Useful {
+                            range,
                             named_before,
-                        });
+                        }));
                     }
                 }
-                Ok(PartitionRange::NeverHadAnEvent) => {}
                 Err(why) => match why.then() {
                     AfterNoRange::AskAgain => {}
-                    AfterNoRange::GiveUp => return Ok(Known::NotProven),
+                    AfterNoRange::GiveUp => return Ok(None),
                     AfterNoRange::EndTheRead => return Err(why),
                 },
             }

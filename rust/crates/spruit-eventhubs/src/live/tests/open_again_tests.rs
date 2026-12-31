@@ -13,6 +13,7 @@ use super::strategies::{Noting, asking, at_once};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::live::hub::{Condition, EndingKind, Place, Step};
+use crate::live::hub_question::NoRange;
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::steps::LiveStart;
 use crate::partition::resume::Side;
@@ -596,7 +597,7 @@ async fn the_merge_time_goes_on_over_a_break() {
     );
 }
 
-/// An open receiver without the last event is a failed try, once its answer time is over. That runs anew for each receiver.
+/// An open receiver without the last event is a failed try once its answer time is over, if the hub doesn't say why. That runs anew for each receiver.
 #[tokio::test(start_paused = true)]
 async fn a_receiver_that_does_not_give_the_last_event_is_a_failed_try() {
     let (hub, _) = read_behind(HandsOver::All, 0..3);
@@ -606,6 +607,7 @@ async fn a_receiver_that_does_not_give_the_last_event_is_a_failed_try() {
     words_of(&mut read);
     assert_eq!(strategy.heard(), "?0 Answered");
     hub.removes_up_to(2);
+    hub.is_told_to_say(std::iter::repeat_n(Err(NoRange::NotFound), 3));
     breaks(&hub);
     assert_eq!(words_of(&mut read), "");
     for tries in 1..4 {

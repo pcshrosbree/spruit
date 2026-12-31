@@ -418,6 +418,9 @@ where
                 {
                     self.misses(missing);
                 } else {
+                    if gap.reason == GapReason::LivePositionMissing && gap.next_found.is_none() {
+                        self.remembered.is_covered();
+                    }
                     self.ready.push_back(Ok(JoinedItem::Gap(gap)));
                 }
                 return;

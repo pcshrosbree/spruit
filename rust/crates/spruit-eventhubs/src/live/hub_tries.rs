@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::silence::SilenceTime;
 use crate::retry::owed::OwedEnd;
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{PanicPayload, SharedPanic, caught, next_request_number};
@@ -37,6 +38,8 @@ pub(crate) struct HubAccess {
     pub(crate) limit: Option<Duration>,
     /// Whether a token and the host's name have ever worked for this hub.
     pub(crate) memory: Arc<StorageMemory>,
+    /// How long a receiver may bring nothing before the hub is asked why.
+    pub(crate) silence: SilenceTime,
 }
 
 impl fmt::Debug for HubAccess {
@@ -133,9 +136,14 @@ impl HubTries {
     /// Goes on until something is to be opened or waited for. Asked again with nothing in between, it says the same, and a wait has less left. So a
     /// caller that gives up and comes back loses no try, and begins none twice.
     pub(super) fn next(&mut self) -> NextTry {
+        self.begins();
+        self.goes_on()
+    }
+
+    /// A receiver is needed, and the time for all tries runs from here on. If it runs already, nothing changes.
+    pub(super) fn begins(&mut self) {
         let limit = self.access.limit;
         self.request.get_or_insert_with(|| OpenRequest::new(limit));
-        self.goes_on()
     }
 
     fn goes_on(&mut self) -> NextTry {
@@ -180,6 +188,13 @@ impl HubTries {
     pub(super) fn stands_still(&mut self) {
         if let Some(request) = &mut self.request {
             request.clock.stands_still();
+        }
+    }
+
+    /// The read lets go of a receiver at its place and needs another one, but no try has failed. If one is under way, it goes on, and so does its time.
+    pub(super) fn runs_on(&mut self) {
+        if let Some(request) = &mut self.request {
+            request.clock.runs_on();
         }
     }
 
@@ -241,6 +256,12 @@ impl HubTries {
         let clock = &self.request.as_ref()?.clock;
         let limit = clock.limit?;
         Some((clock.runs_since?, limit.saturating_sub(clock.ran)))
+    }
+
+    /// Whether the time for all tries is over.
+    pub(super) fn has_no_time(&self) -> bool {
+        self.end()
+            .is_some_and(|(since, length)| since.elapsed() >= length)
     }
 
     /// What the strategy has panicked with, if that is the end. Nobody hears of a panic that came after another end.

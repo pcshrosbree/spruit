@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::live::hub_tries::{HubAccess, USUAL_LIMIT};
+use crate::live::silence::SilenceTime;
 use crate::retry::backoff::Backoff;
 use crate::retry::programs_own::Shared;
 use crate::retry::strategy::RetryStrategy;
@@ -29,7 +30,13 @@ pub(crate) fn asking(
         strategy: Shared::of(strategy),
         limit,
         memory: Arc::default(),
+        silence: silence(Duration::MAX),
     }
+}
+
+/// The hub is asked after so long, to the moment.
+pub(crate) fn silence(time: Duration) -> SilenceTime {
+    SilenceTime { time, share: || 0 }
 }
 
 /// A call of the strategy.
@@ -61,6 +68,11 @@ impl Noting {
         let strategy = Arc::<Self>::default();
         strategy.0.lock().unwrap().waits = waits.into_iter().collect();
         strategy
+    }
+
+    /// It allows no other try once this one has failed.
+    pub(crate) fn gives_up_next(&self) {
+        self.0.lock().unwrap().waits.push_back(None);
     }
 
     pub(crate) fn says_no(&self, times: usize) {

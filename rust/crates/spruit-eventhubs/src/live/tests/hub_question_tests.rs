@@ -5,7 +5,8 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use super::live_read_tests::gets;
-use super::stand_in::questions::{Answer, range};
+use super::messages::time_of;
+use super::stand_in::questions::{Answer, range_at};
 use super::stand_in::{HandsOver, StandIn};
 use crate::live::hub_question::{AfterNoRange, HubQuestion, NoRange};
 use crate::question::PartitionRange;
@@ -66,10 +67,10 @@ fn a_question_goes_on_while_nobody_looks_and_ends_when_it_is_dropped() {
     hub.answers_questions();
     // The answer has come, and what happens behind it doesn't change it.
     hub.removes_up_to(4);
-    assert_eq!(now(question), Poll::Ready(range(3, 5)));
-    assert_eq!(now(hub.asks()), Poll::Ready(range(5, 5)));
+    assert_eq!(now(question), Poll::Ready(range_at(3, 5, time_of(5))));
+    assert_eq!(now(hub.asks()), Poll::Ready(range_at(5, 5, time_of(5))));
     hub.removes_up_to(5);
-    assert_eq!(now(hub.asks()), Poll::Ready(range(5, 5)));
+    assert_eq!(now(hub.asks()), Poll::Ready(range_at(5, 5, time_of(5))));
 
     hub.answers_no_question();
     drop(hub.asks());
@@ -119,7 +120,7 @@ fn a_layer_can_stand_around_a_question() {
     let inner = StandIn::new(HandsOver::All, 1);
     gets(&inner, 3..6);
     for (fault, answer, asked) in [
-        (Fault::None, Poll::Ready(range(3, 5)), 1),
+        (Fault::None, Poll::Ready(range_at(3, 5, time_of(5))), 1),
         (Fault::Wait, Poll::Pending, 1),
         (Fault::Refuse, Poll::Ready(Err(NoRange::TooBusy)), 1),
         (

@@ -8,15 +8,17 @@ use std::pin::pin;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::time::{Instant, timeout_at};
 
 use super::bytes::hex;
 use super::speaking_hub::{SpeakingHub, WithAnswers, good_tokens, looks, settles};
 use super::stand_in::{HandsOver, StandIn};
-use super::strategies::at_once;
+use super::strategies::{at_once, silence};
 use crate::canonical_form::{cases, json_of, milliseconds, reference, written, written_gap};
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, HubPartition, Room};
 use crate::live::hub_question::HubQuestion;
+use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
@@ -24,7 +26,7 @@ use crate::partition::Item;
 use crate::partition::resume::Side;
 
 /// The cases that no run plays yet because of their start: the reader first has to ask the hub, or to look for the event.
-const LEFT_OUT: [&str; 33] = [
+const LEFT_OUT: [&str; 36] = [
     "a-start-that-has-gone-before-a-missing-time",
     "a-start-that-has-gone-before-a-wrong-offset",
     "a-start-that-has-gone-before-an-unreadable-message",
@@ -46,6 +48,8 @@ const LEFT_OUT: [&str; 33] = [
     "at-a-time",
     "at-a-time-ahead",
     "at-a-time-ahead-and-events-go",
+    "at-a-time-and-earlier-events-go",
+    "at-a-time-and-everything-goes",
     "at-a-time-before-everything",
     "at-a-time-on-a-partition-without-events",
     "at-an-offset",
@@ -53,6 +57,7 @@ const LEFT_OUT: [&str; 33] = [
     "at-an-offset-with-its-number",
     "at-the-next-number",
     "newest",
+    "newest-and-everything-goes",
     "newest-on-a-partition-without-events",
     "newest-when-events-go-while-the-reader-waits",
     "newest-when-every-event-has-gone",
@@ -60,11 +65,16 @@ const LEFT_OUT: [&str; 33] = [
     "right-after-a-number-that-has-gone",
 ];
 
-/// Whether the reader notices in the case that the hub has been silent for long (decision 0166). It can't do that yet, so no run plays such a case.
-fn needs_a_clock(asked: &Value) -> bool {
-    let mut steps = asked["steps"].as_array().unwrap().iter();
-    steps.any(|step| step.get("time_runs_out").is_some())
-}
+/// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
+const TIMED: [(&str, usize, usize); 7] = [
+    ("a-quiet-partition", 0, 2),
+    ("everything-goes-and-nothing-follows", 1, 2),
+    ("everything-goes-behind-a-first-unreadable-message", 1, 1),
+    ("everything-goes-twice-and-one-gap-item", 2, 2),
+    ("resume-at-an-event-that-has-gone-and-nothing-follows", 1, 1),
+    ("the-link-breaks-and-everything-goes", 0, 1),
+    ("the-link-breaks-on-a-quiet-partition", 0, 1),
+];
 
 /// So often the receiver ends in the case.
 pub(crate) fn breaks(asked: &Value) -> usize {
@@ -120,6 +130,12 @@ impl Hub {
             hub.arrives(newest);
         }
         let last_given = state["last_given"].as_i64().unwrap();
+        if state["holds"].is_null()
+            && let Some((number, message)) =
+                hub.to_come.iter().find(|(number, _)| *number == last_given)
+        {
+            hub.stand_in.has_had(*number, message);
+        }
         hub.stand_in.has_given(last_given);
         // Those that it held have gone to it. It gets none that it has removed.
         hub.to_come.retain(|(number, _)| *number > last_given);
@@ -193,26 +209,50 @@ pub(super) async fn takes<P: HubPartition<Receiver: 'static> + HubQuestion>(
         let Some(next) = looks(pin!(read.next())).await else {
             return true;
         };
-        match next {
-            None => return false,
-            Some(Ok(Item::Gap(gap))) => lines.push(written_gap(&gap)),
-            Some(Ok(Item::Events(events))) => {
-                let before = lines.len();
-                for event in events.events() {
-                    let mut line = written(event, asked["include_offset"].as_bool().unwrap());
-                    line["event"]["origin"] = json!("live");
-                    lines.push(line);
-                }
-                assert!(lines.len() > before, "a batch is empty");
-            }
-            Some(Err(error)) => {
-                if let LiveReadError::PositionMismatch(events) = &error {
-                    assert!(events.found == reference(&asked["other_event"]));
-                }
-                lines.push(json!({ "end": { "error": error_name(&error) } }));
-            }
+        if !notes(next, asked, lines) {
+            return false;
         }
     }
+}
+
+/// The same, but the program waits for so long.
+async fn waits<P: HubPartition<Receiver: 'static> + HubQuestion>(
+    read: &mut LiveRead<P>,
+    asked: &Value,
+    lines: &mut Vec<Value>,
+    time: Duration,
+) -> bool {
+    let end = Instant::now() + time;
+    while let Ok(next) = timeout_at(end, read.next()).await {
+        if !notes(next, asked, lines) {
+            return false;
+        }
+    }
+    takes(read, asked, lines).await
+}
+
+/// Writes down what has come. Whether the read goes on.
+fn notes(next: Option<Result<Item, LiveReadError>>, asked: &Value, lines: &mut Vec<Value>) -> bool {
+    match next {
+        None => return false,
+        Some(Ok(Item::Gap(gap))) => lines.push(written_gap(&gap)),
+        Some(Ok(Item::Events(events))) => {
+            let before = lines.len();
+            for event in events.events() {
+                let mut line = written(event, asked["include_offset"].as_bool().unwrap());
+                line["event"]["origin"] = json!("live");
+                lines.push(line);
+            }
+            assert!(lines.len() > before, "a batch is empty");
+        }
+        Some(Err(error)) => {
+            if let LiveReadError::PositionMismatch(events) = &error {
+                assert!(events.found == reference(&asked["other_event"]));
+            }
+            lines.push(json!({ "end": { "error": error_name(&error) } }));
+        }
+    }
+    true
 }
 
 async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
@@ -225,9 +265,19 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let limit = Limits::default().max_map_entries;
     let start = start_of(asked).unwrap();
-    let answer_time = Duration::from_secs(10);
+    let (answer_time, silence_time) = (Duration::from_secs(10), Duration::from_secs(60));
     let partition = partition(&hub.stand_in);
-    let mut read = LiveRead::new(partition, start, limit, answer_time, at_once());
+    let access = HubAccess {
+        silence: silence(silence_time),
+        ..at_once()
+    };
+    let mut read = LiveRead::new(partition, start, limit, answer_time, access);
+    let timed = TIMED.iter().find(|(case, ..)| folder.ends_with(case));
+    assert_eq!(
+        timed.is_some(),
+        asked["steps"].to_string().contains("time_runs_out")
+    );
+    let &(_, looks, questions) = timed.unwrap_or(&("", 0, 0));
     let mut lines = Vec::new();
     let mut at_rest = Vec::new();
     let mut rests = takes(&mut read, asked, &mut lines).await;
@@ -237,8 +287,20 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         let Some(step) = steps.next() else {
             break;
         };
-        hub.does(step);
-        rests = takes(&mut read, asked, &mut lines).await;
+        let Some(time) = step.get("time_runs_out") else {
+            hub.does(step);
+            rests = takes(&mut read, asked, &mut lines).await;
+            continue;
+        };
+        let before = hub.stand_in.openings();
+        rests = match time.as_str().unwrap() {
+            "silence-of-the-live-link" => waits(&mut read, asked, &mut lines, silence_time).await,
+            "answer-time" => waits(&mut read, asked, &mut lines, answer_time).await,
+            other => panic!("{other}"),
+        };
+        if rests && hub.stand_in.openings() > before {
+            rests = waits(&mut read, asked, &mut lines, answer_time).await;
+        }
     }
     assert!(steps.next().is_none(), "{name}: the read ended too early");
     let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();
@@ -248,14 +310,18 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         .collect();
     assert_eq!(lines, expected, "{name}");
     assert_eq!(json!(at_rest), asked["lines_at_rest"], "{name}");
-    let openings = u64::try_from(1 + breaks(asked)).unwrap();
+    let openings = u64::try_from(1 + breaks(asked) + looks).unwrap();
     assert_eq!(hub.stand_in.openings(), openings, "{name}");
+    if timed.is_some() {
+        // The others can have asked at a jump.
+        assert_eq!(hub.stand_in.questions(), questions, "{name}");
+    }
     settles().await;
     // If the read has ended by itself, nothing waits until the program lets go of it.
     assert_eq!(hub.stand_in.still_open(), usize::from(rests), "{name}");
 }
 
-/// The clock of the runtime stands still, so a read that waited for it would rest too early.
+/// The clock of the runtime goes on only where a case says so. A read that waited for it elsewhere would rest too early.
 #[tokio::test(start_paused = true)]
 async fn the_cases_with_the_hub_alone_give_their_streams() {
     let mut played = 0;
@@ -263,7 +329,7 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     for folder in cases("live") {
         let asked = json_of(&folder.join("case.json"));
         let name = folder.file_name().unwrap().to_str().unwrap();
-        if asked.get("files").is_some() || needs_a_clock(&asked) {
+        if asked.get("files").is_some() {
             continue;
         }
         if start_of(&asked).is_none() {
@@ -289,5 +355,5 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
     }
     assert_eq!(left_out, LEFT_OUT.map(str::to_owned).into());
     // So that cases cannot get lost.
-    assert!(played >= 53, "{played}");
+    assert!(played >= 60, "{played}");
 }

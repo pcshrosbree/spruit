@@ -15,12 +15,14 @@ use super::speaking_hub::{WithAnswers, looks};
 use super::stand_in::{HandsOver, StandIn, StandInReceiver};
 use super::strategies::{Call, Noting, asking, usual};
 use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step};
+use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::{HubAccess, HubTries, NextTry};
 use crate::live::live_read::{LiveRead, LiveReadError, Trouble};
 use crate::live::reader::LiveError;
 use crate::live::steps::LiveStart;
-use crate::retry::RetryFailure;
 use crate::retry::steps::{EndReason, RequestEnd};
+use crate::retry::strategy::RetryStrategy;
+use crate::retry::{RetryContext, RetryFailure, TryResult};
 
 const ANSWER_TIME: Duration = Duration::from_secs(10);
 const SECOND: Duration = Duration::from_secs(1);
@@ -180,6 +182,8 @@ async fn the_limit_runs_until_the_place_is_proven() {
     let (hub, mut read) = with(&strategy, Some(25 * SECOND));
     assert_eq!(words_of(&mut read), "0 ");
     hub.removes_up_to(0);
+    // An answer could say that the partition is only quiet.
+    hub.is_told_to_say([Err(NoRange::NotFound), Err(NoRange::NotFound)]);
     breaks(&hub);
     for _ in 0..24 {
         assert_eq!(words_of(&mut read), "");
@@ -209,6 +213,7 @@ async fn the_error_says_that_the_last_event_did_not_come_again() {
     let (hub, mut read) = with(&strategy, None);
     assert_eq!(words_of(&mut read), "0 ");
     hub.removes_up_to(0);
+    hub.is_told_to_say([Err(NoRange::NotFound)]);
     breaks(&hub);
     assert_eq!(words_of(&mut read), "");
     time::advance(ANSWER_TIME).await;
@@ -764,4 +769,70 @@ async fn tries_without_a_wait_leave_the_program_its_turn() {
     assert!(call(&mut read).is_none());
     let openings = hub.openings();
     assert!(openings > 1 && openings < 1_000, "{openings}");
+}
+
+/// How the tries have ended stands in the error, for whoever reads it.
+#[tokio::test(start_paused = true)]
+async fn the_words_of_an_error_say_why_there_is_no_other_try() {
+    let no_token = (EndingKind::NoToken, Step::SigningIn, None);
+    let now = Some(Duration::ZERO);
+    for (waits, failure, words) in [
+        (vec![None], BUSY, "the retry strategy allowed no try"),
+        (vec![now, None], BUSY, "the retry strategy gave up"),
+        (
+            vec![now, Some(60 * SECOND)],
+            BUSY,
+            "the next wait was too long for the time that was left",
+        ),
+        (
+            vec![now],
+            no_token,
+            "there is no other try after such a failure",
+        ),
+    ] {
+        let (hub, mut read) = with(&Noting::waiting(waits), Some(60 * SECOND));
+        hub.fails_openings([failure]);
+        let error = all(&mut read).1.unwrap().to_string();
+        assert!(error.contains(words), "{error}");
+    }
+}
+
+/// A strategy of the program's can hold a secret, and its own text can show it.
+#[tokio::test(start_paused = true)]
+async fn no_debug_text_shows_the_strategy() {
+    #[derive(Debug)]
+    struct Secret {
+        _key: &'static str,
+    }
+
+    impl RetryStrategy for Secret {
+        fn wait_before(&self, _: &RetryContext) -> Option<Duration> {
+            Some(Duration::ZERO)
+        }
+
+        fn may_send(&self, _: &RetryContext) -> bool {
+            true
+        }
+
+        fn ended(&self, _: &RetryContext, _: TryResult) {}
+    }
+
+    let strategy = Arc::new(Secret { _key: "hush" });
+    assert!(format!("{strategy:?}").contains("hush"));
+    let access = asking(strategy, Some(60 * SECOND));
+    let mut tries = HubTries::new(access.clone());
+    let before = format!("{tries:?}");
+    assert_eq!(tries.next(), NextTry::Opens);
+    let read = reads(&StandIn::new(HandsOver::All, 10), access.clone());
+    for text in [
+        format!("{access:?}"),
+        before,
+        format!("{tries:?}"),
+        format!("{read:?}"),
+    ] {
+        assert!(text.contains(".."), "{text}");
+        assert!(!text.contains("hush") && !text.contains("Secret"), "{text}");
+    }
+    assert!(format!("{access:?}").contains("60s"));
+    assert!(format!("{tries:?}").contains("Send"));
 }
