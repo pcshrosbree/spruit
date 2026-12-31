@@ -360,6 +360,7 @@ internal sealed class FilesSteps<TError>
             AskAgain(later);
             return;
         }
+        Found = _offset is null ? null : found;
         EndSearch();
         // What the search has passed over is compared with nothing.
         _isFirst = false;
@@ -572,6 +573,9 @@ internal sealed class FilesSteps<TError>
     /// The event before the start that the search for a number has met last. If no event of the files has the number or a greater one, it is their last event. Null if it has met none.
     /// </summary>
     public EventFields? LastPassed { get; private set; }
+
+    /// <summary>The event that the search for an offset has found, also if the read starts behind it. Null before that, and for the other starts.</summary>
+    public EventFields? Found { get; private set; }
 
     private void EndSearch()
     {

@@ -256,8 +256,8 @@ class Model:
         self.least, self.gap, self.over = None, None, False
         self.other, self.rests = None, []
         self.search = {}  # What the error for an offset that is not found has to say.
-        # An event that the search for an offset, or a check that failed, has found in the hub.
-        self.remembered = None
+        # An event that a check that failed has found in the hub, and one that the search for an offset has (decision 0172).
+        self.remembered, self.searched = None, None
         self.stays = False  # The files have run out, and the read waits for the next one.
         # What the reader makes of each message, and the last event that it has reported as unreadable.
         self.read = {seq: read_messages.read(message(event)) for seq, event in self.hub.items()}
@@ -326,12 +326,15 @@ class Model:
         self.over = True
 
     def comes_to(self, event):
-        """The reader is at this event: it is the one that it remembers, or it passes that one."""
-        if self.remembered and event["seq"] >= self.remembered["seq"]:
-            if event["seq"] > self.remembered["seq"]:
-                need(self.had, "the model has no rule for a remembered event before the first one")
-                self.gap_item("known-event-missing", self.had, event)
+        """The reader is at this event: it is one that it remembers, or it passes one or both of those."""
+        known = [e["seq"] for e in (self.remembered, self.searched) if e]
+        if any(seq < event["seq"] for seq in known):
+            need(self.had, "the model has no rule for a remembered event before the first one")
+            self.gap_item("known-event-missing", self.had, event)
+        if self.remembered and self.remembered["seq"] <= event["seq"]:
             self.remembered = None
+        if self.searched and self.searched["seq"] <= event["seq"]:
+            self.searched = None
 
     def give(self, event, origin):
         self.comes_to(event)
@@ -483,7 +486,7 @@ class Model:
         need(event["seq"] < other["seq"], "the model has a rule only if the hub gave a later event")
         same = all(self.named(e) == self.named(other) for e in self.files if e["seq"] == other["seq"])
         need(same, "the model has no rule for another event under the number of the hub's")
-        self.remembered = other
+        self.searched = other
         if not at:
             self.first = {"after_undelivered_event": self.named(event)}
         self.give_files(self.files[self.files.index(event) + (not at) :])
@@ -686,7 +689,10 @@ class Model:
         before = [event["seq"] for event in (self.reference, self.reported) if event]
         if not before or self.gap or seq <= max(before) + 1 or self.held[0] <= max(before):
             return
-        need(not self.remembered, "the model has no rule for a lost place while an event is remembered")
+        need(
+            not (self.remembered or self.searched),
+            "the model has no rule for a lost place while an event is remembered",
+        )
         need(
             max(before) not in [event["seq"] for event in self.files],
             "the model has no rule for the way back to the files",

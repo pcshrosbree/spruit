@@ -396,9 +396,14 @@ internal sealed class StandInPartition(HubStandIn hub)
             ? number
             : throw new InvalidOperationException("No run shows a start at a number that no event has had.");
 
-    private long NumberOf(string? offset) =>
-        _events.Find(one => string.Equals(one.Offset, offset, StringComparison.Ordinal))?.Number
-        ?? throw new InvalidOperationException("The stand-in knows the offsets of its own events only.");
+    /// <summary>The number of the event with this offset. Offsets can come again: the first event that the hub still has goes before those that have gone.</summary>
+    private long NumberOf(string? offset)
+    {
+        bool HasIt(HeldEvent one) => string.Equals(one.Offset, offset, StringComparison.Ordinal);
+        int held = _events.FindIndex(_oldest, HasIt);
+        return (held < 0 ? _events.Find(HasIt) : _events[held])?.Number
+            ?? throw new InvalidOperationException("The stand-in knows the offsets of its own events only.");
+    }
 }
 
 /// <summary>A receiver of the stand-in. Everything in it happens under the hub's lock.</summary>

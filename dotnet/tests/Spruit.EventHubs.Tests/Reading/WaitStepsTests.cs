@@ -59,6 +59,74 @@ public sealed class WaitStepsTests
         ShouldWait(steps, 10);
     }
 
+    /// <summary>The search for an offset didn't ask for the files' last event. So what it met holds back no check, until a check has found a later event itself.</summary>
+    [Fact]
+    public void Met_InTheSearchForAnOffset_HoldsBackNoCheckUntilOneHasFoundALaterEvent()
+    {
+        WaitSteps steps = new(s_times);
+        steps.Met(At(5));
+        steps.NothingNew();
+        (steps.Step, steps.Searched).ShouldBe((WaitStep.Check, At(5)));
+
+        steps.FoundNothing();
+        WaitWithListings(steps, 2);
+        ShouldWait(steps, 5);
+        steps.Passed(Seconds(5), isWaiting: true);
+        (steps.Step, steps.Searched).ShouldBe((WaitStep.Check, At(5)));
+
+        steps.FoundLater(At(5));
+        steps.Step.ShouldBe(WaitStep.Wait);
+    }
+
+    /// <summary>The search met event 5, and a check found another one. Each of the two is forgotten by itself, once the read has come to it.</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void Given_ACheckHasFoundAnotherEventThanTheSearch_ForgetsEachWhenItIsReached(long found)
+    {
+        WaitSteps steps = new(s_times);
+        steps.Met(At(5));
+        steps.NothingNew();
+        steps.FoundLater(At(found));
+        (steps.Searched, steps.Remembered).ShouldBe((At(5), At(found)));
+
+        steps.Given(Math.Min(5, found));
+        (steps.Searched, steps.Remembered).ShouldBe(found == 4 ? (At(5), null) : (null, At(6)));
+
+        steps.Given(6);
+        (steps.Searched, steps.Remembered).ShouldBe((null, null));
+    }
+
+    /// <summary>What the search met shows that the hub is ahead. So the silence of the files counts, also if no check ever gets an answer.</summary>
+    [Fact]
+    public void Passed_OnlyTheSearchHasMetALaterEvent_IsSilence()
+    {
+        WaitSteps steps = new(s_times with { Silence = Seconds(14) });
+        steps.Met(At(5));
+        steps.NothingNew();
+        steps.FoundNothing();
+
+        WaitWithListings(steps, 1);
+        ShouldWait(steps, 4);
+        steps.Passed(Seconds(4), isWaiting: true);
+        steps.NothingNew();
+
+        steps.Step.ShouldBe(WaitStep.Switch);
+    }
+
+    /// <summary>A hub that disagrees doesn't order its events among those of the read, so what the search met there counts no longer.</summary>
+    [Fact]
+    public void FoundAnother_AfterTheSearchHasMetAnEvent_ForgetsIt()
+    {
+        WaitSteps steps = new(s_times);
+        steps.Met(At(5));
+        steps.NothingNew();
+
+        steps.FoundAnother();
+
+        steps.Searched.ShouldBeNull();
+    }
+
     [Fact]
     public void FoundNothing_TheHubWasSilent_IsAskedAgainAfterTheInterval()
     {

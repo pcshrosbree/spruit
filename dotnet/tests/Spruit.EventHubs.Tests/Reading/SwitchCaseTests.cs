@@ -15,7 +15,7 @@ using Xunit;
 namespace Spruit.EventHubs.Tests.Reading;
 
 /// <summary>
-/// The shared live cases (<c>testdata/live</c>) that read files first from the earliest event, a number or the newest event, as whole streams. The files come from a server of our own, and the hub is a stand-in. Every
+/// The shared live cases (<c>testdata/live</c>) that read files first, as whole streams. The files come from a server of our own, and the hub is a stand-in. Every
 /// case of the folder is played here or in <see cref="LiveCaseTests"/>, or is named here with the reason.
 /// </summary>
 public sealed class SwitchCaseTests
@@ -23,17 +23,15 @@ public sealed class SwitchCaseTests
     /// <summary>So that cases cannot get lost. There can be more.</summary>
     private const int AtLeast = 103;
 
-    private const string NeedsAnotherStart = "a start at an offset or at an event, in a read with files";
+    private const string NeedsAnotherStart = "a start at an event, in a read with files";
+    private const string NeedsAGapInABlock = "a gap item in the middle of a block";
+    private const string NeedsAGapInAFile = "a gap item between two blocks of one file";
     private const string NeedsLiveFirst = "a read that prefers the hub";
 
     private static readonly Dictionary<string, string> s_notPlayed = new(StringComparer.Ordinal)
     {
-        ["after-an-offset-that-the-hub-gives-to-another-event"] = NeedsAnotherStart,
-        ["an-offset-that-neither-hub-nor-file-has"] = NeedsAnotherStart,
-        ["at-an-offset-and-the-file-lacks-the-hubs-other-event"] = NeedsAnotherStart,
-        ["at-an-offset-and-the-hubs-other-event-is-unreadable"] = NeedsAnotherStart,
-        ["at-an-offset-that-the-hub-gives-to-another-event"] = NeedsAnotherStart,
-        ["at-an-offset-that-the-hub-has-removed"] = NeedsAnotherStart,
+        ["at-an-offset-and-a-check-finds-another-event"] = NeedsAGapInAFile,
+        ["at-an-offset-and-the-file-lacks-the-hubs-other-event"] = NeedsAGapInABlock,
         ["live-first-and-both-hold-the-start"] = NeedsLiveFirst,
         ["live-first-and-the-hub-lacks-the-start"] = NeedsLiveFirst,
         ["resume-in-the-files-and-caught-up"] = NeedsAnotherStart,
@@ -56,7 +54,9 @@ public sealed class SwitchCaseTests
             is "earliest"
                 or "newest"
                 or "at_sequence_number"
-                or "after_sequence_number";
+                or "after_sequence_number"
+                or "at_offset"
+                or "after_offset";
 
     [Fact]
     public void Cases_AllOfTheFolder_ArePlayedOrNamedWithAReason()
@@ -99,9 +99,19 @@ public sealed class SwitchCaseTests
         bool holdsAny = holds.ValueKind is not JsonValueKind.Null;
         long oldest = holdsAny ? holds[0].GetInt64() : 0;
         HubStandIn hub = new();
-        // What has gone before its oldest event isn't there at all, so that each lower number counts as one that has gone.
+        bool isAtOffset =
+            LiveCaseTests.StartOf(LiveCaseTests.JsonOf(folder, "case.json")) is Start.AtOffset or Start.AfterOffset;
+        // What has gone before its oldest event isn't there at all, so that each lower number counts as one that has gone. Only a start at an offset needs that event itself.
         hub.Partition()
-            .Arrive([.. LiveCaseTests.EventsOf(folder).Where(one => one.Number >= oldest && one.Number <= newest)]);
+            .Arrive([
+                .. LiveCaseTests
+                    .EventsOf(folder)
+                    .Where(one => (isAtOffset || one.Number >= oldest) && one.Number <= newest),
+            ]);
+        if (isAtOffset)
+        {
+            hub.Partition().AgeOut(oldest - 1);
+        }
         if (!holdsAny)
         {
             hub.Partition().AgeOut(newest);
@@ -317,9 +327,10 @@ public sealed class SwitchCaseTests
         JsonNode.Parse(File.ReadLines(Path.Combine(folder, "expected.jsonl")).Last())?["end"] is not null;
 
     private static string NameOf(PartitionFailure failure) =>
-        failure.Beginnings is not null || failure.Behind is not null || failure.Hub?.Mismatch is not null
+        failure.Offset is not null ? "offset-not-found"
+        : failure.Beginnings is not null || failure.Behind is not null || failure.Hub?.Mismatch is not null
             ? "position-mismatch"
-            : $"{failure}";
+        : $"{failure}";
 
     /// <summary>The error names both events: the files' own one, and the hub's as the case has it.</summary>
     private static void CheckFailure(PartitionFailure failure, string folder, JsonElement question)
@@ -327,6 +338,13 @@ public sealed class SwitchCaseTests
         Reference? other = question.TryGetProperty("other_event", out JsonElement found)
             ? LiveCaseTests.ReferenceOf(found)
             : null;
+        if (failure.Offset is { } offset)
+        {
+            offset.Files.UnreadCount.ShouldBe(question.GetProperty("unread").GetArrayLength());
+            JsonElement number = question.GetProperty("other_number");
+            offset.OtherNumber.ShouldBe(number.ValueKind is JsonValueKind.Number ? number.GetInt64() : null);
+            return;
+        }
         Reference[] events =
         [
             .. LiveCaseTests

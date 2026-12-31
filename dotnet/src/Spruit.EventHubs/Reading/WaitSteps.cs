@@ -60,11 +60,17 @@ internal sealed class WaitSteps(WaitTimes times)
     /// <summary>The lowest event behind the last one that a failed check has found in the hub. Null if the read has come to it, or past it.</summary>
     public EventPosition? Remembered { get; private set; }
 
+    /// <summary>
+    /// The event that the search for an offset has met in the hub, until the read has come to it, or past it. The hub was not asked for the last event then, so it can still have
+    /// it, and this one holds back no check. A check's own find doesn't take its place: both stay due (decision 0172).
+    /// </summary>
+    public EventPosition? Searched { get; private set; }
+
     /// <summary>The hub has another event under the number of the last one, and no check has found the last one there since (ITEM-18, "A mismatch").</summary>
     public bool Disagrees { get; private set; }
 
     /// <summary>The hub is ahead of the files, or seems to be.</summary>
-    private bool IsAhead => Remembered is not null || Disagrees;
+    private bool IsAhead => Remembered is not null || Searched is not null || Disagrees;
 
     /// <summary>Time has gone by.</summary>
     /// <param name="time">How much.</param>
@@ -98,13 +104,18 @@ internal sealed class WaitSteps(WaitTimes times)
         {
             Remembered = null;
         }
+        if (last >= Searched?.SequenceNumber)
+        {
+            Searched = null;
+        }
         Decide();
     }
 
-    /// <summary>The program gets the remembered event, or a gap item that covers it.</summary>
-    public void Settled()
+    /// <summary>The program gets this event of the hub, or a gap item that covers it.</summary>
+    public void Settled(EventPosition known)
     {
-        Remembered = null;
+        Remembered = Remembered == known ? null : Remembered;
+        Searched = Searched == known ? null : Searched;
         Decide();
     }
 
@@ -117,6 +128,9 @@ internal sealed class WaitSteps(WaitTimes times)
         Step = WaitStep.Wait;
         Decide();
     }
+
+    /// <summary>The search for an offset has met this event in the hub, and the files have the one of the start in front of it (ITEM-19).</summary>
+    public void Met(EventPosition later) => Searched = later;
 
     /// <summary>A check has not found the last event, but a later one.</summary>
     public void FoundLater(EventPosition later)
@@ -145,7 +159,7 @@ internal sealed class WaitSteps(WaitTimes times)
     public void FoundAnother()
     {
         Disagrees = true;
-        Remembered = null;
+        (Remembered, Searched) = (null, null);
         _sinceCheck = 0;
         Decide();
     }

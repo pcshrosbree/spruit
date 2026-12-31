@@ -82,6 +82,9 @@ internal sealed class StorageFilesReader(
     /// </summary>
     public EventFields? LastBefore => _steps.LastPassed;
 
+    /// <summary>The event at whose offset the read starts, or behind it. Null until it is found, and for the other starts.</summary>
+    public EventFields? Found => _steps.Found;
+
     /// <summary>Why the read ended, after <see cref="PartitionItem.Failed"/>.</summary>
     public StorageFilesFailure? Failure { get; private set; }
 

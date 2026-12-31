@@ -263,7 +263,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     with the lowest sequence number among the events later than the reference that the check found. Other events that it may have seen in the check do not
     count. Before the stream yields an event later than the remembered one, without having yielded that one, it yields a gap
     item with the reason `known-event-missing`, unless another gap item covers that break. The reader
-    forgets the event when the stream has yielded it, or a later one.
+    forgets the event when the stream has yielded it, or a later one. After a start at an offset there can be two such events of the hub: the one that the search has found (ITEM-19), and the one that a check has found. The reader remembers both, and all this holds for each of them ([decision 0172](../docs/decisions/0172-a-check-of-the-hub-after-the-search-for-an-offset.md)). One gap item can cover both.
   - *What a gap item covers:* the events between its bounds. One with no *next found* covers everything up to
     the next event that the stream yields or reports as unreadable. No other gap item is yielded for what one covers, whatever check finds it. For a mismatch, see "A mismatch" below. The one for a probable match covers nothing, and the one for an unreadable event covers that event alone. Neither of these two suspends the evidence of a stall. And no other gap item takes the place of one that is due for an unreadable event.
   - *Evidence of a stall.* A remembered event of the hub counts as a later event in the hub for
@@ -274,7 +274,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
     interval has passed since it ended, whether or not the stream has
     yielded anything since. When the reader has gone from live to the files, by a switch or before its first event, no check is due before the stream has yielded an event from there
     (decision 0053, point 6). A check that is due is made before the stream yields another event. Until one is due, the
-    stream goes on.
+    stream goes on. An event that the reader remembers only from the search for an offset (ITEM-19) holds back no check: that search did not ask for the reference, so it does not show that the hub lacks it ([decision 0172](../docs/decisions/0172-a-check-of-the-hub-after-the-search-for-an-offset.md)).
   - An event with the reference's sequence number and another enqueued time is not a failed check
     of this kind ("A mismatch" below).
 
@@ -349,7 +349,7 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   - *When it is found,* the other origin has to hold the reference. If it does, the stream goes on there. For a stalled link, a new receiver that returns the reference is enough. If the
     other origin does not hold it, or gives no answer within the answer time, the stream ends with an error.
   - *While it lasts,* every check that the other rules ask for is made there as usual, at a forced switch and for "A lost place" too. A check that finds the reference ends the disagreement, and the
-    other rules go on from there. Until then the reader yields and remembers no event of that origin, and forgets one that it remembered. For choosing where to go on, the origin counts as
+    other rules go on from there. Until then the reader yields and remembers no event of that origin, and forgets what it remembered of it. For choosing where to go on, the origin counts as
     holding no later event, and a later event in the files is no sign of a stalled link. Another mismatch found there changes nothing. The next check by choice is due as after one that found no later event.
   - *If `files-stalled` triggers,* the check of the hub is made as usual. If the hub disagrees after it, newly or still, the stream ends with an error and no mode change. The hub's newest
     sequence number counts for that trigger even while the hub disagrees.
