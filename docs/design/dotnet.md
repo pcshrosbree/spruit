@@ -44,9 +44,9 @@
 - A receiver for one partition is built and not yet exposed. It has read from a real hub in [one run on Azure](../../spikes/results/first-read-run.md). Each one has a connection of its own for now, and after a break the read tries to open another one. That has met only the hub of our own tests.
 - For a start at the newest event, at a number or at a time, the reader asks the hub over HTTPS how far the partition goes. That is built and not yet exposed. The other way, over AMQP, is designed and not built
   ([decision 0077](../decisions/0077-how-the-reader-asks-the-hub.md)).
-- At a jump in the numbers of a live read, the reader normally asks the hub whether it has removed events there, before the next event comes out. That is built and not yet exposed. Going back to the files after such a loss is designed and not built
-  ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)).
-- If a live read hears nothing for its silence time, the reader asks the hub for its newest event, and normally looks again at its place if that is a later one. That is built and not yet exposed. Looking into the files then is designed and not built
+- At a jump in the numbers of a live read, the reader normally asks the hub whether it has removed events there, before the next event comes out. That is built and not yet exposed. After such a loss, a read of files and hub can go back to the files. That is built and not yet exposed too
+  (decisions [0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md) and [0186](../decisions/0186-the-look-into-the-files-at-a-lost-place.md)).
+- If a live read hears nothing for its silence time, the reader asks the hub for its newest event, and normally looks again at its place if that is a later one. That is built and not yet exposed. If this shows that the hub no longer has the read's last event, a read of files and hub can go back to the files. To look into the files because of the silence alone is designed and not built
   ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)).
 
 ## Tokens
