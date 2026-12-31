@@ -18,8 +18,10 @@ use super::file_part::{FilePart, NotAsked};
 use super::list_page::{Entry, WhichPage};
 use crate::names::format::{FormatFault, NameFormat};
 use crate::names::listing::Listing;
-use crate::names::partition_names::{NameKind, PartitionNames};
+use crate::names::partition_names::{FileOrder, NameKind, PartitionNames};
+use crate::partition::file_source::{Asked, FileList, FileSource};
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
+use crate::partition::new_files::{FileInTheList, FileVersion};
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{NoRuntime, Request, RequestError, Sender, next_request_number, start};
 use crate::retry::strategy::RetryStrategy;
@@ -48,6 +50,21 @@ pub(crate) struct WhichFiles<'w> {
     pub(crate) partition: &'w str,
 }
 
+/// The same for a read that goes on and asks again later.
+#[derive(Clone)]
+pub(crate) struct TheseFiles {
+    pub(crate) format: String,
+    pub(crate) namespace: String,
+    pub(crate) hub: String,
+    pub(crate) partition: String,
+}
+
+/// The files of one partition in storage.
+pub(crate) struct FilesInStorage {
+    storage: Arc<Storage>,
+    which: TheseFiles,
+}
+
 /// What the requests for them share.
 pub(crate) struct Storage {
     pub(crate) container: Container,
@@ -60,6 +77,8 @@ pub(crate) struct Storage {
 /// The files, in the order in which they are read.
 pub(crate) struct PartitionFiles {
     files: Vec<Fetched>,
+    /// The list that they are from.
+    pub(crate) list: FileList,
     /// How many pages the list had.
     pub(crate) pages: usize,
     /// How many names in the list are almost those of the partition's files.
@@ -108,10 +127,57 @@ struct Listed {
     almost_fit: usize,
 }
 
-/// What is known of a file before its bytes are asked for.
+/// A file of the list, before its bytes are asked for.
+#[derive(Clone)]
+pub(crate) struct ListedEntry {
+    entry: Entry,
+    /// Storage has said by now that none of its bytes can be had.
+    unavailable: Option<Unavailable>,
+}
+
+/// The files of the partition by one list.
+pub(crate) struct WholeList {
+    /// In the order in which they are read, without the folders.
+    pub(crate) files: FileList,
+    pages: usize,
+    almost_fit: usize,
+}
+
+/// What a file of the list needs.
 enum Planned {
     Ask(FilePart),
     Unavailable(Unavailable),
+}
+
+#[cfg(test)]
+impl ListedEntry {
+    pub(crate) fn for_a_test(name: &str, length: usize) -> Self {
+        Self {
+            entry: Entry {
+                name: name.to_owned(),
+                length: u64::try_from(length).ok(),
+                etag: None,
+                is_archived: false,
+            },
+            unavailable: None,
+        }
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.entry.name
+    }
+}
+
+impl ListedEntry {
+    fn plan(&self) -> Result<Planned, NotAsked> {
+        Ok(if self.entry.is_archived {
+            Planned::Unavailable(Unavailable::InArchiveTier)
+        } else if let Some(why) = self.unavailable {
+            Planned::Unavailable(why)
+        } else {
+            Planned::Ask(FilePart::whole(&self.entry)?)
+        })
+    }
 }
 
 impl PartitionFiles {
@@ -133,6 +199,32 @@ impl<'f> From<&'f Fetched> for ListedFile<'f> {
     }
 }
 
+impl FilesInStorage {
+    pub(crate) fn new(storage: Arc<Storage>, which: TheseFiles) -> Self {
+        Self { storage, which }
+    }
+}
+
+impl FileSource for FilesInStorage {
+    fn lists(&self) -> Asked<FileList> {
+        let (storage, which) = (Arc::clone(&self.storage), self.which.clone());
+        Box::pin(async move {
+            let which = WhichFiles {
+                format: &which.format,
+                namespace: &which.namespace,
+                hub: &which.hub,
+                partition: &which.partition,
+            };
+            Ok(storage.list_of(which).await?.files)
+        })
+    }
+
+    fn fetches(&self, file: ListedEntry) -> Asked<Result<Vec<u8>, Unavailable>> {
+        let storage = Arc::clone(&self.storage);
+        Box::pin(async move { storage.fetch(&file).await })
+    }
+}
+
 impl Storage {
     /// Lists the files and fetches each, one after the other. A file that has changed since, is gone or is in the archive tier is there without its bytes: the
     /// reader has the rules for it. Every other failure ends this with an error, and then no event comes out, also none of the files before it.
@@ -140,6 +232,37 @@ impl Storage {
         &self,
         which: WhichFiles<'_>,
     ) -> Result<PartitionFiles, NotFetched> {
+        let list = self.list_of(which).await?;
+        // All bounds come before the first byte of a file is asked for.
+        let (mut planned, mut bytes) = (Vec::new(), 0_u64);
+        for file in &list.files {
+            let plan = file.file.plan()?;
+            if let Planned::Ask(part) = &plan {
+                bytes = bytes.saturating_add(part.length);
+            }
+            planned.push((file.name.clone(), plan));
+        }
+        if bytes > MOST_BYTES {
+            return Err(NotFetched::TooManyBytes {
+                bytes,
+                most: MOST_BYTES,
+            });
+        }
+        let mut files = Vec::new();
+        for (name, plan) in planned {
+            let content = self.fetches(plan).await?;
+            files.push(Fetched { name, content });
+        }
+        Ok(PartitionFiles {
+            files,
+            list: list.files,
+            pages: list.pages,
+            almost_fit: list.almost_fit,
+        })
+    }
+
+    /// Lists the files, and fetches none. It asks storage about each entry that can be a folder, at every list anew.
+    pub(crate) async fn list_of(&self, which: WhichFiles<'_>) -> Result<WholeList, NotFetched> {
         let names = || {
             let format = NameFormat::new(which.format, which.namespace, which.hub)?;
             Ok::<_, NotFetched>(PartitionNames::new(format, which.partition))
@@ -149,23 +272,20 @@ impl Storage {
             pages,
             almost_fit,
         } = self.lists(&names()?).await?;
-        let planned = self.plans(&entries, names()?).await?;
-        let mut files = Vec::new();
-        for (name, planned) in planned {
-            let content = match planned {
-                Planned::Unavailable(why) => Err(why),
-                Planned::Ask(part) => self.fetches(part).await?,
-            };
-            files.push(Fetched {
-                name: name.to_owned(),
-                content,
-            });
-        }
-        Ok(PartitionFiles {
+        let files = self.sorts_out(entries, names()?).await?;
+        Ok(WholeList {
             files,
             pages,
             almost_fit,
         })
+    }
+
+    /// All bytes of one file, in the version that was listed, or why none can be had.
+    pub(crate) async fn fetch(
+        &self,
+        file: &ListedEntry,
+    ) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
+        self.fetches(file.plan()?).await
     }
 
     /// Asks for all names in the container. To ask only for those with the partition's own beginning comes with the reader's list.
@@ -217,15 +337,15 @@ impl Storage {
         }
     }
 
-    /// Leaves the folders out, brings the files into their order, and looks at all bounds before the first byte of a file is asked for.
-    async fn plans<'e>(
+    /// Leaves the folders out, and brings the files into their order.
+    async fn sorts_out(
         &self,
-        entries: &'e [Entry],
+        entries: Vec<Entry>,
         names: PartitionNames,
-    ) -> Result<Vec<(&'e str, Planned)>, NotFetched> {
+    ) -> Result<Vec<FileInTheList<ListedEntry>>, NotFetched> {
         let mut listing = Listing::new(names);
         let mut unavailable = BTreeMap::new();
-        for entry in entries {
+        for entry in &entries {
             let (_, is_in_doubt) = listing.add(&entry.name, entry.length);
             if !is_in_doubt {
                 continue;
@@ -241,33 +361,33 @@ impl Storage {
                 }
             }
         }
-        let (mut planned, mut bytes) = (Vec::new(), 0_u64);
-        for (name, place) in listing.files() {
+        let mut files = Vec::new();
+        for (file, place) in listing.files_in_order() {
             // Each file has its place in the list. If one hadn't, its events would be missing without a word.
             let entry = entries
                 .get(place)
                 .ok_or(NotFetched::Request(RequestError::SpruitIsAtFault))?;
-            let what = if entry.is_archived {
-                Planned::Unavailable(Unavailable::InArchiveTier)
-            } else if let Some(why) = unavailable.get(name) {
-                Planned::Unavailable(*why)
-            } else {
-                let part = FilePart::whole(entry)?;
-                bytes = bytes.saturating_add(part.length);
-                Planned::Ask(part)
-            };
-            planned.push((name, what));
-        }
-        if bytes > MOST_BYTES {
-            return Err(NotFetched::TooManyBytes {
-                bytes,
-                most: MOST_BYTES,
+            files.push(FileInTheList {
+                name: entry.name.clone(),
+                order: FileOrder::from(file),
+                version: FileVersion {
+                    etag: entry.etag.clone(),
+                    length: entry.length,
+                },
+                file: ListedEntry {
+                    entry: entry.clone(),
+                    unavailable: unavailable.get(entry.name.as_str()).copied(),
+                },
             });
         }
-        Ok(planned)
+        Ok(files)
     }
 
-    async fn fetches(&self, part: FilePart) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
+    async fn fetches(&self, plan: Planned) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
+        let part = match plan {
+            Planned::Unavailable(why) => return Ok(Err(why)),
+            Planned::Ask(part) => part,
+        };
         let file = PartSender::asking(self.container.clone(), part);
         match self.asks(RequestKind::ReadFile, file).await? {
             Ok(bytes) => Ok(Ok(bytes)),

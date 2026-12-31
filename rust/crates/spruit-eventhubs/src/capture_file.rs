@@ -81,8 +81,24 @@ impl<'f> CaptureFile<'f> {
 
     /// The same for a read that goes on in other files, and so keeps its state itself.
     pub(crate) fn events(&self) -> FileEvents<'f> {
-        let reader = BlockReader::new(self.header.framing, self.schema, self.limits);
-        FileEvents::new(self.file, reader)
+        FileEvents::new(self.file, self.reader())
+    }
+
+    /// The same as [`open_with`](Self::open_with) and [`events`](Self::events) for bytes that go once the file is over.
+    #[cfg_attr(
+        not(feature = "storage"),
+        expect(dead_code, reason = "only a read that lists files again keeps them so")
+    )]
+    pub(crate) fn events_of(
+        bytes: Vec<u8>,
+        limits: Limits,
+    ) -> Result<FileEvents<'static>, ReadError> {
+        let reader = CaptureFile::open_with(&bytes, limits)?.reader();
+        Ok(FileEvents::with_its_own(bytes, reader))
+    }
+
+    fn reader(&self) -> BlockReader {
+        BlockReader::new(self.header.framing, self.schema, self.limits)
     }
 }
 

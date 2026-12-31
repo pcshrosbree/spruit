@@ -38,10 +38,12 @@ use crate::live::steps::LiveStart;
 use crate::partition::Item;
 use crate::partition::files_error::FilesError;
 use crate::partition::joined_read::JoinedReadError;
+use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::listed_file::{Content, ListedFile};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::Reference;
 use crate::partition::tests::numbered;
+use crate::partition::tests::shelf::Shelf;
 use crate::question::PartitionRange;
 use crate::retry::run::{SharedPanic, caught};
 use crate::retry::steps::{EndReason, RequestEnd};
@@ -108,7 +110,7 @@ impl Trial {
     /// Reads until so many items have come. Without a number, until the read ends by itself.
     async fn goes(
         &mut self,
-        files: Option<MemoryRead<'_>>,
+        files: Option<(MemoryRead<'_>, LaterFiles)>,
         start: FirstHubStart<'_>,
         most: Option<usize>,
     ) -> FirstHubOutcome {
@@ -241,7 +243,11 @@ async fn the_files_and_the_hub_give_one_stream() {
     let mut trial = Trial::with(beside(&file, [4]));
     let files = MemoryRead::from_the_earliest(&listed, Limits::default());
     let outcome = trial
-        .goes(Some(files), FirstHubStart::Earliest, Some(5))
+        .goes(
+            Some((files, Shelf::with(&listed).later())),
+            FirstHubStart::Earliest,
+            Some(5),
+        )
         .await;
     assert_eq!(
         trial.items,
@@ -399,7 +405,14 @@ impl Trial {
             drop(stopped.await);
         };
         let start = LiveStart::Earliest;
-        reads(self.partition_over(dial), Some(files), start, each, stops).await
+        reads(
+            self.partition_over(dial),
+            Some((files, Shelf::with(&listed).later())),
+            start,
+            each,
+            stops,
+        )
+        .await
     }
 }
 

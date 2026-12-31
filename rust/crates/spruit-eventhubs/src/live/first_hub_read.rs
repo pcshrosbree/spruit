@@ -35,7 +35,10 @@ use crate::date_clock::since_1970;
 use crate::event::EventHubsEvent;
 use crate::event::position::EventPosition;
 use crate::event::time;
+use crate::names::format::DEFAULT;
 use crate::partition::Item;
+use crate::partition::behind_the_files::WaitTimes;
+use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::{Reference, Side};
@@ -43,6 +46,7 @@ use crate::question::PartitionRange;
 use crate::retry::backoff::Backoff;
 use crate::retry::programs_own::Shared;
 use crate::storage::first_read::{FirstReadError, FirstReadSource, files_of, kind_of, storage_of};
+use crate::storage::partition_files::{FilesInStorage, TheseFiles};
 use crate::storage::token_keeper::TokenKeeper;
 
 /// So many messages and bytes wait at most. They are this trial's own.
@@ -55,6 +59,12 @@ const ANSWER_TIME: Duration = Duration::from_secs(10);
 
 /// The specification leaves the value open.
 const CHECK_INTERVAL: Duration = Duration::from_millis(11_500);
+
+/// So is this one. Each listing goes over the whole container.
+const LISTING_INTERVAL: Duration = Duration::from_secs(10);
+
+/// And this one. It leaves room for the longest window that Capture can have, a quarter of an hour, and for the file behind it (decision 0067).
+const SILENCE_OF_THE_FILES: Duration = Duration::from_secs(1_200);
 
 /// Which partition of which hub to read.
 #[derive(Clone, Copy)]
@@ -250,6 +260,7 @@ impl From<&JoinedReadError> for FirstHubEnd {
     fn from(error: &JoinedReadError) -> Self {
         match error {
             JoinedReadError::Files(error) => Self::of(format!("files: {}", kind_of(error))),
+            JoinedReadError::Storage(_) => Self::of("files: not listed or fetched"),
             JoinedReadError::Hub(error) => Self::from(error),
             JoinedReadError::NoAnswer { trouble, .. } => Self::of_the_tries("no-answer", *trouble),
             JoinedReadError::TwoEvents { .. }
@@ -347,18 +358,27 @@ pub async fn first_joined_read(
     {
         return ended_at_once(FirstHubEnd::of("two-partitions"));
     }
-    let fetched = match storage_of(files.container, credential) {
-        Ok(storage) => files_of(&storage, files).await,
-        Err(error) => Err(error),
+    let storage = match storage_of(files.container, credential) {
+        Ok(storage) => Arc::new(storage),
+        Err(error) => return ended_at_once(error.into()),
     };
-    match fetched {
-        Ok(fetched) => {
-            let listed = fetched.listed();
-            let files = MemoryRead::from_the_earliest(&listed, Limits::default());
-            reads(hub, Some(files), LiveStart::Earliest, each, stop).await
-        }
-        Err(error) => ended_at_once(error.into()),
-    }
+    let fetched = match files_of(&storage, files).await {
+        Ok(fetched) => fetched,
+        Err(error) => return ended_at_once(error.into()),
+    };
+    let which = TheseFiles {
+        format: DEFAULT.to_owned(),
+        namespace: files.namespace.to_owned(),
+        hub: files.hub.to_owned(),
+        partition: files.partition.to_owned(),
+    };
+    let limits = Limits::default();
+    let source = Box::new(FilesInStorage::new(storage, which));
+    let later = LaterFiles::new(source, &fetched.list, limits);
+    let listed = fetched.listed();
+    let files = MemoryRead::from_the_earliest(&listed, limits);
+    let start = LiveStart::Earliest;
+    reads(hub, Some((files, later)), start, each, stop).await
 }
 
 fn ended_at_once(end: FirstHubEnd) -> FirstHubOutcome {
@@ -532,7 +552,7 @@ where
 /// The same for a hub in a test. Without `files`, it is a read of the hub alone, and `start` says where that begins.
 pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
     hub: TrialPartition<D, Q>,
-    files: Option<MemoryRead<'_>>,
+    files: Option<(MemoryRead<'_>, LaterFiles)>,
     start: LiveStart,
     mut each: impl FnMut(FirstHubItem<'_>),
     stop: impl Future<Output = ()>,
@@ -540,7 +560,7 @@ pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
     let connections = Arc::clone(&hub.connections);
     let max_map_entries = Limits::default().max_map_entries;
     let mut outcome = FirstHubOutcome {
-        files: files.as_ref().map_or(0, MemoryRead::file_count),
+        files: files.as_ref().map_or(0, |(files, _)| files.file_count()),
         ..FirstHubOutcome::default()
     };
     // What a program gets that sets nothing.
@@ -558,13 +578,18 @@ pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
             ANSWER_TIME,
             access,
         ))),
-        Some(files) => Read::OfBoth(Box::new(JoinedRead::new(
+        Some((files, later)) => Read::OfBoth(Box::new(JoinedRead::new(
             files,
+            later,
             hub,
             max_map_entries,
             JoinedTimes {
                 answer: ANSWER_TIME,
-                check_interval: CHECK_INTERVAL,
+                waits: WaitTimes {
+                    listing_interval: LISTING_INTERVAL,
+                    check_interval: CHECK_INTERVAL,
+                    silence: SILENCE_OF_THE_FILES,
+                },
             },
             access,
         ))),

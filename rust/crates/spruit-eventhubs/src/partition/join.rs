@@ -74,6 +74,15 @@ pub(super) enum Known {
     Number(i64),
 }
 
+impl Known {
+    pub(super) fn number(self) -> i64 {
+        match self {
+            Self::Event(event) => event.sequence_number,
+            Self::Number(number) => number,
+        }
+    }
+}
+
 impl Remembered {
     pub(super) fn new(event: EventPosition) -> Self {
         Self {
@@ -96,6 +105,20 @@ impl Remembered {
             Known::Event(event) => Some(event),
             Known::Number(_) => None,
         }
+    }
+
+    /// From here on, it is this event. The one before is forgotten.
+    pub(super) fn is(&mut self, event: EventPosition) {
+        *self = Self::new(event);
+    }
+
+    /// The same for one whose time can't be used.
+    pub(super) fn is_known_by_its_number(&mut self, number: i64) {
+        *self = Self::by_its_number(number);
+    }
+
+    pub(super) fn is_forgotten(&mut self) {
+        *self = Self::default();
     }
 
     /// Whether there is one that the stream hasn't come to.

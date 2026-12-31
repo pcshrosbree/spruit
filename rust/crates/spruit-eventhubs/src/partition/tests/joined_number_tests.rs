@@ -14,6 +14,7 @@ use tokio::time::{Instant, timeout_at};
 
 use super::Files;
 use super::made_files::FileMaker;
+use super::shelf::Shelf;
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Place, Step};
@@ -27,7 +28,9 @@ use crate::live::tests::stand_in::questions::{Answer, range, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn};
 use crate::live::tests::strategies::{Call, Noting, asking, silence};
 use crate::partition::FilesRead;
+use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::join::{Look, look};
+use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
 use crate::partition::listed_file::ListedFile;
 use crate::partition::search::Start;
@@ -37,7 +40,11 @@ pub(super) const ANSWER_TIME: Duration = Duration::from_secs(10);
 /// How long the read waits in these tests.
 pub(super) const TIMES: JoinedTimes = JoinedTimes {
     answer: ANSWER_TIME,
-    check_interval: Duration::from_secs(12),
+    waits: WaitTimes {
+        listing_interval: Duration::from_secs(1),
+        check_interval: Duration::from_secs(12),
+        silence: Duration::from_secs(30),
+    },
 };
 pub(super) const SECOND: Duration = Duration::from_secs(1);
 const SILENCE: Duration = Duration::from_secs(60);
@@ -49,6 +56,7 @@ const BUSY: Answer = Err(NoRange::TooBusy);
 
 pub(super) struct Stage {
     pub(super) hub: StandIn,
+    pub(super) shelf: Shelf,
     pub(super) read: JoinedRead<'static, StandIn>,
     pub(super) strategy: Arc<Noting>,
     /// The last error.
@@ -76,10 +84,10 @@ impl Stage {
         let files = blocks
             .into_iter()
             .map(|blocks| json!({ "blocks": blocks, "fault": null }));
-        Self::reads(files, [oldest, newest], |files, hub, access| {
+        Self::reads(files, [oldest, newest], |files, later, hub, access| {
             let files = FilesRead::new(files, Start::AtNumber(number), Limits::default());
             let start = SoughtStart::at(Some(number)).unwrap();
-            JoinedRead::at_a_number(files, start, hub, 10, TIMES, access)
+            JoinedRead::at_a_number(files, later, start, hub, 10, TIMES, access)
         })
     }
 
@@ -89,6 +97,7 @@ impl Stage {
         [oldest, newest]: [i64; 2],
         read: impl FnOnce(
             &'static [ListedFile<'static>],
+            LaterFiles,
             StandIn,
             HubAccess,
         ) -> JoinedRead<'static, StandIn>,
@@ -108,9 +117,11 @@ impl Stage {
             silence: silence(SILENCE),
             ..asking(Arc::clone(&strategy), None)
         };
-        let read = read(listed, hub.clone(), access);
+        let shelf = Shelf::with(listed);
+        let read = read(listed, shelf.later(), hub.clone(), access);
         Self {
             hub,
+            shelf,
             read,
             strategy,
             error: None,
@@ -133,7 +144,11 @@ impl Stage {
                 }
             };
             match next {
-                None | Some(None) => return words,
+                None => return words,
+                Some(None) => {
+                    assert!(self.error.is_some(), "the read has ended without a word");
+                    return words;
+                }
                 Some(Some(Ok(item))) => written(&item, &mut words),
                 Some(Some(Err(error))) => {
                     let debug = format!("{error:?}, {error}");
@@ -192,6 +207,7 @@ pub(super) fn written(item: &JoinedItem, words: &mut String) {
 fn kind_of(error: &JoinedReadError) -> &'static str {
     match error {
         JoinedReadError::Files(_) => "files",
+        JoinedReadError::Storage(_) => "storage",
         JoinedReadError::Hub(LiveReadError::NotStarted { .. }) => "not-started",
         JoinedReadError::Hub(LiveReadError::Message(_)) => "hubs-event",
         JoinedReadError::Hub(LiveReadError::StrategyPanicked(_)) => "panic",
@@ -212,12 +228,12 @@ fn names(oldest: i64, newest: i64) -> Answer {
     range_at(oldest, newest, time_of(newest))
 }
 
-/// The hub has named an event 8, and has removed it since. The files may have it by now, but only a new read looks for new ones.
+/// The hub has named an event 8, and has removed it since. The files can still bring it, but not for ever.
 #[tokio::test(start_paused = true)]
-async fn a_read_that_has_heard_of_a_later_event_does_not_stay_behind_the_files() {
+async fn a_read_that_has_heard_of_a_later_event_does_not_stay_behind_the_files_for_ever() {
     for (newest, expected) in [(8, "5f 6f hub-lacks-the-last"), (6, "5f 6f ")] {
         let mut stage = Stage::new(3, &[&[5, 6]], [newest + 1, newest]);
-        let words = stage.waits(ANSWER_TIME * 4).await;
+        let words = stage.waits(ANSWER_TIME * 8).await;
         assert!(words.ends_with(expected), "{words}");
     }
 }
@@ -228,10 +244,9 @@ async fn what_the_hub_said_at_the_start_counts_behind_the_files_too() {
     let mut stage = Stage::new(3, &[&[5, 6]], [9, 8]);
     let words = stage.waits(ANSWER_TIME - SECOND).await;
     assert!(words.ends_with("5f 6f "), "{words}");
-    let openings = stage.hub.openings();
-    stage.says((0..20).map(|_| names(6, 6)));
-    assert_eq!(stage.waits(ANSWER_TIME * 2).await, "no-answer");
-    assert_eq!(stage.hub.openings(), openings);
+    stage.says((0..100).map(|_| names(6, 6)));
+    // Each check asks again and again for its whole answer time, since the answers are too old.
+    assert_eq!(stage.waits(ANSWER_TIME * 12).await, "hub-lacks-the-last");
 }
 
 /// The reader can't use the time of this message.
@@ -831,7 +846,8 @@ async fn an_event_of_the_hub_that_cannot_be_used_does_not_hold_up_that_of_the_fi
                 let mut stage = Stage::new(3, files, [6, 7]);
                 stage.hub.holds_another(6, six.clone());
                 stage.says([names(0, 7), names(second, 7)]);
-                assert_eq!(stage.now().await, format!("{item}{end}"), "{files:?}");
+                let words = stage.waits(TIMES.waits.silence).await;
+                assert_eq!(words, format!("{item}{end}"), "{files:?}");
             }
         }
     }

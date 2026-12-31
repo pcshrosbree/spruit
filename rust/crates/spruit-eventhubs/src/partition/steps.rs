@@ -161,6 +161,16 @@ impl<E> FilesSteps<E> {
         steps
     }
 
+    /// A read of so many files that goes on behind this event of an earlier one. The first event is compared with it, as at any step from one file to the next.
+    #[cfg(feature = "storage")]
+    pub(crate) fn behind(event: EventPosition, merge_time: Option<i64>, files: usize) -> Self {
+        Self {
+            reference: Some(event),
+            merge_time,
+            ..Self::from_the_earliest(files)
+        }
+    }
+
     /// What to do now.
     pub(crate) fn step(&self) -> FilesStep {
         self.step

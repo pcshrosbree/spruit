@@ -42,6 +42,11 @@ pub(crate) struct Heard {
 }
 
 impl Heard {
+    /// Whether the hub has ever named an event with a greater number.
+    pub(crate) fn has_named_more_than(self, number: i64) -> bool {
+        self.greatest_newest.is_some_and(|newest| newest > number)
+    }
+
     /// Gives the number of the newest event, if there has been one.
     fn takes(&mut self, range: &PartitionRange) -> Option<i64> {
         let PartitionRange::HadEvents { oldest, newest, .. } = range else {

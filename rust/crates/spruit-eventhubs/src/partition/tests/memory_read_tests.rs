@@ -19,7 +19,7 @@ use crate::partition::steps::FailureKind;
 use crate::partition::{FilesRead, GapReason, Item};
 
 /// All that a program can see of a read, down to the words of its error.
-fn shown(items: impl Iterator<Item = Result<Item, FilesError>>) -> Vec<String> {
+pub(super) fn shown(items: impl Iterator<Item = Result<Item, FilesError>>) -> Vec<String> {
     let shown = items.map(|item| match item {
         Ok(Item::Gap(gap)) => format!("{gap:?}"),
         // An event prints little of itself, so its values are written down one by one.
@@ -168,13 +168,13 @@ fn without_memory_for_events_the_gap_before_them_still_comes() {
     let mut read = MemoryRead::from_the_earliest(&listed, Limits::default());
     assert!(matches!(read.next(), Some(Ok(Item::Events(_)))));
 
-    read.given.no_memory_for = Some(4);
+    read.walk.given.no_memory_for = Some(4);
     assert!(matches!(read.next(), Some(Ok(Item::Gap(_)))));
     assert!(matches!(
         read.next(),
         Some(Err(FilesError::Read(ReadError::OutOfMemory)))
     ));
-    assert!(!read.holds_something());
+    assert!(!read.walk.holds_something());
     assert!(read.next().is_none());
     assert!(read.next().is_none());
 }
@@ -273,7 +273,7 @@ fn a_read_that_has_failed_holds_no_block_and_no_file() {
         panic!("{error:?}");
     };
     assert_eq!(error.new_start(), Some(5));
-    assert!(!read.holds_something());
+    assert!(!read.walk.holds_something());
 }
 
 #[test]
@@ -283,5 +283,5 @@ fn a_read_at_its_end_holds_no_block_and_no_file() {
     let listed = files.listed();
     let mut read = MemoryRead::from_the_earliest(&listed, Limits::default());
     assert!(read.by_ref().all(|item| item.is_ok()));
-    assert!(!read.holds_something());
+    assert!(!read.walk.holds_something());
 }

@@ -59,7 +59,14 @@ impl<'n> Listing<'n> {
 
     /// The partition's files in the order in which they are read, each name once, with the place of its entry in the listing, counted from
     /// zero.
+    #[cfg(test)]
     pub(crate) fn files(&self) -> Vec<(&'n str, usize)> {
+        let files = self.files_in_order().into_iter();
+        files.map(|(file, place)| (file.name, place)).collect()
+    }
+
+    /// The same with what is known of each name.
+    pub(crate) fn files_in_order(&self) -> Vec<(FileName<'n>, usize)> {
         // Folders go out first. Otherwise one that is listed last would take the place of a file.
         let files = self
             .entries
@@ -67,7 +74,7 @@ impl<'n> Listing<'n> {
             .filter(|entry| !(entry.can_be_a_folder && self.folders.contains(entry.file.name)));
         // Two entries have the same place in the order only if they have the same name. Then the last one counts (decision 0108, point 4).
         let by_order: BTreeMap<_, _> = files
-            .map(|entry| (entry.file.order(), (entry.file.name, entry.place)))
+            .map(|entry| (entry.file.order(), (entry.file, entry.place)))
             .collect();
         by_order.into_values().collect()
     }

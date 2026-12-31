@@ -28,18 +28,18 @@ const TIME: Option<i64> = None;
 /// More than this is another history.
 const TEN_SECONDS: i64 = 10_000;
 /// The program has had the event.
-const AFTER: Side = Side::After {
+pub(super) const AFTER: Side = Side::After {
     merge_time: Some(1),
 };
 /// It is still to get it.
-const AT: Side = Side::At;
+pub(super) const AT: Side = Side::At;
 
 /// A file with one block.
-fn file(events: &[Value]) -> Value {
+pub(super) fn file(events: &[Value]) -> Value {
     json!({ "blocks": [events], "fault": null })
 }
 
-fn numbers(numbers: &[i64]) -> Value {
+pub(super) fn numbers(numbers: &[i64]) -> Value {
     let events = numbers.iter();
     file(
         &events
@@ -57,7 +57,7 @@ fn hidden() -> Value {
     fault("file-in-archive-tier")
 }
 
-fn checkpoint(side: Side) -> Resume {
+pub(super) fn checkpoint(side: Side) -> Resume {
     Resume {
         event: Reference {
             position: EventPosition {
@@ -73,13 +73,13 @@ fn checkpoint(side: Side) -> Resume {
 
 /// The hub has had the events up to `newest`, and still holds those from `oldest` on.
 fn from(resume: Resume, files: impl IntoIterator<Item = Value>, hub: [i64; 2]) -> Stage {
-    Stage::reads(files, hub, |files, hub, access| {
+    Stage::reads(files, hub, |files, later, hub, access| {
         let files = FilesRead::new(files, Start::Earliest, Limits::default());
-        JoinedRead::from_a_checkpoint(files, resume, hub, 10, TIMES, access)
+        JoinedRead::from_a_checkpoint(files, later, resume, hub, 10, TIMES, access)
     })
 }
 
-fn reads(side: Side, files: impl IntoIterator<Item = Value>, hub: [i64; 2]) -> Stage {
+pub(super) fn reads(side: Side, files: impl IntoIterator<Item = Value>, hub: [i64; 2]) -> Stage {
     from(checkpoint(side), files, hub)
 }
 
@@ -134,11 +134,12 @@ async fn the_checkpoints_merge_time_holds_in_each_source() {
     }
 }
 
-/// The files may have the later ones by now, and only a new read looks for them.
+/// The files can still bring the later ones. Once they have been silent for too long, the read ends.
 #[tokio::test(start_paused = true)]
-async fn if_the_event_is_the_last_one_of_the_files_and_the_hub_lacks_it_the_read_ends() {
+async fn if_the_event_is_the_last_one_of_the_files_and_the_hub_lacks_it_the_read_waits_and_ends() {
     let mut stage = reads(AFTER, [numbers(&[4, 5])], [7, 8]);
-    assert_eq!(stage.now().await, "hub-lacks-the-last");
+    assert_eq!(stage.now().await, "");
+    assert_eq!(stage.waits(TIMES.waits.silence).await, "hub-lacks-the-last");
 }
 
 // The files end with the event, and the hub gives nothing. So the read stays there.
@@ -166,9 +167,10 @@ async fn behind_the_files_a_quiet_hub_is_asked_again_and_again() {
         }
         let places = stage.hub.places();
         assert!(places.iter().all(|place| *place == Place::AtNumber(5)));
-        // Something comes at last. The files may have it by now, but only a new read looks there.
+        // Something comes at last. The files can still bring it.
         stage.hub.gets(6, message(6));
-        assert_eq!(stage.now().await, "hub-lacks-the-last");
+        assert_eq!(stage.now().await, "");
+        assert_eq!(stage.waits(TIMES.waits.silence).await, "hub-lacks-the-last");
     }
 }
 
@@ -181,7 +183,7 @@ async fn a_later_check_that_finds_the_event_goes_live() {
         stage.hub.finds_again(5, message(5));
         stage.hub.gets(6, message(6));
         assert_eq!(
-            stage.waits(TIMES.check_interval).await,
+            stage.waits(TIMES.waits.check_interval).await,
             format!("{change}6l ")
         );
     }
@@ -219,27 +221,27 @@ async fn what_comes_at_the_end_of_a_check_counts_however_late_the_program_looks(
     assert_eq!(stage.hub.openings(), 1);
 }
 
-/// Only a hub whose newest event is this one has had none behind it. In every other case, the files may have a later one by now, and only a new read looks there.
+/// Only a later event shows that the hub is ahead, and so that Capture may have stalled. Any other answer leaves the read where it is (decision 0166, points 4 and 7).
 #[tokio::test(start_paused = true)]
-async fn any_other_answer_ends_the_read_behind_the_files() {
+async fn only_a_later_event_ends_the_read_behind_the_files_once_they_have_been_silent() {
     let newest = |number, time| range_at(6, number, time);
     for (answer, expected) in [
         // The hub has had them, and has removed them.
         (newest(9, time_of(9)), "hub-lacks-the-last"),
         (newest(6, time_of(6)), "hub-lacks-the-last"),
         // It had another event under this number.
-        (newest(5, time_of(5) + 1), "no-answer"),
-        (newest(4, time_of(4)), "no-answer"),
-        (Err(NoRange::TooBusy), "no-answer"),
-        (Err(NoRange::RightRefused), "no-answer"),
+        (newest(5, time_of(5) + 1), ""),
+        (newest(4, time_of(4)), ""),
+        (Err(NoRange::TooBusy), ""),
+        (Err(NoRange::RightRefused), ""),
         (Err(NoRange::OutOfMemory), "hub"),
         (Err(a_panic().0), "panic"),
     ] {
         let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
         // As often as it is asked.
-        stage.hub.is_told_to_say((0..20).map(|_| answer.clone()));
-        assert_eq!(stage.waits(ANSWER_TIME * 2).await, expected);
-        assert_eq!((stage.hub.openings(), stage.hub.still_open()), (1, 0));
+        stage.hub.is_told_to_say((0..100).map(|_| answer.clone()));
+        assert_eq!(stage.waits(ANSWER_TIME * 8).await, expected);
+        assert!(expected.is_empty() || stage.hub.still_open() == 0);
     }
 }
 
@@ -288,8 +290,8 @@ async fn each_check_asks_the_hub_anew() {
     let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
     assert_eq!(stage.waits(ANSWER_TIME).await, "");
     stage.hub.has_had(6, &message(6));
-    assert_eq!(stage.waits(TIMES.check_interval).await, "");
-    assert_eq!(stage.waits(ANSWER_TIME).await, "hub-lacks-the-last");
+    assert_eq!(stage.waits(TIMES.waits.check_interval).await, "");
+    assert_eq!(stage.waits(ANSWER_TIME * 7).await, "hub-lacks-the-last");
 }
 
 /// The hub says nothing for a while, and the program drops its calls meanwhile.
@@ -303,33 +305,35 @@ async fn the_question_behind_an_empty_check_goes_on_over_dropped_calls() {
     }
     assert_eq!(stage.hub.questions(), 1);
     stage.hub.answers_questions();
-    assert_eq!(stage.waits(TIMES.check_interval).await, "");
+    assert_eq!(stage.waits(TIMES.waits.check_interval).await, "");
     assert_eq!(stage.hub.openings(), 2);
 }
 
-/// Nobody would hear of it otherwise.
+/// A failure in a check by choice never ends the read (decision 0110, point 10).
 #[tokio::test(start_paused = true)]
-async fn a_hub_out_of_reach_ends_a_check_with_an_error() {
+async fn a_hub_out_of_reach_ends_no_check_with_an_error() {
     let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
     stage.hub.answers_no_opening();
-    assert_eq!(stage.waits(ANSWER_TIME).await, "no-answer");
+    assert_eq!(stage.waits(ANSWER_TIME).await, "");
+    assert_eq!(stage.hub.questions(), 0);
 
     // So it does a later one.
     let mut stage = reads(AFTER, [numbers(&[4, 5])], [6, 5]);
     assert_eq!(stage.waits(ANSWER_TIME).await, "");
     stage.hub.answers_no_opening();
-    assert_eq!(stage.waits(TIMES.check_interval).await, "");
-    assert_eq!(stage.waits(ANSWER_TIME).await, "no-answer");
+    assert_eq!(stage.waits(TIMES.waits.check_interval).await, "");
+    assert_eq!(stage.waits(ANSWER_TIME).await, "");
 }
 
-/// The hub had event 9 as the read began, and has nothing now. If the read stayed, it would wait for ever for events that the files may have by now.
+/// The hub had event 9 as the read began, and has nothing now. So it is known to be ahead from the first moment on.
 #[tokio::test(start_paused = true)]
-async fn a_read_that_knows_of_a_later_event_does_not_stay_behind_the_files() {
+async fn a_read_that_knows_of_a_later_event_does_not_stay_behind_the_files_for_ever() {
     let mut stage = reads(AFTER, [numbers(&[4]), numbers(&[6, 7])], [9, 9]);
     let gap = stage.read.next().await.unwrap().unwrap();
     assert!(matches!(gap, JoinedItem::Gap(_)));
     stage.hub.removes_up_to(9);
-    assert_eq!(stage.waits(ANSWER_TIME).await, "6f 7f no-answer");
+    assert_eq!(stage.waits(ANSWER_TIME).await, "6f 7f ");
+    assert_eq!(stage.waits(ANSWER_TIME * 7).await, "hub-lacks-the-last");
 }
 
 #[tokio::test(start_paused = true)]
@@ -548,13 +552,13 @@ async fn if_the_hub_gives_nothing_in_the_answer_time_the_files_go_on() {
 async fn a_hub_whose_newest_event_is_the_checkpoints_confirms_it() {
     for (side, expected) in [(AFTER, "6l "), (AT, "live-position-missing[-..-] 6l ")] {
         let files = [numbers(&[4])];
-        let mut stage = Stage::reads(files, [6, 5], |files, hub, access| {
+        let mut stage = Stage::reads(files, [6, 5], |files, later, hub, access| {
             let files = FilesRead::new(files, Start::Earliest, Limits::default());
             let access = HubAccess {
                 silence: silence(ANSWER_TIME * 3),
                 ..access
             };
-            JoinedRead::from_a_checkpoint(files, checkpoint(side), hub, 10, TIMES, access)
+            JoinedRead::from_a_checkpoint(files, later, checkpoint(side), hub, 10, TIMES, access)
         });
         let mut words = stage.waits(ANSWER_TIME * 5).await;
         assert_eq!(stage.hub.questions(), 1);
@@ -618,7 +622,11 @@ async fn a_much_older_event_of_the_files_does_not_follow() {
         ),
     ] {
         let mut stage = reads(AFTER, files.clone(), [7, 8]);
-        assert_eq!(stage.now().await, expected, "{files:?}");
+        assert_eq!(
+            stage.waits(TIMES.waits.silence).await,
+            expected,
+            "{files:?}"
+        );
     }
     let mut stage = reads(AFTER, [six(TEN_SECONDS + 1, json!("6"))], SILENT);
     assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
@@ -827,7 +835,7 @@ async fn the_streams_of_small_files_beside_a_hub_that_has_removed_events() {
                 // Each read has a turn of the runtime to itself.
                 tokio::task::yield_now().await;
                 assert_eq!(
-                    stage.now().await,
+                    stage.waits(TIMES.waits.silence).await,
                     whole_stream(&files, oldest, side),
                     "{files:?}, from {oldest}, {side:?}"
                 );
