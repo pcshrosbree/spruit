@@ -29,8 +29,6 @@ mod line;
 mod renewal;
 mod task;
 
-pub(crate) use task::{LONGEST_FETCH, LONGEST_TRY};
-
 /// Opens the connections of one hub.
 ///
 /// It is a trait so that a test can put bytes in memory in place of a network. Faults of a connection can enter there too (decision 0118).

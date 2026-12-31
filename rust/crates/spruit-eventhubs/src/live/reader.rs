@@ -18,6 +18,7 @@ use crate::event::DroppedPlace;
 use crate::event::batch::{ENQUEUED_TIME, EventBatch, ReadState};
 use crate::event::error::ResolveError;
 use crate::event::position::EventPosition;
+use crate::partition::resume::Reference;
 
 /// The fields of the properties section in the order of the standard, by the names that a record has for them.
 const FIELDS: [(&str, Place); 13] = [
@@ -389,6 +390,28 @@ pub(crate) fn number_of(message: &[u8]) -> Option<i64> {
     fields_before_a_fault(message).sequence_number()
 }
 
+/// Which event a message is. The rest of the message is not looked at.
+pub(super) fn event_of(message: &[u8]) -> Result<Reference, LiveError> {
+    let hub = fields_before_a_fault(message);
+    let at = hub.all().map_err(|fault| without_a_place(fault, &hub))?;
+    Ok(Reference {
+        position: EventPosition {
+            sequence_number: at.sequence_number,
+            enqueued_time: Timestamp::new(at.enqueued_time),
+        },
+        offset: copied(at.offset)?,
+    })
+}
+
+/// A copy of an offset, which can be nearly as long as a message.
+pub(super) fn copied(offset: &str) -> Result<String, LiveError> {
+    let mut copy = String::new();
+    copy.try_reserve_exact(offset.len())
+        .map_err(|_| BatchError::Allocation(offset.len()))?;
+    copy.push_str(offset);
+    Ok(copy)
+}
+
 /// The hub's three fields. If the bytes are wrong, those from before the fault count.
 fn fields_before_a_fault(message: &[u8]) -> HubFields<'_> {
     let mut hub = HubFields::default();
@@ -405,18 +428,9 @@ fn fields_before_a_fault(message: &[u8]) -> HubFields<'_> {
 
 /// What takes the place of a message that cannot be read: a gap item, if the three fields can be used.
 fn unreadable(message: &[u8], why: MessageError) -> Result<LiveReading, LiveError> {
-    let hub = fields_before_a_fault(message);
-    let at = hub.all().map_err(|fault| without_a_place(fault, &hub))?;
-    let mut offset = String::new();
-    offset
-        .try_reserve_exact(at.offset.len())
-        .map_err(|_| BatchError::Allocation(at.offset.len()))?;
-    offset.push_str(at.offset);
+    let Reference { position, offset } = event_of(message)?;
     Ok(LiveReading::Unreadable(UnreadableEvent {
-        position: EventPosition {
-            sequence_number: at.sequence_number,
-            enqueued_time: Timestamp::new(at.enqueued_time),
-        },
+        position,
         offset,
         why,
     }))

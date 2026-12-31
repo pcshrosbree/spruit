@@ -20,7 +20,8 @@ use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
-use crate::live::live_read::{HubMismatch, LiveRead, LiveReadError};
+use crate::live::hub_tries::HubAccess;
+use crate::live::live_read::{HubMismatch, LiveRead, LiveReadError, Trouble};
 use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
 
@@ -57,9 +58,12 @@ pub(crate) enum JoinedReadError {
     Files(#[from] FilesError),
     #[error(transparent)]
     Hub(#[from] LiveReadError),
-    /// A receiver was open all that time.
-    #[error("the hub gave no event for {} seconds, although a receiver was open", .0.as_secs_f64())]
-    NoAnswer(Duration),
+    /// The hub may have been away all that time. Then the trouble says why.
+    #[error("the hub gave no event for {} seconds{}", .time.as_secs_f64(), .trouble.map(|trouble| format!("; the last trouble: {trouble}")).unwrap_or_default())]
+    NoAnswer {
+        time: Duration,
+        trouble: Option<Trouble>,
+    },
     /// The words leave the offsets out: they can be any text.
     #[error(
         "the files and the hub hold two events under the sequence number {}: that of the files was enqueued at {}, and the hub's at {}",
@@ -103,8 +107,8 @@ struct Last {
 /// A read of the hub whose first event is waited for.
 struct Asked<P: HubPartition> {
     read: LiveRead<P>,
-    /// Since when a receiver is open.
-    open_since: Option<Instant>,
+    /// Since when the hub is being opened.
+    since: Option<Instant>,
 }
 
 /// How far the read is.
@@ -130,6 +134,7 @@ enum Phase<'f, P: HubPartition> {
 pub(crate) struct JoinedRead<'f, P: HubPartition> {
     partition: P,
     answer_time: Duration,
+    access: HubAccess,
     max_map_entries: u64,
     file_count: usize,
     phase: Phase<'f, P>,
@@ -152,15 +157,10 @@ impl<P: HubPartition + HubQuestion> Asked<P>
 where
     P::Receiver: 'static,
 {
-    /// Whether the first event has come, or the read of the hub has ended. Otherwise a receiver was open for all of the answer time. The
-    /// opening has a time of its own. If the future is dropped, both go on.
+    /// Whether the first event has come, or the read of the hub has ended. Otherwise the answer time is over. It covers the whole look, with all its
+    /// openings (decision 0067, point 2). If the future is dropped, it runs on.
     async fn answers(&mut self, answer_time: Duration) -> bool {
-        let since = if let Some(since) = self.open_since {
-            since
-        } else {
-            self.read.opens().await;
-            *self.open_since.insert(Instant::now())
-        };
+        let since = *self.since.get_or_insert_with(Instant::now);
         tokio::select! {
             // An event that is there counts, however late the program looks: after a long absence, one look has to be enough.
             biased;
@@ -174,17 +174,19 @@ impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
 where
     P::Receiver: 'static,
 {
-    /// `files` begins at the earliest event. The hub has `answer_time` to give the first event of an open receiver, at the beginning and at the
-    /// switch, and as long again to answer at a jump in its numbers.
+    /// `files` begins at the earliest event. The hub has `answer_time` to give its first event, at the beginning and at the switch, and as long again
+    /// to answer at a jump in its numbers.
     pub(crate) fn new(
         files: MemoryRead<'f>,
         partition: P,
         max_map_entries: u64,
         answer_time: Duration,
+        access: HubAccess,
     ) -> Self {
         Self {
             partition,
             answer_time,
+            access,
             max_map_entries,
             file_count: files.file_count(),
             phase: Phase::NotBegun(Box::new(files)),
@@ -221,8 +223,9 @@ where
             match std::mem::replace(&mut self.phase, Phase::Over) {
                 Phase::NotBegun(files) => self.begins(files),
                 Phase::InTheFiles(files) => self.goes_on_in(files),
-                Phase::LooksAtTheHub { .. } | Phase::Switches { .. } if !has_answered => {
-                    self.fails(JoinedReadError::NoAnswer(self.answer_time));
+                // Behind the files, the read should stay where it is and wait for the next file (ITEM-18, "A switch by choice"). It can't do that yet.
+                Phase::LooksAtTheHub { hub, .. } | Phase::Switches { hub, .. } if !has_answered => {
+                    self.fails(self.no_answer(hub.read.trouble()));
                 }
                 Phase::LooksAtTheHub { files, first, hub } => {
                     self.has_looked(files, *first, hub.read)
@@ -240,7 +243,14 @@ where
 
     fn asks(&self, start: LiveStart) -> LiveRead<P> {
         let partition = self.partition.clone();
-        let mut read = LiveRead::new(partition, start, self.max_map_entries, self.answer_time);
+        let access = self.access.clone();
+        let mut read = LiveRead::new(
+            partition,
+            start,
+            self.max_map_entries,
+            self.answer_time,
+            access,
+        );
         if let Some(event) = self.remembered.event() {
             read.remembers(event);
         }
@@ -250,8 +260,15 @@ where
     fn asks_for_the_first_event(&self, start: LiveStart) -> Box<Asked<P>> {
         Box::new(Asked {
             read: self.asks(start),
-            open_since: None,
+            since: None,
         })
+    }
+
+    fn no_answer(&self, trouble: Option<Trouble>) -> JoinedReadError {
+        JoinedReadError::NoAnswer {
+            time: self.answer_time,
+            trouble,
+        }
     }
 
     fn begins(&mut self, mut files: Box<MemoryRead<'f>>) {
@@ -277,7 +294,7 @@ where
             // Nothing but an error comes without an event here.
             match hub.take_ready() {
                 Some(Err(error)) => self.fails(error),
-                Some(Ok(_)) | None => self.fails(JoinedReadError::NoAnswer(self.answer_time)),
+                Some(Ok(_)) | None => self.fails(self.no_answer(hub.trouble())),
             }
             return;
         };
@@ -458,14 +475,23 @@ where
                     last_sequence_number,
                     ..
                 }
+                | LiveReadError::NotOpened {
+                    last_sequence_number,
+                    ..
+                }
+                | LiveReadError::GaveUp {
+                    last_sequence_number,
+                    ..
+                }
                 | LiveReadError::NotAsked {
                     last_sequence_number,
                     ..
                 } => *last_sequence_number = self.last_sequence_number,
-                LiveReadError::OpeningTookTooLong
-                | LiveReadError::NotOpened(_)
+                LiveReadError::StrategyPanicked(_)
                 | LiveReadError::Message(_)
-                | LiveReadError::PositionMismatch(_) => {}
+                | LiveReadError::PositionMismatch(_)
+                | LiveReadError::PlaceRefused { .. }
+                | LiveReadError::NotTheSame { .. } => {}
             }
         }
         self.ready.push_back(Err(error));

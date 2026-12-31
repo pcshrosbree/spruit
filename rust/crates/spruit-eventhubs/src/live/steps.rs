@@ -46,6 +46,23 @@ pub(crate) struct Outcome {
     pub(crate) then: Then,
 }
 
+impl Outcome {
+    /// Nothing comes before it.
+    fn only(then: Then) -> Self {
+        Self {
+            gap: None,
+            jump: None,
+            then,
+        }
+    }
+}
+
+impl Awaited {
+    fn is_up_to_the_unreadable(&self, number: i64) -> bool {
+        (self.unreadable.as_ref()).is_some_and(|newest| number <= newest.position.sequence_number)
+    }
+}
+
 /// A step of more than one from the number of the last event to this one. Either there is a hole in the numbers, or the hub has removed
 /// events that had not come yet. Only the hub can tell (decision 0163).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,8 +124,11 @@ pub(crate) enum Then {
     PassOver,
     /// The read ends: its number isn't greater than that of the event before it, or lower than the one that the hub was asked for.
     NotRising,
-    /// The read ends: the hub has another event under the number of this one, which the checkpoint names (ITEM-18, "A mismatch").
+    /// The read ends: the hub has another event under the number of this one, which the checkpoint names or which came before a break (ITEM-18,
+    /// "A mismatch").
     Mismatch(Reference),
+    /// The read ends: after a break, something else has come than this event, and nobody can say what that means.
+    NotTheSame(EventPosition),
 }
 
 /// See the module.
@@ -124,6 +144,21 @@ pub(crate) struct LiveSteps {
     last_number: Option<i64>,
     /// The stream ends if it would go past this event without it (ITEM-18, "The remembered event").
     remembered: Option<EventPosition>,
+    /// After a break, until it is known where the read stands.
+    awaited: Option<Awaited>,
+}
+
+/// What has to come back after the hub was opened again, before anything new counts (invariant 4).
+#[derive(Debug)]
+struct Awaited {
+    /// The last event that the read has given, or the one behind which it began. `None` if there is none, or once it is back.
+    reference: Option<Reference>,
+    /// The newest event behind it that couldn't be read, and was reported. `None` if there is none.
+    unreadable: Option<Reference>,
+    /// No event had come out before the break. So the hub was asked for that one itself.
+    is_alone: bool,
+    /// The number of the last event that the new receiver has given.
+    before: Option<i64>,
 }
 
 impl LiveSteps {
@@ -149,6 +184,7 @@ impl LiveSteps {
             begins_behind,
             last_number: None,
             remembered: None,
+            awaited: None,
         }
     }
 
@@ -157,9 +193,28 @@ impl LiveSteps {
         self.remembered = Some(event);
     }
 
-    /// Whether the next event is compared with the one of the checkpoint. It may not come out then.
+    /// The hub is opened again, and one of these is there. Until they have come back, no event is a new one.
+    pub(crate) fn is_opened_again(
+        &mut self,
+        reference: Option<Reference>,
+        unreadable: Option<Reference>,
+    ) {
+        self.awaited = Some(Awaited {
+            is_alone: reference.is_none(),
+            reference,
+            unreadable,
+            before: None,
+        });
+    }
+
+    /// Whether something has to come back after a break.
+    pub(crate) fn looks_for_its_place(&self) -> bool {
+        self.awaited.is_some()
+    }
+
+    /// Whether the next event is compared with one that the read knows. It may not come out then.
     pub(crate) fn compares(&self) -> bool {
-        self.expected.is_some()
+        self.expected.is_some() || self.awaited.is_some()
     }
 
     /// Whether an event has come that has a place in the partition.
@@ -170,18 +225,25 @@ impl LiveSteps {
     /// The next event has come.
     pub(crate) fn comes(&mut self, event: Arrival<'_>) -> Outcome {
         let number = event.position.sequence_number;
-        if self.last_number.is_some_and(|last| number <= last) {
-            return Outcome {
-                gap: None,
-                jump: None,
-                then: Then::NotRising,
-            };
+        let mut gap = None;
+        if let Some(awaited) = self.awaited.take() {
+            let (before, then) = self.comes_after_a_break(awaited, event);
+            if let Some(then) = then {
+                return Outcome {
+                    gap: before,
+                    jump: None,
+                    then,
+                };
+            }
+            gap = before;
+        } else if self.last_number.is_some_and(|last| number <= last) {
+            return Outcome::only(Then::NotRising);
         }
         // What was before the event is lost further down.
         let jump = self.jump_to(event.position);
         self.last_number = Some(number);
-        let mut gap = None;
         if let Some((expected, side)) = self.expected.take() {
+            // Nothing had come before a break, so nothing is awaited here.
             let (before, then) = compared(expected, side, event);
             if let Some(then) = then {
                 return Outcome {
@@ -216,35 +278,154 @@ impl LiveSteps {
         if last_number.checked_add(1) == Some(number) {
             return None;
         }
-        let goes_past_the_remembered = self.remembered.is_some_and(|remembered| {
-            remembered != event
-                && last_number < remembered.sequence_number
-                && remembered.sequence_number <= number
-        });
-        (!goes_past_the_remembered).then_some(Jump {
+        (!self.goes_past_the_remembered(last_number, event)).then_some(Jump {
             last_number,
-            last_known: self.last_had.or(self.begins_behind),
+            last_known: self.last_known(),
             next_found: event,
         })
     }
 
+    fn goes_past_the_remembered(&self, last_number: i64, event: EventPosition) -> bool {
+        self.remembered.is_some_and(|remembered| {
+            remembered != event
+                && last_number < remembered.sequence_number
+                && remembered.sequence_number <= event.sequence_number
+        })
+    }
+
+    /// Compares an event with what has to come back. This is the gap item that comes first, and what follows. The second is `None` if the event is new:
+    /// the hub no longer holds the last one (ITEM-18, "A lost place").
+    fn comes_after_a_break(
+        &mut self,
+        mut awaited: Awaited,
+        event: Arrival<'_>,
+    ) -> (Option<Gap>, Option<Then>) {
+        let number = event.position.sequence_number;
+        if awaited.before.is_some_and(|before| number <= before) {
+            return (None, Some(Then::NotRising));
+        }
+        awaited.before = Some(number);
+        let Some(reference) = awaited.reference.take() else {
+            let alone = (awaited.unreadable.as_ref()).filter(|_| awaited.is_alone);
+            return match alone.map(|newest| number.cmp(&newest.position.sequence_number)) {
+                Some(Ordering::Less) => (None, Some(Then::NotRising)),
+                Some(Ordering::Greater) => (self.has_lost_its_place(event.position), None),
+                Some(Ordering::Equal) | None => self.comes_among_the_unreadable(awaited, event),
+            };
+        };
+        match number.cmp(&reference.position.sequence_number) {
+            Ordering::Less => (None, Some(Then::NotRising)),
+            Ordering::Equal if event.position != reference.position => {
+                self.is_another_history(reference)
+            }
+            // What follows from a probable match with the hub itself is open (ITEM-18).
+            Ordering::Equal if event.offset != reference.offset => {
+                (None, Some(Then::NotTheSame(reference.position)))
+            }
+            Ordering::Equal => {
+                self.awaited = Some(awaited).filter(|awaited| awaited.unreadable.is_some());
+                (None, Some(Then::PassOver))
+            }
+            // The last one has gone. All behind it up to the newest unreadable one was reported.
+            Ordering::Greater if awaited.is_up_to_the_unreadable(number) => {
+                self.comes_among_the_unreadable(awaited, event)
+            }
+            Ordering::Greater => (self.has_lost_its_place(event.position), None),
+        }
+    }
+
+    /// The hub holds nothing of what has to come back, and goes on with this event. This is the gap item, if one is due (ITEM-18, "A lost place").
+    fn has_lost_its_place(&mut self, next: EventPosition) -> Option<Gap> {
+        // The item covers this step, so there is no jump.
+        let last_number = self.last_number.take();
+        let ends_the_stream =
+            last_number.is_some_and(|last| self.goes_past_the_remembered(last, next));
+        (!ends_the_stream).then(|| Gap {
+            reason: GapReason::LivePositionMissing,
+            last_known: self.last_known(),
+            next_found: Some(next),
+        })
+    }
+
+    /// The events between the last one and the newest that couldn't be read were all reported. That newest one is a place as good as the last event: if
+    /// it is back as it was, nothing is missing. The ones before it say nothing.
+    fn comes_among_the_unreadable(
+        &mut self,
+        mut awaited: Awaited,
+        event: Arrival<'_>,
+    ) -> (Option<Gap>, Option<Then>) {
+        let Some(newest) = awaited.unreadable.take() else {
+            return (None, Some(Then::NotTheSame(event.position)));
+        };
+        let number = event.position.sequence_number;
+        let then = match number.cmp(&newest.position.sequence_number) {
+            Ordering::Less if !event.is_readable => {
+                awaited.unreadable = Some(newest);
+                self.awaited = Some(awaited);
+                Then::PassOver
+            }
+            Ordering::Equal if event.position != newest.position => {
+                return self.is_another_history(newest);
+            }
+            Ordering::Equal if !event.is_readable && event.offset == newest.offset => {
+                Then::PassOver
+            }
+            Ordering::Less | Ordering::Equal | Ordering::Greater => {
+                Then::NotTheSame(newest.position)
+            }
+        };
+        (None, Some(then))
+    }
+
+    /// The hub has another event under the number of this one (ITEM-18, "A mismatch").
+    fn is_another_history(&self, known: Reference) -> (Option<Gap>, Option<Then>) {
+        let gap = Gap {
+            reason: GapReason::PositionMismatch,
+            last_known: self.last_known(),
+            next_found: None,
+        };
+        (Some(gap), Some(Then::Mismatch(known)))
+    }
+
+    /// What a gap item has as its last known event.
+    fn last_known(&self) -> Option<EventPosition> {
+        self.last_had.or(self.begins_behind)
+    }
+
     /// An event has come whose number, time or offset can't be used, so the read ends. This is the gap item before the error, if one
-    /// is due: the hub has gone past the event of the checkpoint (ITEM-16, ITEM-18).
+    /// is due: the hub has gone past the event of the checkpoint, or past the last one before a break (ITEM-16, ITEM-18).
     pub(crate) fn cannot_be_placed(
         &mut self,
         number: Option<i64>,
         enqueued_time: Option<Timestamp>,
     ) -> Option<Gap> {
-        let (expected, side) = self.expected.take()?;
-        let number = number.filter(|&number| number > expected.position.sequence_number)?;
-        let next_found = enqueued_time.map(|enqueued_time| EventPosition {
-            sequence_number: number,
-            enqueued_time,
-        });
+        let number = number?;
+        let last_known = if let Some((expected, side)) = self.expected.take() {
+            (number > expected.position.sequence_number).then(|| last_known(&expected, side))
+        } else {
+            let awaited = self.awaited.take()?;
+            let last = if awaited.is_alone {
+                awaited.unreadable.as_ref()
+            } else {
+                awaited.reference.as_ref()
+            };
+            let last = last?.position.sequence_number;
+            let seen = self.last_number.unwrap_or(last);
+            let ends_the_stream = (self.remembered).is_some_and(|event| {
+                let is_back =
+                    number == event.sequence_number && enqueued_time == Some(event.enqueued_time);
+                !is_back && seen < event.sequence_number && event.sequence_number <= number
+            });
+            let is_past = number > last && !awaited.is_up_to_the_unreadable(number);
+            (is_past && !ends_the_stream).then(|| self.last_known())
+        }?;
         Some(Gap {
             reason: GapReason::LivePositionMissing,
-            last_known: last_known(&expected, side),
-            next_found,
+            last_known,
+            next_found: enqueued_time.map(|enqueued_time| EventPosition {
+                sequence_number: number,
+                enqueued_time,
+            }),
         })
     }
 }

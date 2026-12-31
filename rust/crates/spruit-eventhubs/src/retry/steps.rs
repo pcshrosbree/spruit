@@ -396,6 +396,8 @@ fn status_to_tell(failure: TryFailure) -> Option<u16> {
         | RetryFailure::HostNotFound
         | RetryFailure::NoToken
         | RetryFailure::NoAnswer
-        | RetryFailure::BrokenOff => None,
+        | RetryFailure::BrokenOff
+        | RetryFailure::TooManyReaders
+        | RetryFailure::Unknown => None,
     }
 }

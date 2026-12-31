@@ -26,6 +26,8 @@ pub(crate) mod hub_question;
 mod hub_receiver;
 #[cfg(feature = "storage")]
 mod hub_tokens;
+#[cfg(feature = "storage")]
+pub(crate) mod hub_tries;
 mod items;
 #[cfg(feature = "storage")]
 mod jump_check;
@@ -49,6 +51,8 @@ mod talk;
     reason = "a test reports failure by panicking"
 )]
 pub(crate) mod tests;
+#[cfg(feature = "storage")]
+mod try_failure;
 mod value;
 
 /// Reads `input` as the frames of a hub, for the fuzz target.

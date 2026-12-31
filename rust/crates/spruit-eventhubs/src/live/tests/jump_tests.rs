@@ -11,7 +11,7 @@ use super::live_read_tests::{
 use super::messages::{message, message_with, time_of, unreadable};
 use super::stand_in::questions::range;
 use super::stand_in::{HandsOver, StandIn};
-use crate::live::hub::EndingKind;
+use crate::live::hub::{EndingKind, Place};
 use crate::live::hub_question::{AfterNoRange, NoRange};
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::steps::LiveStart;
@@ -524,9 +524,10 @@ async fn a_waiting_program_is_woken() {
     answers.await.unwrap();
 }
 
-/// The receiver ends while the hub is asked. What is in hand comes out by the answer.
+/// The receiver ends while the hub is asked. What is in hand comes out by the answer, and only then the hub is opened again, at the last event. Each event
+/// comes out once.
 #[tokio::test(start_paused = true)]
-async fn an_ending_waits_until_the_jump_is_settled() {
+async fn a_break_waits_until_the_jump_is_settled() {
     let hub = hub_with(HandsOver::All, [0]);
     let mut read = read_of(&hub, LiveStart::Earliest);
     assert_eq!(words_of(&mut read), "0 ");
@@ -534,17 +535,30 @@ async fn an_ending_waits_until_the_jump_is_settled() {
     passes_by(&hub, 1..5, 2);
     assert!(call(&mut read).is_none());
     hub.ends(EndingKind::ConnectionFailed, None);
+    gets(&hub, [5]);
     assert!(call(&mut read).is_none());
+    assert_eq!(hub.openings(), 1);
     hub.answers_questions();
-    let (words, error) = all(&mut read);
-    assert_eq!(words, "live-position-missing 3 4 ");
-    assert!(matches!(
-        error,
-        Some(LiveReadError::Ended {
-            last_sequence_number: Some(4),
-            ..
-        })
-    ));
+    assert_eq!(words_of(&mut read), "live-position-missing 3 4 5 ");
+    let places = [Place::Beginning, Place::AtNumber(4)];
+    assert_eq!((hub.places(), hub.questions()), (places.to_vec(), 1));
+}
+
+/// The hub also removes what was in hand. All of that comes out once, and the item of the lost place behind it.
+#[tokio::test(start_paused = true)]
+async fn a_lost_place_comes_behind_what_was_in_hand() {
+    let hub = hub_with(HandsOver::All, [0]);
+    let mut read = read_of(&hub, LiveStart::Earliest);
+    assert_eq!(words_of(&mut read), "0 ");
+    hub.answers_no_question();
+    gets(&hub, [2, 3]);
+    assert!(call(&mut read).is_none());
+    hub.ends(EndingKind::ConnectionFailed, None);
+    hub.is_told_to_say([range(0, 3)]);
+    gets(&hub, [4, 5]);
+    hub.removes_up_to(4);
+    hub.answers_questions();
+    assert_eq!(words_of(&mut read), "2 3 live-position-missing 5 ");
 }
 
 #[tokio::test(start_paused = true)]

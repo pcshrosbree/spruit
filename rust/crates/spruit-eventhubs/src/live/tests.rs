@@ -28,6 +28,10 @@ pub(crate) mod live_case_tests;
 mod live_read_tests;
 #[cfg(feature = "storage")]
 pub(crate) mod messages;
+#[cfg(feature = "storage")]
+mod open_again_random_tests;
+#[cfg(feature = "storage")]
+mod open_again_tests;
 mod reader_tests;
 mod sections_tests;
 mod sha256;
@@ -36,3 +40,9 @@ mod shared_cases;
 pub(crate) mod speaking_hub;
 pub(crate) mod stand_in;
 mod steps_tests;
+#[cfg(feature = "storage")]
+pub(crate) mod strategies;
+#[cfg(feature = "storage")]
+mod try_failure_tests;
+#[cfg(feature = "storage")]
+mod try_tests;

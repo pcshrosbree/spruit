@@ -73,6 +73,8 @@ impl Silence {
             RequestKind::ListFiles | RequestKind::ReadFile => LONGEST_SILENCE,
             // One call of the program's credential. Spruit sees none of its bytes.
             RequestKind::GetToken => Duration::MAX,
+            // The connection to a hub looks after its own silence.
+            RequestKind::OpenReceiver => Duration::MAX,
         };
         Self {
             hearing: Hearing {

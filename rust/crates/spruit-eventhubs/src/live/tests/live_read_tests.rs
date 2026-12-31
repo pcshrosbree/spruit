@@ -11,15 +11,17 @@ use tokio::time;
 use super::messages::{message, message_with, time_of, unreadable};
 use super::speaking_hub::{SpeakingHub, WithAnswers, good_tokens, looks, passes};
 use super::stand_in::{HandsOver, StandIn};
+use super::strategies::{Noting, asking, usual};
 use crate::Timestamp;
 use crate::capture::batch::BatchError;
 use crate::event::position::EventPosition;
 use crate::live::hub::{Condition, EndingKind, MOST_BYTES_OF_A_MESSAGE, Room, Step};
-use crate::live::live_read::{LiveRead, LiveReadError};
+use crate::live::live_read::{LiveRead, LiveReadError, Trouble};
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
 use crate::partition::resume::{Reference, Side};
 use crate::partition::{Gap, GapReason, Item};
+use crate::retry::steps::EndReason;
 
 pub(super) const BOTH_WAYS: [HandsOver; 2] = [HandsOver::One, HandsOver::All];
 
@@ -44,7 +46,7 @@ pub(super) fn from(number: i64, offset: &str, side: Side) -> LiveStart {
 pub(super) const AFTER: Side = Side::After { merge_time: None };
 
 pub(super) fn read_of(hub: &StandIn, start: LiveStart) -> LiveRead<StandIn> {
-    LiveRead::new(hub.clone(), start, 10, Duration::from_secs(10))
+    LiveRead::new(hub.clone(), start, 10, Duration::from_secs(10), usual())
 }
 
 pub(super) fn gets(hub: &StandIn, numbers: impl IntoIterator<Item = i64>) {
@@ -258,12 +260,12 @@ async fn an_ending_right_behind_the_first_event_names_it() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn every_ending_ends_the_read_behind_its_events() {
+async fn an_ending_that_only_a_person_can_mend_ends_the_read_behind_its_events() {
     for hands_over in BOTH_WAYS {
         for kind in [
             EndingKind::TakenOver,
-            EndingKind::ConnectionFailed,
-            EndingKind::ClosedWithoutReason,
+            EndingKind::RightRefused,
+            EndingKind::BrokenAnswer,
         ] {
             let hub = StandIn::new(hands_over, 10);
             let mut read = read_of(&hub, LiveStart::Earliest);
@@ -323,13 +325,26 @@ async fn an_opening_that_takes_too_long_names_its_step() {
         partition: SpeakingHub::new(hub.clone()).partition(good_tokens(), room),
         answers: hub,
     };
-    let mut read = LiveRead::new(partition, LiveStart::Earliest, 10, Duration::from_secs(10));
+    let access = asking(Noting::waiting([Some(Duration::ZERO), None]), None);
+    let mut read = LiveRead::new(
+        partition,
+        LiveStart::Earliest,
+        10,
+        Duration::from_secs(10),
+        access,
+    );
     let mut next = pin!(read.next());
     assert!(looks(next.as_mut()).await.is_none());
     passes(Duration::from_secs(30)).await;
-    let Some(Some(Err(LiveReadError::NotOpened(ending)))) = looks(next).await else {
+    let Some(Some(Err(LiveReadError::GaveUp {
+        end,
+        trouble: Some(Trouble::Ended(ending)),
+        last_sequence_number: None,
+    }))) = looks(next).await
+    else {
         panic!("it says nothing of the opening");
     };
+    assert_eq!((end.reason, end.tries), (EndReason::GivenUp, 1));
     let found = (ending.kind, ending.step, ending.connection.is_some());
     let expected = (
         EndingKind::OpeningTookTooLong,
@@ -339,20 +354,33 @@ async fn an_opening_that_takes_too_long_names_its_step() {
     assert_eq!(found, expected);
 }
 
-/// Five minutes for a token, and thirty seconds for the try.
+/// The five minutes for all tries end this one too.
 #[tokio::test(start_paused = true)]
 async fn an_opening_has_an_end_if_the_receiver_keeps_none() {
     let hub = StandIn::new(HandsOver::All, 10);
     hub.answers_no_opening();
     let mut read = read_of(&hub, LiveStart::Earliest);
     assert!(call(&mut read).is_none());
-    time::advance(Duration::from_millis(329_999)).await;
+    time::advance(Duration::from_millis(299_999)).await;
     assert!(call(&mut read).is_none());
     time::advance(Duration::from_millis(1)).await;
     let (words, error) = all(&mut read);
     assert_eq!(words, "");
-    assert!(matches!(error, Some(LiveReadError::OpeningTookTooLong)));
+    is_out_of_time(&error.unwrap());
     assert_eq!((hub.openings(), hub.still_open()), (1, 0));
+}
+
+/// After one try, of which nobody knows what would have come.
+#[track_caller]
+fn is_out_of_time(error: &LiveReadError) {
+    let LiveReadError::GaveUp {
+        end, trouble: None, ..
+    } = error
+    else {
+        panic!("{error:?}");
+    };
+    assert_eq!((end.reason, end.tries), (EndReason::TimeIsUp, 1));
+    assert_eq!(end.elapsed.as_secs(), 300);
 }
 
 /// A program that waits for five seconds at a time gets in although the opening takes twelve.
@@ -386,10 +414,10 @@ async fn the_time_of_an_opening_runs_on_between_the_waits() {
             break next.unwrap().unwrap_err();
         }
     };
-    assert!(matches!(error, LiveReadError::OpeningTookTooLong));
+    is_out_of_time(&error);
     // The timers of the runtime have steps of a millisecond.
     let took = began.elapsed();
-    assert!(took >= Duration::from_secs(330) && took < Duration::from_millis(330_005));
+    assert!(took >= Duration::from_secs(300) && took < Duration::from_millis(300_005));
     assert_eq!(hub.openings(), 1);
 }
 
@@ -493,8 +521,8 @@ async fn an_error_shows_no_offset() {
     let error = error.unwrap();
     assert_eq!(
         error.to_string(),
-        "the hub holds another event under the sequence number 5 than the checkpoint: it was enqueued at 1970-01-01T00:00:00.007Z, \
-         and the checkpoint's at 1970-01-01T00:16:40.005Z"
+        "the hub holds another event under the sequence number 5 than before: it was enqueued at 1970-01-01T00:00:00.007Z, \
+         and the one before at 1970-01-01T00:16:40.005Z"
     );
     assert!(!format!("{error:?}").contains("secret"));
     assert!(!format!("{:?}", read_of(&hub, from(5, "secret-2", AFTER))).contains("secret"));

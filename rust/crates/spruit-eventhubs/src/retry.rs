@@ -1,4 +1,4 @@
-//! When Spruit sends a request to storage, and when it sends it again.
+//! When Spruit sends a request to storage or opens a hub, and when it does so again.
 
 pub(crate) mod backoff;
 #[cfg(feature = "storage")]
@@ -29,7 +29,7 @@ mod tests;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// What a request to storage is for.
+/// What a request is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RequestKind {
     /// A page of the list of files.
@@ -38,6 +38,8 @@ pub(crate) enum RequestKind {
     ReadFile,
     /// The token that the others need.
     GetToken,
+    /// A receiver of a hub (decision 0110). It goes on until the connection is repaired.
+    OpenReceiver,
 }
 
 /// The failures after which Spruit can try again (decision 0094, point 2).
@@ -49,14 +51,19 @@ pub(crate) enum RetryFailure {
     HostNotFound,
     /// The credential gives no token.
     NoToken,
-    /// No byte has come for 30 seconds.
+    /// No byte has come for 30 seconds. At a hub: no receiver was open by then, or the event at which the read goes on
+    /// didn't come within the answer time.
     NoAnswer,
     /// The connection broke, or the answer is cut short or is not HTTP.
     BrokenOff,
-    /// HTTP 429 or 503.
+    /// HTTP 429 or 503, or a hub says so.
     Busy,
-    /// HTTP 408, 500, 502 or 504.
+    /// HTTP 408, 500, 502 or 504, or a hub reports a fault of its own.
     ServerError,
+    /// The consumer group has as many readers of the partition as it may. Only a hub says so.
+    TooManyReaders,
+    /// A hub gives a reason that Spruit doesn't know, or none at an opening.
+    Unknown,
 }
 
 /// What a strategy is told with each call.
@@ -91,8 +98,8 @@ pub(crate) enum TryResult {
     Abandoned,
 }
 
-/// What an open hub remembers of storage, for all its reads (decision 0087, point 6). Each of the two only ever becomes true, as soon
-/// as it has happened, also in a try that fails afterwards.
+/// What an open hub remembers of storage, for all its reads (decision 0087, point 6). For its receivers it has another one. Each of the two only ever becomes true, also
+/// in a try that fails afterwards: for storage as soon as it has happened, and for a receiver once its opening is over.
 #[derive(Debug, Default)]
 pub(crate) struct StorageMemory {
     has_had_token: AtomicBool,
@@ -119,7 +126,9 @@ impl StorageMemory {
             | RetryFailure::NoAnswer
             | RetryFailure::BrokenOff
             | RetryFailure::Busy
-            | RetryFailure::ServerError => true,
+            | RetryFailure::ServerError
+            | RetryFailure::TooManyReaders
+            | RetryFailure::Unknown => true,
         }
     }
 }

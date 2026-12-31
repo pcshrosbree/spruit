@@ -23,7 +23,8 @@ use super::hub_names::HubNames;
 use super::hub_question::{HubQuestion, NoRange};
 use super::hub_receiver::{Dial, RealPartition, RealReceiver, TlsDial};
 use super::hub_tokens::HubTokens;
-use super::live_read::{LiveRead, LiveReadError};
+use super::hub_tries::{HubAccess, USUAL_LIMIT};
+use super::live_read::{LiveRead, LiveReadError, Trouble};
 use super::progress::Progress;
 use super::reader::LiveError;
 use super::steps::LiveStart;
@@ -38,6 +39,8 @@ use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Ori
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::{Reference, Side};
 use crate::question::PartitionRange;
+use crate::retry::backoff::Backoff;
+use crate::retry::programs_own::Shared;
 use crate::storage::first_read::{FirstReadError, FirstReadSource, files_of, kind_of, storage_of};
 
 /// So many messages and bytes wait at most. They are this trial's own.
@@ -45,7 +48,7 @@ const ROOM: Room = Room {
     messages: NonZeroUsize::new(300).expect("it is more than 0"),
     bytes: 64 * 1024 * 1024,
 };
-/// So long the hub has to give the first event of an open receiver.
+/// So long the hub has to give the first event in a read that joins it to files, and to give the last event again after a break.
 const ANSWER_TIME: Duration = Duration::from_secs(10);
 
 /// Which partition of which hub to read.
@@ -197,6 +200,8 @@ pub struct FirstHubEnd {
     pub step: Option<String>,
     /// The condition that the hub named, if it named one: in the hub's words if Spruit knows it, or else that it doesn't.
     pub condition: Option<String>,
+    /// How often Spruit tried to open the hub, and for how long, if it ended because there was no other try.
+    pub tries: Option<(u64, Duration)>,
 }
 
 impl FirstHubEnd {
@@ -205,6 +210,15 @@ impl FirstHubEnd {
             kind: kind.into(),
             step: None,
             condition: None,
+            tries: None,
+        }
+    }
+
+    /// With what has failed last.
+    fn of_the_tries(word: &str, trouble: Option<Trouble>) -> Self {
+        match trouble {
+            Some(Trouble::Ended(ending)) => Self::of_a_receiver(word, ending),
+            Some(Trouble::NothingCame | Trouble::NotOpenYet) | None => Self::of(word),
         }
     }
 
@@ -213,6 +227,7 @@ impl FirstHubEnd {
             kind: format!("{word}: {:?}", ending.kind),
             step: Some(format!("{:?}", ending.step)),
             condition: ending.condition.map(|condition| condition.to_string()),
+            tries: None,
         }
     }
 }
@@ -231,7 +246,7 @@ impl From<&JoinedReadError> for FirstHubEnd {
         match error {
             JoinedReadError::Files(error) => Self::of(format!("files: {}", kind_of(error))),
             JoinedReadError::Hub(error) => Self::from(error),
-            JoinedReadError::NoAnswer(_) => Self::of("no-answer"),
+            JoinedReadError::NoAnswer { trouble, .. } => Self::of_the_tries("no-answer", *trouble),
             JoinedReadError::TwoEvents { .. } => Self::of("two-events"),
             JoinedReadError::TwoHistories { .. } => Self::of("two-histories"),
             JoinedReadError::HubLacksTheLast { .. } => Self::of("hub-lacks-the-last"),
@@ -243,8 +258,16 @@ impl From<&JoinedReadError> for FirstHubEnd {
 impl From<&LiveReadError> for FirstHubEnd {
     fn from(error: &LiveReadError) -> Self {
         match error {
-            LiveReadError::OpeningTookTooLong => Self::of("opening-took-too-long"),
-            LiveReadError::NotOpened(ending) => Self::of_a_receiver("not-opened", *ending),
+            LiveReadError::GaveUp { end, trouble, .. } => Self {
+                tries: Some((end.tries, end.elapsed)),
+                ..Self::of_the_tries(&format!("gave-up: {:?}", end.reason), *trouble)
+            },
+            LiveReadError::StrategyPanicked(_) => Self::of("strategy-panicked"),
+            LiveReadError::PlaceRefused { ending, .. } => {
+                Self::of_a_receiver("place-refused", *ending)
+            }
+            LiveReadError::NotTheSame { .. } => Self::of("not-the-same"),
+            LiveReadError::NotOpened { ending, .. } => Self::of_a_receiver("not-opened", *ending),
             LiveReadError::Ended { ending, .. } => Self::of_a_receiver("ended", *ending),
             LiveReadError::NotAsked { why, .. } => Self::of(format!("not-asked: {why:?}")),
             LiveReadError::Message(LiveError::Event { fault, .. }) => {
@@ -453,7 +476,7 @@ impl<B: AsyncWrite + Unpin> AsyncWrite for Copied<B> {
 /// One of the two reads.
 enum Read<'f, P: HubPartition> {
     OfTheHub(Box<LiveRead<P>>),
-    OfBoth(JoinedRead<'f, P>),
+    OfBoth(Box<JoinedRead<'f, P>>),
 }
 
 impl<P: HubPartition + HubQuestion + Clone> Read<'_, P>
@@ -489,14 +512,27 @@ pub(super) async fn reads<D: Dial>(
         files: files.as_ref().map_or(0, MemoryRead::file_count),
         ..FirstHubOutcome::default()
     };
+    // What a program gets that sets nothing.
+    let access = HubAccess {
+        strategy: Shared::of(Arc::<Backoff>::default()),
+        limit: Some(USUAL_LIMIT),
+        memory: Arc::default(),
+    };
     let mut read = match files {
         None => Read::OfTheHub(Box::new(LiveRead::new(
             hub,
             start,
             max_map_entries,
             ANSWER_TIME,
+            access,
         ))),
-        Some(files) => Read::OfBoth(JoinedRead::new(files, hub, max_map_entries, ANSWER_TIME)),
+        Some(files) => Read::OfBoth(Box::new(JoinedRead::new(
+            files,
+            hub,
+            max_map_entries,
+            ANSWER_TIME,
+            access,
+        ))),
     };
     let mut stop = pin!(stop);
     loop {

@@ -11,7 +11,7 @@ use crate::retry::steps::{
 };
 use crate::retry::{RequestKind, RetryContext, RetryFailure, StorageMemory, TryResult};
 
-const FAILURES: [RetryFailure; 7] = [
+const FAILURES: [RetryFailure; 9] = [
     RetryFailure::NoConnection,
     RetryFailure::HostNotFound,
     RetryFailure::NoToken,
@@ -19,6 +19,8 @@ const FAILURES: [RetryFailure; 7] = [
     RetryFailure::BrokenOff,
     RetryFailure::Busy,
     RetryFailure::ServerError,
+    RetryFailure::TooManyReaders,
+    RetryFailure::Unknown,
 ];
 
 fn seconds(count: u64) -> Duration {
@@ -196,7 +198,9 @@ impl Walk {
                 | RetryFailure::NoAnswer
                 | RetryFailure::BrokenOff
                 | RetryFailure::Busy
-                | RetryFailure::ServerError => true,
+                | RetryFailure::ServerError
+                | RetryFailure::TooManyReaders
+                | RetryFailure::Unknown => true,
             };
             self.failed += 1;
             self.steps.try_failed(failed(*why), &self.hub, self.time());
@@ -540,7 +544,7 @@ fn a_cancellation_during_a_question_counts_when_the_call_returns() {
 /// Nobody has told the machine that the time is up. It sees that itself, and the strategy is not asked any more.
 #[test]
 fn the_time_is_looked_at_before_each_question() {
-    let mut late = RequestSteps::new(1, RequestKind::ReadFile);
+    let mut late = RequestSteps::new(1, RequestKind::OpenReceiver);
     late.ready(at(100));
     assert_eq!(end_of(&late).reason, EndReason::TimeIsUp);
 
