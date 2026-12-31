@@ -1,0 +1,17 @@
+{
+  "about": "The hub has only event 5 at the offset, and the start names the number 2. The reader finds event 2 in the files, begins with it and remembers event 5. After event 3, the files have run out. The reader looks in the hub, which no longer holds 3 and gives 4. Now it remembers 4 and 5. Then a file comes that has 4, 6, 7 and not 5, so a gap item comes before event 6.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Remembers only event 4, the one with the lower number, and passes over 5 without a word",
+    "Forgets event 5 once it has looked in the hub again",
+    "Gives the gap item before event 4"
+  ],
+  "read": "files-first",
+  "include_offset": true,
+  "start": {"at_offset": {"offset": "200", "seq": 2}},
+  "first_checkpoint": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T09:00:02.014Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 8], "last_given": 8},
+  "steps": [{"file_comes": "blobs/2.avro"}],
+  "lines_at_rest": [2, 8]
+}

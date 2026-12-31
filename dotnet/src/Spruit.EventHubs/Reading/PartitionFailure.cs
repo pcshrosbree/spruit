@@ -36,6 +36,12 @@ internal sealed record HubIsBehind(EventFields InFiles, Reference? NewestOfHub)
         string.Create(CultureInfo.InvariantCulture, $"{one.SequenceNumber} of {one.EnqueuedTime:O}");
 }
 
+/// <summary>Neither the hub nor the files have an event that fits a start at an offset (ITEM-19, ITEM-22).</summary>
+/// <param name="HasHubAnswered">The hub has given an event, and it was another one. Otherwise it has given none in the time for that, and can still have the one.</param>
+/// <param name="OtherNumber">The number of the first event that has the offset and not the number of the start, in the hub or else in the files. Null if none was met.</param>
+/// <param name="Files">Which files could not be read to their end.</param>
+internal sealed record OffsetNotFound(bool HasHubAnswered, long? OtherNumber, FilesFailure Files);
+
 /// <summary>Why a read of a partition from files and hub has ended. It has one of the reasons, and nothing of an event's contents.</summary>
 internal sealed record PartitionFailure
 {
@@ -53,6 +59,15 @@ internal sealed record PartitionFailure
 
     /// <summary>The read could not begin, since what the hub says of its newest event doesn't fit an event of the files. Null for the other reasons.</summary>
     public HubIsBehind? Behind { get; init; }
+
+    /// <summary>The read could not begin, since no event fits its offset. Null for the other reasons.</summary>
+    public OffsetNotFound? Offset { get; init; }
+
+    /// <summary>
+    /// The read was to begin behind this event. The files have it as their last one, and the hub doesn't have it. Spruit can't wait there for the next one yet. Null for the other
+    /// reasons.
+    /// </summary>
+    public EventPosition? NothingBehind { get; init; }
 
     /// <summary>
     /// The hub has given no event in the time for that. Without a last event, the read could not begin: the hub can hold older events than the files, or none at all, and

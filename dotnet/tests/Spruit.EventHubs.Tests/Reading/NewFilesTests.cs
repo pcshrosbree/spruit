@@ -1,3 +1,4 @@
+using System.Globalization;
 using Shouldly;
 using Spruit.EventHubs.Capture;
 using Spruit.EventHubs.Events;
@@ -391,6 +392,185 @@ public sealed class NewFilesTests
             stage.Comes(1, sketch);
             await stage.ShouldBringAsync(asked, PartitionItem.Failed);
             (await ShouldFailAsync(stage.Reader)).Missed.ShouldBe(Position(5));
+        });
+    }
+
+    /// <summary>A hub that has had events 2 and 3, and has these now.</summary>
+    private static HubStandIn HubFrom(params HeldEvent[] held)
+    {
+        HubStandIn hub = HubWith([Held(2), Held(3), .. held]);
+        hub.Partition().AgeOut(3);
+        return hub;
+    }
+
+    /// <summary>A read from the offset of event 2. The files have events 2 and 3. For the offset, the first hub gives its own first event, and each check finds that of the next hub.</summary>
+    private static Stage FromAnOffset(params HubStandIn[] hubs) =>
+        new(["1 2 3"], hubs) { Start = new Start.AtOffset(FileSketch.OffsetOf("2")) };
+
+    /// <summary>
+    /// The search met event 5 in the hub, and the check found another one: 6 if the hub had removed 5 by then, or 4. Each of the two is still due (decision 0172). The numbers in the
+    /// file jump there, and nothing else would say so. If both are missing, the error names the first.
+    /// </summary>
+    [Theory]
+    [InlineData(6, "4 6 7", 5)]
+    [InlineData(6, "4 5 7", 6)]
+    [InlineData(6, "4 7", 5)]
+    [InlineData(4, "3 5", 4)]
+    [InlineData(4, "3 6", 4)]
+    public async Task ReadAsync_AFileLacksWhatTheSearchOrTheCheckFound_EndsWithAnErrorBeforeIt(
+        long found,
+        string sketch,
+        long missed
+    )
+    {
+        // For event 4, the files go to 2 only, so that the file with event 3 brings the jump inside it.
+        bool isLower = found == 4;
+        HubStandIn check = isLower ? HubFrom(Held(4), Held(5), Held(6)) : HubFrom(Held(6), Held(7));
+        using Stage stage = new([isLower ? "1 2" : "1 2 3"], HubFrom(Held(5), Held(6)), check)
+        {
+            Start = new Start.AtOffset(FileSketch.OffsetOf("2")),
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, isLower ? [2] : [2, 3]);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Openings.ShouldBe(2);
+            stage.Comes(1, sketch);
+            await stage.ShouldBringAsync(asked, PartitionItem.Failed);
+            (await ShouldFailAsync(stage.Reader)).Missed.ShouldBe(Position(missed));
+        });
+    }
+
+    /// <summary>A new file begins behind what the search and the check found, also if that was the same event. One gap item covers all, and there is no second one.</summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    public async Task ReadAsync_AFileBeginsBehindWhatSearchAndCheckFound_GivesOneGapItem(long found)
+    {
+        HeldEvent[] atTheCheck = found == 5 ? [Held(5), Held(6), Held(7)] : [Held(6), Held(7)];
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(atTheCheck));
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Comes(1, "7");
+            await stage.ShouldBringAsync(asked, PartitionItem.Gap);
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(3), Position(7)));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 7);
+            await ShouldSwitchAsync(stage.Reader, 7);
+        });
+    }
+
+    /// <summary>
+    /// The search met event 5, and the check found 4. The file gives that one, and the next check finds 6. Event 5 is still due, so the gap item in front of 6 says that a known event is
+    /// missing.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_ASecondCheckFindsALaterEvent_TheOneOfTheSearchStaysDue()
+    {
+        HubStandIn then = HubFrom(Held(4), Held(5), Held(6), Held(7));
+        then.Partition().AgeOut(5);
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(4), Held(5)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Comes(1, "4");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            asked = await stage.AskAsync();
+            stage.Openings.ShouldBe(3);
+            stage.Comes(2, "6 7");
+            await stage.ShouldBringAsync(asked, PartitionItem.Gap);
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(4), Position(6)));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 6, 7);
+        });
+    }
+
+    /// <summary>
+    /// No file comes, so the read goes live with both still ahead: 5 of the search, and 4 or 6 of the check. The live read has to know of each in turn. It ends where the hub's events go
+    /// past the first one that they lack.
+    /// </summary>
+    [Theory]
+    [InlineData(6, "7", 3, 5)]
+    [InlineData(6, "4 5 7", 5, 6)]
+    [InlineData(4, "5", 3, 4)]
+    [InlineData(4, "4 6", 4, 5)]
+    public async Task ReadAsync_GoesLiveWithBothAhead_EndsBeforeTheOneThatTheHubLacks(
+        long found,
+        string live,
+        long last,
+        long missed
+    )
+    {
+        // The hub still has event 3, so nothing but what is remembered says that an event is missing.
+        HubStandIn then = HubWith([
+            Held(3),
+            .. live.Split(' ').Select(static one => Held(long.Parse(one, CultureInfo.InvariantCulture))),
+        ]);
+        using Stage stage = FromAnOffset(
+            HubFrom(Held(5), Held(6)),
+            found == 4 ? HubFrom(Held(4), Held(5)) : HubFrom(Held(6), Held(7)),
+            then
+        );
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            await stage.PassAsync(asked, Wait.Silence);
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+            stage.ShouldBeStalledAt(3);
+            if (last > 3)
+            {
+                await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, last == 4 ? [4] : [4, 5]);
+            }
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(
+                new PartitionFailure { Missed = Position(missed), LastSequenceNumber = last }
+            );
+        });
+    }
+
+    /// <summary>
+    /// The search met event 5, and the check found 7. The live read begins with 6. Its gap item covers event 5 alone, so 7 is still due, and the read ends in front of 8.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_AGapItemOfTheHubCoversOneOfTheTwo_TheOtherStaysDue()
+    {
+        HubStandIn then = HubFrom(Held(6), Held(8));
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(7), Held(8)), then);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            await stage.PassAsync(asked, Wait.Silence);
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+            await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, 3, 6);
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 6);
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(
+                new PartitionFailure { Missed = Position(7), LastSequenceNumber = 6 }
+            );
+        });
+    }
+
+    /// <summary>The check finds another event under the number of the last one. From then on the hub's numbers order nothing here, so a file without event 5 is sound.</summary>
+    [Fact]
+    public async Task ReadAsync_TheHubDisagreesAfterTheSearch_ForgetsWhatTheSearchMet()
+    {
+        using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubWith(Held(3, later: 5), Held(4)));
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.PositionMismatch, Position(3), NextFound: null));
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Comes(1, "4 6 7");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.ShouldHave(ReadOrigin.Files, 4, 6, 7);
         });
     }
 

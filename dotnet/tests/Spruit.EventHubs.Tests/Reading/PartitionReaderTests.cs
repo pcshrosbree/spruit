@@ -49,21 +49,22 @@ public sealed class PartitionReaderTests
             ),
         ];
 
-    /// <summary>The hub's message for the event that a sketch of a file has under this number, or for one that comes so many milliseconds later.</summary>
-    internal static HeldEvent Held(long number, long later = 0)
+    /// <summary>The hub's message for the event that a sketch of a file has under this number, or for one that comes so many milliseconds later, or has another offset.</summary>
+    internal static HeldEvent Held(long number, long later = 0, string? offset = null)
     {
-        byte[] message = [.. AnnotationsOf(number, later), .. Section(0x75, Binary(1, 2, 3))];
-        return new HeldEvent(number, FileSketch.OffsetOf($"{number}"), message, Position(number, later).EnqueuedTime);
+        offset ??= FileSketch.OffsetOf($"{number}");
+        byte[] message = [.. AnnotationsOf(number, later, offset), .. Section(0x75, Binary(1, 2, 3))];
+        return new HeldEvent(number, offset, message, Position(number, later).EnqueuedTime);
     }
 
-    private static byte[] AnnotationsOf(long number, long later) =>
+    private static byte[] AnnotationsOf(long number, long later, string offset) =>
         Section(
             0x72,
             LongMap([
                 Symbol("x-opt-sequence-number"),
                 LiveMessages.Number(number),
                 Symbol("x-opt-offset"),
-                Text(FileSketch.OffsetOf($"{number}")),
+                Text(offset),
                 Symbol("x-opt-enqueued-time"),
                 LiveMessages.Timestamp(Position(number, later).EnqueuedTime.ToUnixTimeMilliseconds()),
             ])
@@ -651,7 +652,7 @@ public sealed class PartitionReaderTests
     private static HeldEvent Unreadable(long number, long later = 0)
     {
         HeldEvent sound = Held(number, later);
-        return sound with { Message = (byte[])[.. AnnotationsOf(number, later), .. sound.Message.Span] };
+        return sound with { Message = (byte[])[.. AnnotationsOf(number, later, sound.Offset), .. sound.Message.Span] };
     }
 
     /// <summary>Two events under one number, and nothing says which one is right. Neither comes.</summary>

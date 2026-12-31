@@ -7,8 +7,8 @@ using Spruit.EventHubs.Storage;
 namespace Spruit.EventHubs.Reading;
 
 /// <summary>
-/// Reads one partition from its earliest event, from a number or from its newest event on: first Capture's files, new ones included, and from their end on the hub. For one
-/// caller at a time. No program can call it yet.
+/// Reads one partition from its earliest event, from a number, from an offset or from its newest event on: first Capture's files, new ones included, and from their end on the
+/// hub. For one caller at a time. No program can call it yet.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,7 +19,8 @@ namespace Spruit.EventHubs.Reading;
 /// </para>
 /// <para>
 /// A start at a number begins in the files if they have that number. Otherwise the reader asks the hub how far the partition goes, and looks into the hub only if that
-/// leaves it open which origin has the first event (decision 0164). A start at the newest event begins in the hub, and the files aren't even listed.
+/// leaves it open which origin has the first event (decision 0164). A start at the newest event begins in the hub, and the files aren't even listed. At an offset, the
+/// hub is asked first, and the files are searched only if it doesn't have the event (ITEM-19).
 /// </para>
 /// <para>
 /// During the first look, files and hub are open at once: beside the list, one decoded block, a window of the bytes of one file, and what one receiver may hold. After
@@ -52,7 +53,7 @@ internal sealed class PartitionReader
     /// <summary>That file has been counted as one that came too late.</summary>
     private bool _isLastFileCounted;
 
-    /// <summary>Says what is due at the end of the files. It remembers the event that a check has found.</summary>
+    /// <summary>Says what is due at the end of the files. It remembers the events that a check and the search for an offset have found in the hub.</summary>
     private readonly WaitSteps _wait;
 
     /// <summary>Up to this moment it knows how much time has gone by. On the clock's own count.</summary>
@@ -73,8 +74,17 @@ internal sealed class PartitionReader
     /// <summary>The files hold nothing below the number of the start, and their reader has said so with a gap item. Whether that one comes out depends on the hub too.</summary>
     private bool _isMissingInFiles;
 
-    /// <summary>The files' first events are in hand, and an item that comes before them is out.</summary>
-    private bool _isInHand;
+    /// <summary>The files' first item is in hand, and a gap item that comes before it is out. Null otherwise.</summary>
+    private PartitionItem? _inHand;
+
+    /// <summary>The start is at an offset, and the hub hasn't been asked for that yet.</summary>
+    private bool _looksInHub;
+
+    /// <summary>What came of that: the hub's first event, which isn't the one. Null if it has given none.</summary>
+    private Reference? _otherInHub;
+
+    /// <summary>Its number, if it has the offset of the start.</summary>
+    private long? _otherNumber;
 
     /// <summary>At a start at a number that no event of the files reaches: their last event.</summary>
     private EventFields? _before;
@@ -107,6 +117,7 @@ internal sealed class PartitionReader
         _partition = partition;
         _sources = sources;
         _start = start;
+        _looksInHub = start is Start.AtOffset or Start.AfterOffset;
         _stop = stop;
         _files = files is null
             ? null
@@ -148,7 +159,7 @@ internal sealed class PartitionReader
     /// <summary>Lists the partition's files, unless the start needs none of them.</summary>
     /// <param name="partition">The partition.</param>
     /// <param name="sources">Where its events come from.</param>
-    /// <param name="start">Where the read starts: at the earliest event, at a number or at the newest event.</param>
+    /// <param name="start">Where the read starts: at the earliest event, at a number, at or after an offset, or at the newest event.</param>
     /// <param name="stop">The program's, for the whole read. When it fires, the read ends.</param>
     /// <returns>The reader, or why there is no list. One of the two is null.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The start is at a negative number.</exception>
@@ -170,7 +181,7 @@ internal sealed class PartitionReader
             case Start.AtNumber(var number):
                 ArgumentOutOfRangeException.ThrowIfNegative(number, nameof(start));
                 break;
-            case Start.Earliest:
+            case Start.Earliest or Start.AtOffset or Start.AfterOffset:
                 break;
             default:
                 throw new NotSupportedException("A read of files and hub can't start there yet.");
@@ -266,35 +277,21 @@ internal sealed class PartitionReader
             // Since the last call, the program wanted nothing.
             PassTime(isWaiting: false);
         }
+        if (_looksInHub && await LookForOffsetAsync().ConfigureAwait(false) is { } none)
+        {
+            return none;
+        }
         while (true)
         {
-            if (_files is { } files)
+            if (_files is { } files && await ReadFilesAsync(files).ConfigureAwait(false) is { } item)
             {
-                if (_isInHand)
-                {
-                    _isInHand = false;
-                    return FromFiles(files, PartitionItem.Events);
-                }
-                PartitionItem item = await files.ReadAsync().ConfigureAwait(false);
-                if (item is PartitionItem.Gap && files.Gap.Reason is GapReason.StartUnavailable)
-                {
-                    _isMissingInFiles = true;
-                    continue;
-                }
-                // Only the files' own end leads to the hub. Behind a file that could not be read, events would be missing without a sign.
-                if (item is not PartitionItem.End)
-                {
-                    return item is PartitionItem.Events && !_hasBegun
-                        ? await BeginAsync(files).ConfigureAwait(false)
-                        : FromFiles(files, item);
-                }
-                EndFiles(files);
+                return item;
             }
             // The hub's receiver gives what has come also to a caller that has given up. On a busy partition, a cancelled read would then never end.
             _stop.ThrowIfCancellationRequested();
             if (_hub is { } hub)
             {
-                hub.KnownAhead = Lower(_seen, _wait.Remembered);
+                hub.KnownAhead = Lower(_seen, Lower(_wait.Remembered, _wait.Searched));
                 return FromHub(hub, await hub.ReadAsync(_stop).ConfigureAwait(false));
             }
             if (_lastFile is null)
@@ -317,6 +314,130 @@ internal sealed class PartitionReader
                 return found;
             }
         }
+    }
+
+    /// <summary>The files' next item.</summary>
+    /// <returns>Null if they have run out.</returns>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask<PartitionItem?> ReadFilesAsync(StorageFilesReader files)
+    {
+        if (_inHand is { } held)
+        {
+            _inHand = null;
+            return FromFiles(files, held);
+        }
+        PartitionItem item = await files.ReadAsync().ConfigureAwait(false);
+        if (item is PartitionItem.Gap && files.Gap.Reason is GapReason.StartUnavailable)
+        {
+            _isMissingInFiles = true;
+            item = await files.ReadAsync().ConfigureAwait(false);
+        }
+        if (_start is Start.AtOffset or Start.AfterOffset && !_hasBegun)
+        {
+            return BeginAtOffset(files, item);
+        }
+        // Only the files' own end leads to the hub. Behind a file that could not be read, events would be missing without a sign.
+        if (item is PartitionItem.End)
+        {
+            EndFiles(files);
+            return null;
+        }
+        return item is PartitionItem.Events && !_hasBegun
+            ? await BeginAsync(files).ConfigureAwait(false)
+            : FromFiles(files, item);
+    }
+
+    /// <summary>
+    /// Looks in the hub for the event that has the start's offset. If the hub has it, the read is live from there on, also if the files have it too. If it has another one or says
+    /// nothing, the files are searched (ITEM-19).
+    /// </summary>
+    /// <returns>The end of the read, if the hub can't be read. Null otherwise.</returns>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask<PartitionItem?> LookForOffsetAsync()
+    {
+        _looksInHub = false;
+#pragma warning disable Ex0100 // It can start there.
+        HubReader hub = OpenHub();
+#pragma warning restore Ex0100
+        // From now on, the reader's own end closes it.
+        _hub = hub;
+        PlaceCheck check = await hub.CheckAsync(_stop).ConfigureAwait(false);
+        _stop.ThrowIfCancellationRequested();
+        if (check.Outcome is PlaceOutcome.Passed)
+        {
+            _files = null;
+            _list = null;
+            return null;
+        }
+        if (check.Failure is { IsOffsetNotFound: false } failure)
+        {
+            Failure = OfHub(failure);
+            return PartitionItem.Failed;
+        }
+        (_otherInHub, _otherNumber) = (check.Found, check.Failure?.OtherNumber);
+        CloseHub();
+        return null;
+    }
+
+    /// <summary>
+    /// The files' first item at a start at an offset that the hub doesn't have. The event that they have found is held against the hub's one, as a checkpoint's event would be (ITEM-19).
+    /// </summary>
+    /// <param name="files">They have looked for it.</param>
+    /// <param name="item">What they gave then.</param>
+    private PartitionItem BeginAtOffset(StorageFilesReader files, PartitionItem item)
+    {
+        _hasBegun = true;
+        if (files.Found is not { Position: { } position } found)
+        {
+            if (files.Failure?.Files is not { } inFiles)
+            {
+                return FromFiles(files, item);
+            }
+            Failure = new PartitionFailure
+            {
+                Offset = new OffsetNotFound(_otherInHub is not null, _otherNumber ?? inFiles.OtherNumber, inFiles),
+            };
+            return PartitionItem.Failed;
+        }
+        if (item is PartitionItem.End)
+        {
+            Failure = new PartitionFailure { NothingBehind = position };
+            return PartitionItem.Failed;
+        }
+        if (_otherInHub is { } other)
+        {
+            Start.Resume wanted = new(
+                new Reference(position, found.Offset),
+                IsDue: _start is Start.AtOffset,
+                MergeTime: null,
+                PastUnreadable: false
+            );
+            // One with a lower number is no failure here. It only shows that the offset has come more than once.
+            PlaceCheck check = LivePlace.Check(wanted, other);
+            if (check.Outcome is PlaceOutcome.SomethingLater)
+            {
+                _wait.Met(other.Position);
+            }
+            else if (
+                check.Outcome is PlaceOutcome.AnotherEvent
+                && AfterCheck(check, isStalled: false, trouble: null) is { } gap
+            )
+            {
+                _inHand = item;
+                Gap = Gap with
+                {
+                    NextFound =
+                        item is PartitionItem.Events ? PositionOf(files.Events[0])
+                        : item is PartitionItem.Gap ? files.Gap.NextFound
+                        : null,
+                };
+                return gap;
+            }
+        }
+        return FromFiles(files, item);
     }
 
     /// <summary>These files have no more to give.</summary>
@@ -614,7 +735,7 @@ internal sealed class PartitionReader
         _hasBegun = true;
         if (missing is { } gap)
         {
-            _isInHand = true;
+            _inHand = PartitionItem.Events;
             Gap = gap;
             return PartitionItem.Gap;
         }
@@ -755,31 +876,24 @@ internal sealed class PartitionReader
     }
 
     /// <summary>Whether a gap item stands for the numbers up to an event behind this one.</summary>
-    private static bool Covers(Gap gap, EventPosition known) =>
+    private static bool Covers(Gap gap, EventPosition? known) =>
         gap.Reason is GapReason.FilesContinuityUnproven or GapReason.LivePositionMissing
-        && gap.NextFound?.SequenceNumber > known.SequenceNumber;
+        && gap.NextFound?.SequenceNumber > known?.SequenceNumber;
 
     /// <summary>
-    /// Whether this item goes past an event that the reader knows of, and doesn't have it: the one that the look has seen in the other origin, or the one that a check has
-    /// found in the hub.
+    /// Whether this item goes past an event that the reader knows of, and doesn't have it: the one that the look has seen in the other origin, or one that a check or the
+    /// search for an offset has found in the hub. If there is more than one, the error names the first.
     /// </summary>
     private bool PassesOver(PartitionItem item, List<EventHubsEvent> events, Gap gap)
     {
-        EventPosition? missed = null;
-        if (_wait.Remembered is { } remembered)
-        {
-            Meeting meeting = Meet(remembered, item, events, gap);
-            missed = meeting is Meeting.IsMissed ? remembered : null;
-            if (meeting is Meeting.IsThere)
-            {
-                _wait.Settled();
-            }
-        }
+        EventPosition? missed = Lower(
+            MissedOfHub(_wait.Remembered, item, events, gap),
+            MissedOfHub(_wait.Searched, item, events, gap)
+        );
         if (_seen is { } seen)
         {
             Meeting meeting = Meet(seen, item, events, gap);
-            // It comes before the other one.
-            missed = meeting is Meeting.IsMissed ? seen : missed;
+            missed = Lower(meeting is Meeting.IsMissed ? seen : null, missed);
             _seen = meeting is Meeting.NotYet ? seen : null;
         }
         if (missed is null)
@@ -791,10 +905,26 @@ internal sealed class PartitionReader
         return true;
     }
 
+    /// <summary>What becomes of an event of the hub that the reader remembers.</summary>
+    /// <returns>The event, if this item goes past it. Null otherwise.</returns>
+    private EventPosition? MissedOfHub(EventPosition? known, PartitionItem item, List<EventHubsEvent> events, Gap gap)
+    {
+        if (known is not { } one)
+        {
+            return null;
+        }
+        Meeting meeting = Meet(one, item, events, gap);
+        if (meeting is Meeting.IsThere)
+        {
+            _wait.Settled(one);
+        }
+        return meeting is Meeting.IsMissed ? one : null;
+    }
+
     private PartitionItem FromFiles(StorageFilesReader files, PartitionItem item)
     {
         bool coversRemembered =
-            item is PartitionItem.Gap && _wait.Remembered is { } remembered && Covers(files.Gap, remembered);
+            item is PartitionItem.Gap && (Covers(files.Gap, _wait.Remembered) || Covers(files.Gap, _wait.Searched));
         if (PassesOver(item, files.Events, files.Gap))
         {
             return PartitionItem.Failed;
