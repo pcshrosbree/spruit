@@ -186,6 +186,9 @@ pub(crate) enum EndingKind {
     ClosedWithoutReason,
     #[error("an answer of the hub broke the protocol or one of Spruit's limits")]
     BrokenAnswer,
+    /// No message has come from it.
+    #[error("the hub opened another receiver than Spruit had asked for: {0}")]
+    AnotherLink(NotAsAsked),
     #[error(
         "a message was larger than {MOST_BYTES_OF_A_MESSAGE} bytes, the most that Spruit takes"
     )]
@@ -199,6 +202,19 @@ pub(crate) enum EndingKind {
     /// It is no fault of the hub's, nor of the network's.
     #[error("a mistake of Spruit's own ended the receiver")]
     SpruitIsAtFault,
+}
+
+/// What is different at a receiver that the hub has opened. Without the check, events could be missing and nothing would show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum NotAsAsked {
+    #[error("it did not confirm the place at which the read was to begin")]
+    Place,
+    #[error("it named another filter too")]
+    Filters,
+    #[error("it named another partition")]
+    Partition,
+    #[error("it did not say where its count of the messages begins")]
+    Count,
 }
 
 /// The steps on the way to a message, in their order.

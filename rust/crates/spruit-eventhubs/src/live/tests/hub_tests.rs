@@ -14,6 +14,7 @@ use std::task::{Context, Poll, Wake, Waker};
 #[cfg(feature = "storage")]
 use super::speaking_hub::{SpeakingHub, good_tokens, settles};
 use super::stand_in::{HandsOver, StandIn, StandInReceiver};
+use crate::live::hub::NotAsAsked;
 use crate::live::hub::{
     Condition, ConnectionNumber, Ending, EndingKind, HubPartition, HubReceiver,
     MOST_BYTES_OF_A_MESSAGE, Message, Place, Room, Step,
@@ -694,6 +695,10 @@ fn no_two_kinds_steps_or_conditions_have_the_same_words() {
         K::OutOfMemory,
         K::ClosedWithoutReason,
         K::BrokenAnswer,
+        K::AnotherLink(NotAsAsked::Place),
+        K::AnotherLink(NotAsAsked::Filters),
+        K::AnotherLink(NotAsAsked::Partition),
+        K::AnotherLink(NotAsAsked::Count),
         K::MessageTooLarge,
         K::Other,
         K::OpeningTookTooLong,

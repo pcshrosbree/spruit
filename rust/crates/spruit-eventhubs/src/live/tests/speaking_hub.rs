@@ -80,6 +80,8 @@ pub(crate) struct Manner {
     pub(crate) refuses_token_links: bool,
     /// It ends the session for tokens right behind each answer, so the next token needs new links.
     pub(crate) ends_token_sessions: bool,
+    /// It settles each event as it sends it, whatever a receiver asks for. If not, it waits for our word on each, whatever is asked for.
+    pub(crate) settles_events: bool,
 }
 
 /// What it has seen.
@@ -116,6 +118,7 @@ impl SpeakingHub {
                 is_silent: false,
                 refuses_token_links: false,
                 ends_token_sessions: false,
+                settles_events: true,
             })),
             seen: Arc::default(),
         }
@@ -628,7 +631,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
                 &string(&link.name),
                 &uint(EVENTS),
                 &boolean(false),
-                &[0x50, 0],
+                &[0x50, u8::from(self.hub.manner().settles_events)],
                 NULL,
                 if opened.is_ok() { &source } else { NULL },
                 NULL,
@@ -674,7 +677,10 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
         let number = session.next_message;
         session.next_message = number.wrapping_add(1);
         self.link.as_mut().unwrap().sent += 1;
-        let size = self.hub.manner().piece;
+        let (size, is_settled) = {
+            let manner = self.hub.manner();
+            (manner.piece, manner.settles_events)
+        };
         let mut rest = message;
         while !rest.is_empty() {
             let size = size.min(rest.len());
@@ -685,7 +691,7 @@ impl<B: AsyncRead + AsyncWrite + Unpin + Send> Conversation<B> {
                 session.channel,
                 EVENTS,
                 number,
-                false,
+                is_settled,
                 more,
                 piece,
             ));
