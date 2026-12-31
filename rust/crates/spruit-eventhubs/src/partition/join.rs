@@ -98,6 +98,11 @@ impl Remembered {
         }
     }
 
+    /// Whether there is one that the stream hasn't come to.
+    pub(super) fn is_ahead(&self) -> bool {
+        self.event.is_some()
+    }
+
     /// The hub no longer has what was before the next event, and a gap item says so. The stream may go past this event with that one, which the item can name or not
     /// (ITEM-18, "What a gap item covers").
     pub(super) fn is_covered(&mut self) {

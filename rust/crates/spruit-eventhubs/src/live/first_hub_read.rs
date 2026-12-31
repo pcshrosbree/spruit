@@ -36,7 +36,7 @@ use crate::event::EventHubsEvent;
 use crate::event::position::EventPosition;
 use crate::event::time;
 use crate::partition::Item;
-use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, Origin};
+use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::{Reference, Side};
 use crate::question::PartitionRange;
@@ -52,6 +52,9 @@ const ROOM: Room = Room {
 };
 /// So long the hub has to give the first event in a read that joins it to files, and to give the last event again after a break.
 const ANSWER_TIME: Duration = Duration::from_secs(10);
+
+/// The specification leaves the value open.
+const CHECK_INTERVAL: Duration = Duration::from_millis(11_500);
 
 /// Which partition of which hub to read.
 #[derive(Clone, Copy)]
@@ -555,7 +558,10 @@ pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
             files,
             hub,
             max_map_entries,
-            ANSWER_TIME,
+            JoinedTimes {
+                answer: ANSWER_TIME,
+                check_interval: CHECK_INTERVAL,
+            },
             access,
         ))),
     };
