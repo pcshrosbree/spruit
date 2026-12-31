@@ -61,7 +61,7 @@ or the read ends with an error ([invariant 7](invariants.md)). [ITEM-18](../../s
 has the exact rules, and what is still open.
 
 A live reader that has lost its place looks in both sources. If the files hold the last event it delivered,
-it continues there, even if it must wait for the next file. Otherwise, after a stalled link, it stays live if a new
+it normally continues there, even if it must wait for the next file. Otherwise, after a stalled link, it stays live if a new
 receiver returns that event and a later one in time. If neither source holds its place, it continues with the
 earliest later event it finds. If the hub is too slow, this can skip events that the hub still holds. If neither
 source has its place or a later event, it reports the break once and waits live ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)).
@@ -225,7 +225,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   reference. On a resume, it is enough if this returns the checkpoint's event within the answer time. If the reader has already delivered the
   reference, the new receiver must return both the reference and a later event within that time ([ITEM-18](../../spec/stream-items.md#gap-items)). Then the reader stays live, with no gap. If not, there is a gap
   ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)). From the files, the reader goes live
-  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). What follows there, and at the switch to the files, if only an event's offset differs, is open ("A probable match" in [ITEM-18](../../spec/stream-items.md#gap-items)). If Capture holds nothing newer, the reader asks the hub, as above. If the hub
+  again under the rule above, with the usual overlap check ([invariant 4](invariants.md)). If only an event's offset differs there, or at the switch to the files, the read goes on behind a gap item ("A probable match" in [ITEM-18](../../spec/stream-items.md#gap-items)). If Capture holds nothing newer, the reader asks the hub, as above. If the hub
   names the last event that the reader has got, or gives no useful answer, the reader keeps the receiver, and the silence time begins anew. Then it can only wait, and the group's
   [stall policy](groups-and-merge.md#stall-policy) decides what the merged stream does.
 - Emit a mode-change item on every switch, telling the consumer that the reader has switched
@@ -264,7 +264,7 @@ differ with a second region, and one named exception ([invariant 8](invariants.m
 ## Situations the reader must handle
 
 - Capture enabled after the hub already held events. The files never get the older ones, so the
-  reader stays live until its position has reached the first blobs (see [Switching policy](#switching-policy)).
+  reader normally stays live until its position has reached the first blobs (see [Switching policy](#switching-policy)).
 - Capture disabled and later re-enabled.
 - Blobs deleted or tiered by a storage lifecycle policy.
 - Hub retention shorter than the capture delay, so the oldest hub event is newer than the

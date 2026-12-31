@@ -94,7 +94,7 @@ stored as a string, as a property and as an annotation.
 - A new reader that starts at the earliest event, when none of the files holds an event, starts at
   the hub's earliest event and emits no gap item.
 - It returns to the files only once a blob holds the last delivered event
-  ([invariant 5](invariants.md)). A hole that begins after that event gives a gap item when the reader comes to the next blob with events ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
+  ([invariant 5](invariants.md)), unless the hub has lost the read's place meanwhile ([decision 0186](../decisions/0186-the-look-into-the-files-at-a-lost-place.md)). A hole that begins after that event gives a gap item when the reader comes to the next blob with events ([decision 0071](../decisions/0071-a-step-between-two-files-is-a-possible-gap.md)).
 - Until a stall is noticed, the partition delivers nothing.
 - Point 5 of the same decision makes the three types unsupported. The live reader drops such a
   value, with a "dropped" indicator, from application properties and from the message
@@ -289,7 +289,7 @@ events and nothing else is missing:
 - **When a read has to change from the files to the hub,** because Capture has stopped, and the hub has removed the last event that the program got. The reader looks for that
   event there to show that nothing is missing, and finds a later one ([Stream items](../../spec/stream-items.md#gap-items), ITEM-18).
 - **When a live read has to open the hub again,** and neither the hub nor the files hold the event that it goes on from (ITEM-18 too). After a lost connection, that is normally the last event that the program got;
-  after a restart, the one that its checkpoint names. If only the files hold that event, the read goes on there without a gap item. If its offset differs, there is one after a restart; what happens after a lost connection is open ([decision 0098](../decisions/0098-when-only-the-offset-differs.md), point 4).
+  after a restart, the one that its checkpoint names. If only the files hold that event, the read normally goes on there without a gap item. If its offset differs, there is one ([decision 0186](../decisions/0186-the-look-into-the-files-at-a-lost-place.md), point 2).
 
 Inside one file, a hole in the numbers gives no gap item. In a live read, the reader is normally to ask the hub once for each delivery with a hole ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). That makes the read slower, and a gap item can come if the hub has since removed the event before the hole, or gives no useful answer.
 
@@ -339,10 +339,10 @@ The old files and the new ones lay in the same folders. So two different events 
 **What Spruit does.** Nothing specific. Decision 0019 notes that the reader cannot tell
 from the retention setting how long the hub holds an event. A position the hub no longer holds is
 handled as in [A start at an expired position](#a-start-at-an-expired-position).
-If a live read falls further behind than the hub keeps its events, the reader is to say so when the next event comes
+If a live read falls further behind than the hub keeps its events, the reader is normally to say so when the next event comes
 ([decision 0163](../decisions/0163-events-that-the-hub-removes-under-a-live-read.md)). If no event comes after those, the reader is to ask the hub after its silence time ([decision 0166](../decisions/0166-when-a-live-read-hears-nothing.md)). In two cases the read still looks like one of a quiet partition, and says nothing: before the first event of a start at the earliest one; and while no later event comes and the hub gives no useful answer, or an old one that still names the last event. At a start at a time, events that had gone before the reader looked can stay unnoticed if neither source still holds one from before that time. And if the hub's clock went back around that time, the read can begin too late ([decision 0165](../decisions/0165-events-that-are-gone-at-a-start-at-a-time.md)). To pass over no event because of its time, a program starts at a number, at a checkpoint that names an event, or at the earliest event.
 
-One part of the design isn't built in .NET yet, the way back to the files. Once a read has moved from the files to the hub, it stays there. If the hub has removed events that the program has not had, the reader does not look for them in the files, even if the files hold them. A gap item says that they may be missing.
+The files can still hold what the hub has removed. In .NET, a read of files and hub can go back to them then ([decision 0186](../decisions/0186-the-look-into-the-files-at-a-lost-place.md)). That is built and not yet exposed. A read of the hub alone never does so, and Rust's reads don't yet. If such a loss is noticed and the read goes on in the hub, a gap item normally says that events may be missing.
 
 **Status.** Not reported to Microsoft. No fix is recorded. The readings do
 not show whether retention is a strict minimum: whether an event can go a little before the
