@@ -320,3 +320,5 @@
   href: ../../../decisions/0169-a-probable-match-in-the-hub-names-no-next-event.md
 - name: "0170. A lost place behind an unreadable event"
   href: ../../../decisions/0170-a-lost-place-behind-an-unreadable-event.md
+- name: "0171. Where the hub is opened again behind an unreadable event"
+  href: ../../../decisions/0171-where-the-hub-is-opened-again-behind-an-unreadable-event.md

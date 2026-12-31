@@ -815,7 +815,8 @@ internal sealed class HubReader
             EventPosition? lastKnown = Events.Count > 0 ? PositionOf(Events[^1]) : _lastHad;
             if (position != _receiver.Last?.Position)
             {
-                // The event at which the read began has to come back anyway.
+                // A checkpoint's event is still the place of the read, also if the hub no longer had it (decision 0171).
+                _receiver.Last ??= _start is Start.Resume { Event: var began } ? (began.Position, began.Offset) : null;
                 _receiver.Unreadable = (position, reading.Unreadable.GetValueOrDefault().Offset);
             }
             _gaps.Enqueue(new Gap(GapReason.EventUnreadable, lastKnown, NextFound: null, UnreadableEvent: position));

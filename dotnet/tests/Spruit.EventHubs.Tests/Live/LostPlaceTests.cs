@@ -331,9 +331,163 @@ public sealed class LostPlaceTests
         await ShouldReportAsync(reader, Lost(last: null, 9));
         await ShouldGiveAsync(reader, 9);
 
-        HubPlace place = atAnEvent ? HubPlace.At(6) : HubPlace.Beginning;
-        _hub.Places.ShouldBe([place, place]);
+        _hub.Places.ShouldBe([atAnEvent ? HubPlace.At(6) : HubPlace.Beginning, HubPlace.At(6)]);
         _question.Asked.ShouldBe(0);
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The hub was opened at event 6, since that one was reported as unreadable and no event was given out. It gives a lower one, so it isn't what was asked for (decision 0171). No item
+    /// comes for that.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_ALowerNumberThanTheReportedEventComes_EndsWithoutAnItem(bool isReadable)
+    {
+        HubReader reader = Reader();
+        _hub.Give(Unreadable(5), Unreadable(6));
+        await ShouldReportAsync(reader, InPlaceOf(5, last: null));
+        await ShouldReportAsync(reader, InPlaceOf(6, last: null));
+        _hub.End(s_broken);
+        _hub.Give(isReadable ? Message(5) : Unreadable(5), Unreadable(6), Message(7));
+
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+
+        reader.Failure.ShouldBe(LiveFailure.Of(new LiveError(LiveFault.SequenceNumberNotRising, 5, s_time)));
+        _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.At(6)]);
+    }
+
+    /// <summary>
+    /// The hub no longer has event 5, at which the read goes on, and an item has said so. Then events 7 and 8 can't be read, and the link breaks. The place is still event 5, so the
+    /// hub may give 7 again. If 8 has gone too, the item names event 5 as the last one.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_TheEventOfTheCheckpointHadGoneBeforeTheBreak_IsStillThePlace(bool isStillThere)
+    {
+        HubReader reader = Reader(new Start.Resume(Event(5), IsDue: false, MergeTime: s_time, PastUnreadable: false));
+        _hub.Give(Unreadable(7), Unreadable(8));
+        await ShouldReportAsync(reader, Lost(5, 7));
+        await ShouldReportAsync(reader, InPlaceOf(7, last: 5));
+        await ShouldReportAsync(reader, InPlaceOf(8, last: 5));
+        _hub.End(s_broken);
+        if (isStillThere)
+        {
+            _hub.Give(Unreadable(7), Unreadable(8), Message(9));
+        }
+        else
+        {
+            _hub.Give(Message(9));
+            await ShouldReportAsync(reader, Lost(5, 9));
+        }
+
+        await ShouldGiveAsync(reader, 9);
+
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(5)]);
+        reader.Close();
+    }
+
+    /// <summary>The hub was made again, and hasn't come as far as event 6 yet, which was reported as unreadable. So it refuses the place, and the error names that event.</summary>
+    [Fact]
+    public async Task Read_TheHubRefusesTheReportedEvent_NamesIt()
+    {
+        HubReader reader = Reader();
+        _hub.Next.Enqueue(null);
+        _hub.Next.Enqueue(new HubEnding(HubEndingKind.PlaceRefused, HubStep.OpeningLink, Connection: 3));
+        _hub.Give(Unreadable(5), Unreadable(6));
+        await ShouldReportAsync(reader, InPlaceOf(5, last: null));
+        await ShouldReportAsync(reader, InPlaceOf(6, last: null));
+        _hub.End(s_broken);
+
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+
+        reader.Failure.ShouldBe(LiveFailure.Of(new PlaceLost(Event(6), Found: null)));
+        _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.At(6)]);
+    }
+
+    /// <summary>The hub no longer has event 5 of the checkpoint, and event 7 can't be read. After the break, it gives a number below 5, at which it was opened. So it isn't what was asked for.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_ALowerNumberThanTheCheckpointsThatHadGone_EndsWithoutAnItem(bool isReadable)
+    {
+        HubReader reader = Reader(new Start.Resume(Event(5), IsDue: false, MergeTime: s_time, PastUnreadable: false));
+        _hub.Give(Unreadable(7));
+        await ShouldReportAsync(reader, Lost(5, 7));
+        await ShouldReportAsync(reader, InPlaceOf(7, last: 5));
+        _hub.End(s_broken);
+        _hub.Give(isReadable ? Message(4) : Unreadable(4), Unreadable(7), Message(8));
+
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+
+        LiveError error = reader.Failure.ShouldNotBeNull().Error.ShouldNotBeNull();
+        (error.Fault, error.SequenceNumber).ShouldBe((LiveFault.SequenceNumberNotRising, 4));
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(5)]);
+    }
+
+    /// <summary>The same, and the hub has another event under the number of event 5 now. That is another history, as for an event that was given out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_AnotherEventUnderTheNumberOfTheCheckpointsThatHadGone_IsReportedAndEndsTheRead(
+        bool isReadable
+    )
+    {
+        HubReader reader = Reader(new Start.Resume(Event(5), IsDue: false, MergeTime: s_time, PastUnreadable: false));
+        _hub.Give(Unreadable(7));
+        await ShouldReportAsync(reader, Lost(5, 7));
+        await ShouldReportAsync(reader, InPlaceOf(7, last: 5));
+        _hub.End(s_broken);
+        _hub.Give(isReadable ? Message(5, ATickLater) : Unreadable(5, ATickLater), Unreadable(7), Message(8));
+
+        await ShouldReportAsync(reader, Mismatched(last: 5));
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+
+        reader.Failure.ShouldNotBeNull().Mismatch.ShouldBe(new Mismatch(Event(5), Event(5, 1)));
+    }
+
+    /// <summary>The hub has shown event 5, at which the read goes on, and event 6 can't be read. So the hub is opened at 5 again, and 6 has to come back too.</summary>
+    [Fact]
+    public async Task Read_AnUnreadableEventBehindTheOneOfTheCheckpoint_LeavesThePlaceThere()
+    {
+        HubReader reader = Reader(new Start.Resume(Event(5), IsDue: false, MergeTime: s_time, PastUnreadable: false));
+        _hub.Give(Message(5), Unreadable(6));
+        await ShouldReportAsync(reader, InPlaceOf(6, last: 5));
+        _hub.End(s_broken);
+        _hub.Give(Message(5), Unreadable(6), Message(7));
+
+        await ShouldGiveAsync(reader, 7);
+
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(5)]);
+        reader.Close();
+    }
+
+    /// <summary>The read went on at event 5 and has given event 6 since. Event 7 can't be read. So event 6 is the place, and no longer the one of the checkpoint.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_AnEventWasGivenBehindTheOneOfTheCheckpoint_IsThePlace(bool hadGone)
+    {
+        HubReader reader = Reader(new Start.Resume(Event(5), IsDue: false, MergeTime: s_time, PastUnreadable: false));
+        if (hadGone)
+        {
+            _hub.Give(Message(6), Unreadable(7));
+            await ShouldReportAsync(reader, Lost(5, 6));
+        }
+        else
+        {
+            _hub.Give(Message(5), Message(6), Unreadable(7));
+        }
+        await ShouldGiveAsync(reader, 6);
+        await ShouldReportAsync(reader, InPlaceOf(7, last: 6));
+        _hub.End(s_broken);
+        _hub.Give(Message(6), Unreadable(7), Message(8));
+
+        await ShouldGiveAsync(reader, 8);
+
+        _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(6)]);
         reader.Close();
     }
 

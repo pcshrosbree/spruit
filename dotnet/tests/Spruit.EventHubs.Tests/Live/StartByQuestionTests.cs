@@ -825,6 +825,30 @@ public sealed class StartByQuestionTests
         _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(first)]);
     }
 
+    /// <summary>
+    /// The start names no event, only a number, or none at all. Its first two events can't be read. So the hub is opened at the second one after the break, and a lower one would be a
+    /// fault (decision 0171).
+    /// </summary>
+    [Theory]
+    [InlineData(6L)]
+    [InlineData(null)]
+    public async Task Read_ABreakBehindTwoUnreadableEvents_OpensAtTheSecond(long? number)
+    {
+        HubReader reader = Reader(number is { } its ? new Start.AtNumber(its) : new Start.Newest());
+        HubSays(1, 5);
+        _hub.Give(Message(5), Unreadable(6), Unreadable(7));
+        _hub.End(s_broken);
+        _hub.Give(Unreadable(7), Message(8));
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Gap);
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Gap);
+
+        await ShouldGiveAsync(reader, 8);
+
+        _hub.Openings.ShouldBe(2);
+        _hub.Asked.ShouldBe(HubPlace.At(7));
+        reader.Close();
+    }
+
     /// <summary>The program's strategy throws as it hears of the repair. That ends the read, as behind any other event.</summary>
     [Fact]
     public async Task Read_TheStrategyThrowsAtTheFirstEvent_EndsTheRead()

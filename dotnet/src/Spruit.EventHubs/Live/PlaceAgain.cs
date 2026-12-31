@@ -20,7 +20,7 @@ internal enum PlaceAgainStep
     /// <summary>The hub has another event under the number of the one that was awaited (ITEM-18, "A mismatch"). The read can't go on here.</summary>
     Mismatch,
 
-    /// <summary>The number is lower than the one at which the hub was opened, or doesn't rise. The read can't go on here.</summary>
+    /// <summary>The number is lower than the one at which the hub was opened, which is the last event's, or the unreadable one's if there is no last one. Or it doesn't rise. The read can't go on here.</summary>
     Falls,
 
     /// <summary>The hub gives something else than before the break, in another way than the ones above. The read can't go on here.</summary>
@@ -68,7 +68,7 @@ internal sealed class PlaceAgain(Reference? last, Reference? unreadable)
     public PlaceAgainStep Take(Reference came, bool isReadable)
     {
         long number = came.Position.SequenceNumber;
-        if (number <= _before || number < last?.Position.SequenceNumber)
+        if (number <= _before || number < (last ?? unreadable)?.Position.SequenceNumber)
         {
             return PlaceAgainStep.Falls;
         }

@@ -968,8 +968,29 @@ public sealed class SilenceTests
         _hub.Give(Message(6));
         await ShouldGiveAsync(reader, ReadAsync(reader), 6);
 
+        _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.At(4)]);
         _question.Asked.ShouldBe(1);
         reader.Close();
+    }
+
+    /// <summary>The same, and the hub refuses the place of that event. So the read ends, and the error names it.</summary>
+    [Fact]
+    public async Task Read_TheHubRefusesTheOnlyEventThatHasCome_NamesIt()
+    {
+        HubReader reader = Reader();
+        _hub.Give(Unreadable(4));
+        (await SoonAsync(ReadAsync(reader))).ShouldBe(PartitionItem.Gap);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _clock.Waiting == 1);
+        _clock.Advance(s_silence);
+        await AskedAsync(1);
+        _hub.Refuses = s_refused;
+        HubNames(newest: 5);
+
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        failure.PlaceLost.ShouldBe(new PlaceLost(Event(4), Found: null));
+        _hub.Places.ShouldBe([HubPlace.Beginning, HubPlace.At(4)]);
     }
 
     /// <summary>A silence is a sum of waits. A program that gives each of them up early still gets the question, and it goes on over the waits too.</summary>
