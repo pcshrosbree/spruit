@@ -251,6 +251,28 @@ async fn an_answer_beside_a_message_counts_at_the_next_jump() {
     );
 }
 
+/// The same after a break. Only then do the last event and a later one come, and the hub says that it still holds both.
+#[tokio::test(start_paused = true)]
+async fn an_answer_after_a_break_counts_at_the_next_jump() {
+    let mut stage = Stage::behind_the_first(None).await;
+    stage.hub.removes_up_to(0);
+    stage.hub.answers_no_question();
+    stage.breaks();
+    assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, "");
+    assert_eq!(stage.calls(), (2, 1));
+    stage.hub.is_told_to_say([names(5)]);
+    stage.hub.answers_questions();
+    stage.hub.falls_silent();
+    gets(&stage.hub, [8]);
+    stage.hub.finds_again(0, message(0));
+    stage.hub.goes_on();
+    assert_eq!(
+        stage.waits(Duration::ZERO).await,
+        "live-position-missing[0..8] 8 "
+    );
+    assert_eq!(stage.calls(), (2, 2));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_stalled_link_mends_without_a_sign() {
     let mut stage = Stage::behind_the_first(None).await;
@@ -357,6 +379,23 @@ async fn a_failed_strategy_is_not_lost_beside_a_message() {
             assert_eq!(stage.waits(SECOND).await, expected, "{why}");
             assert_eq!((stage.calls(), stage.hub.still_open()), ((1, 1), 0));
         }
+    }
+}
+
+/// Every other failure says nothing about the read. Nobody needs the answer any more, so the read goes on.
+#[tokio::test(start_paused = true)]
+async fn a_failed_question_beside_a_message_changes_nothing() {
+    for why in [NoRange::TooBusy, NoRange::NotFound] {
+        let mut stage = Stage::behind_the_first(None).await;
+        stage.hub.answers_no_question();
+        assert_eq!(stage.waits(SILENCE + SECOND).await, "");
+        stage.hub.is_told_to_say([Err(why.clone())]);
+        stage.hub.answers_questions();
+        gets(&stage.hub, [1]);
+        assert_eq!(stage.waits(SECOND).await, "1 ", "{why}");
+        gets(&stage.hub, [2]);
+        assert_eq!(stage.waits(SECOND).await, "2 ", "{why}");
+        assert_eq!((stage.calls(), stage.hub.has_left_to_say()), ((1, 1), 0));
     }
 }
 
@@ -482,6 +521,27 @@ async fn the_limit_runs_in_a_look_under_an_open_item() {
     assert_eq!(stage.waits(10 * SECOND).await, "");
     time::advance(4 * SECOND).await;
     assert_eq!(stage.waits(SECOND - Duration::from_millis(1)).await, "");
+    assert_eq!(stage.waits(Duration::from_millis(1)).await, "GaveUp ");
+    assert_eq!(stage.strategy.heard(), "Abandoned");
+}
+
+/// Nor does it stand still once the receiver of that look is open. The look is a part of the try, and only its end proves the place.
+#[tokio::test(start_paused = true)]
+async fn the_limit_ends_an_open_look_under_an_open_item() {
+    let mut stage = Stage::behind_the_first(Some(15 * SECOND)).await;
+    stage.all_go_up_to(5);
+    assert_eq!(stage.waits(SILENCE + ANSWER_TIME).await, GONE);
+    assert_eq!(stage.waits(SILENCE - SECOND).await, "");
+    stage.breaks();
+    assert_eq!(stage.waits(Duration::ZERO).await, "");
+    stage.strategy.heard();
+    stage.all_go_up_to(7);
+    stage.hub.answers_no_opening();
+    assert_eq!(stage.waits(SECOND).await, "");
+    assert_eq!(stage.waits(10 * SECOND).await, "");
+    stage.hub.answers_openings();
+    assert_eq!(stage.waits(5 * SECOND - Duration::from_millis(1)).await, "");
+    assert_eq!((stage.calls(), stage.hub.still_open()), ((4, 2), 1));
     assert_eq!(stage.waits(Duration::from_millis(1)).await, "GaveUp ");
     assert_eq!(stage.strategy.heard(), "Abandoned");
 }
