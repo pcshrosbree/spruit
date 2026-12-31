@@ -98,12 +98,12 @@ damaged files, errors, asynchronous programs and tests.
 - signs in to Azure Storage, renews the token in time, and gets the files of a small partition from there, at most 64 MiB each and 256 MiB together;
 - makes an event from the bytes of a live message;
 - reads the hub's answer on how far a partition goes;
-- opens an encrypted connection to a hub;
-- reads and writes those frames and commands of AMQP 1.0 that a receiver needs;
-- applies the rules for signing in to a hub over AMQP, opening a session, handing over a token and reading the hub's answer;
+- opens an encrypted connection to a hub, with AMQP on it;
+- gets a token for the hub from your credential, hands it to the hub on that connection, and tries to renew it before it runs out;
+- receives the messages of one partition from a hub;
 - turns the live messages of a partition into events and gap items, by themselves or behind Capture files that are in memory.
 
-No read uses that connection yet, and the parts for Azure Storage have met only servers of our own tests.
+None of this has met a real hub or a real storage account yet, only the stand-ins of our own tests.
 
 The [roadmap](https://github.com/pcshrosbree/spruit/blob/main/ROADMAP.md#where-to-start) shows how far each part is. What the reader will promise, and
 what it can't, is in [What Spruit promises about delivery](https://pcshrosbree.github.io/spruit/guide/delivery.html).

@@ -27,8 +27,8 @@ consumer may watch for or ignore.
 > **Status: early development.** Nothing is released yet, and Spruit has no public way yet to read from Azure. A program can
 > read the events of one Capture file, in both languages: from a local disk, one block at a time,
 > or from bytes that it has, for example from a download or a test. Inside the .NET library, a first version of the
-> per-partition reader goes from a partition's files in storage on to the live hub, in one stream. It isn't public yet, and it
-> begins at the earliest event only. An earlier version passed [one run on Azure](spikes/results/first-read-run.md), with one small hub. What
+> per-partition reader goes from a partition's files in storage on to the live hub, in one stream. It isn't public yet. It
+> can start at the earliest event, at a sequence number or at the newest event. An earlier version passed [one run on Azure](spikes/results/first-read-run.md) from the earliest event, with one small hub. What
 > was added since has met only our own tests. The reader is being built part by part, from a
 > written specification and spikes (short experiments) against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on

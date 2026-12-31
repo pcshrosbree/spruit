@@ -95,7 +95,7 @@ errors, asynchronous programs and tests.
 - opens an encrypted connection to a hub, with AMQP on it;
 - gets a token for the hub from your credential, hands it to the hub on that connection, and renews it in time;
 - receives the messages of one partition from a hub, makes events of them, and tries to open the hub again after a break;
-- goes on from the files to the hub in one stream, so far only in a read from the earliest event. Before it does, it looks in the hub for the last event of the files,
+- goes on from the files to the hub in one stream. Such a read can start at the earliest event, at a sequence number or at the newest event. Before it goes on, it looks in the hub for the last event of the files,
   and it can look for new files if the hub doesn't have it.
 
 No program can read from storage or from a hub,

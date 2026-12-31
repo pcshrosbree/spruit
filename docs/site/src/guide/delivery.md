@@ -2,7 +2,7 @@
 
 > *After a restart, Spruit is to go on from the last stored checkpoint, and to report the breaks that its checks notice. Events can come again, and some losses can go unnoticed. This page says which, and what your part is.*
 
-> **Status:** Spruit has no public way yet to read a partition, so this page describes the design. What is built is the read of [one Capture file](#one-capture-file).
+> **Status:** Spruit has no public way yet to read a partition, so this page describes the design. A program can read [one Capture file](#one-capture-file) today. More is built inside, and [the roadmap lists it](../../../../ROADMAP.md#where-to-start).
 
 *Capture* is the part of Event Hubs that writes events to files in storage. A *checkpoint* is a saved place in a partition to go on from. A *gap item* is an entry in the stream that says: something may be missing here. A *forced promotion* makes a hub's second region the main one without waiting until all events are copied.
 
