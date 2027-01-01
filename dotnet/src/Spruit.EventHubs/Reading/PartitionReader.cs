@@ -780,11 +780,15 @@ internal sealed class PartitionReader
     /// <returns>What came of it.</returns>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    private async ValueTask<RangeReply?> AskForNewestAsync()
+    private ValueTask<RangeReply?> AskForNewestAsync() => AskForNewestAsync(_sources.HubQuestion);
+
+    /// <inheritdoc cref="AskForNewestAsync()"/>
+    /// <param name="hub">How it is asked. All of that together has one answer time.</param>
+    private async ValueTask<RangeReply?> AskForNewestAsync(IHubQuestion hub)
     {
         ReceiverRequest request = _partition.LiveRequest(_sources.Waiting);
         LastingQuestion question = new(
-            _sources.HubQuestion,
+            hub,
             new RangeQuestion(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition),
             _sources.AnswerTime,
             _sources.Clock
@@ -1179,21 +1183,42 @@ internal sealed class PartitionReader
         }
     }
 
-    /// <summary>The hub disagrees, and a check has shown nothing later. So the hub is asked for its newest event: only a later number shows that it is ahead of the files (decision 0187, point 12).</summary>
+    /// <summary>
+    /// A check has brought nothing, so the partition is quiet, or Capture has stalled and the hub has lost the events by now. Or the hub disagrees. So it is asked for its newest event: a later one than the last of the
+    /// read shows that it is ahead of the files (decision 0192, and decision 0187, point 12). It is asked again, for one answer time, if that can help, or if an answer is older than what is known already.
+    /// </summary>
     /// <returns>False if the read can't go on: the program's own retry strategy has failed, or there is not enough memory.</returns>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     private async Task<bool> AskHowFarItGoesAsync()
     {
-        RangeReply? reply = await AskForNewestAsync().ConfigureAwait(false);
+        long? last = _last?.SequenceNumber;
+        // Each answer counts, also one after which the hub is asked again.
+        NamedInbox named = new(last, hasReference: true);
+        RepeatedQuestion question = new(_sources.HubQuestion, _sources.Clock)
+        {
+            Reach = last,
+            Shown = _shown,
+            Hears = range =>
+            {
+                if (range is not null)
+                {
+                    named.Hear(range, last);
+                }
+            },
+        };
+        RangeReply? reply = await AskForNewestAsync(question).ConfigureAwait(false);
         if (SilentLink.EndOf(reply) is { } end)
         {
             Failure = OfHub(end);
             return false;
         }
         PassTime(isWaiting: true);
-        long? newest = reply?.Answer?.Range?.NewestNumber;
-        _wait.Answered(newest > _last?.SequenceNumber ? newest : null);
+        if (!_wait.Disagrees)
+        {
+            _shown = question.Shown.With(reply?.Answer?.Range);
+        }
+        _wait.Answered(named.Take(last, keepsLast: false));
         return true;
     }
 

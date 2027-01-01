@@ -804,8 +804,8 @@ public sealed class SilenceTests
         }
     }
 
-    /// <summary>A question whose first two replies are there as soon as the test gives it: whoever waits for it goes on within <see cref="Reply"/>. It doesn't hear that it was given up.</summary>
-    /// <param name="next">The reply to the second and all others at once. Null if the test gives the second too.</param>
+    /// <summary>A question whose first three replies are there as soon as the test gives them: whoever waits for it goes on within <see cref="Reply"/>. It doesn't hear that it was given up.</summary>
+    /// <param name="next">The reply to the second and all others at once. Null if the test gives the second and the third too. The third is for all that follow it.</param>
     internal sealed class HeldQuestion(RangeReply? next = null) : IHubQuestion
     {
 #pragma warning disable MA0173 // See above: what follows has to run at once.
@@ -819,7 +819,9 @@ public sealed class SilenceTests
         public Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
         {
             Asked++;
-            return Asked > 1 && next is not null ? Task.FromResult(next) : _replies[Asked - 1].Task;
+            return Asked > 1 && next is not null
+                ? Task.FromResult(next)
+                : _replies[Math.Min(Asked, _replies.Length) - 1].Task;
         }
     }
 

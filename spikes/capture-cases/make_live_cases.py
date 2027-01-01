@@ -247,10 +247,9 @@ class Model:
             "the model has no rule for a step between files",
         )
         need([e["seq"] for e in self.files] == sorted({e["seq"] for e in self.files}), "the numbers in the files rise")
-        self.last = case["hub"]["last_given"]
-        holds = case["hub"]["holds"]
-        self.held = [seq for seq in self.hub if holds and holds[0] <= seq <= holds[1]]
-        need(not self.held or max(self.held) == self.last, "the hub holds the last event that it gave out, or none")
+        # What the hub holds until the stream has its first event, if that is something else (decision 0192).
+        self.later = case["hub"] if "at_first" in case["hub"] else None
+        self.hub_has(case["hub"].get("at_first", case["hub"]))
         # Whether a receiver hands over all that it has, or one event at a time. One answer serves all that is in hand.
         self.whole, self.has_asked = whole, False
         self.brings = case["hub"].get("brings")  # No receiver gets a later event yet. None: there is no such limit.
@@ -271,6 +270,7 @@ class Model:
         )
         self.new_from_files = False  # The read has come from the files, and the hub has given nothing since.
         self.stays = False  # The files have run out, and the read waits for the next one.
+        self.checks = False  # A check by choice is under way, and its receiver has brought nothing so far.
         # What the reader makes of each message, and the last event that it has reported as unreadable.
         self.read = {seq: read_messages.read(message(event)) for seq, event in self.hub.items()}
         self.reported, self.had = None, None
@@ -286,6 +286,12 @@ class Model:
         self.wanted = 0  # At a start at a number: that number. No event in front of it belongs to the stream.
         self.told = set()  # Every number that the hub has named, also if the reader has forgotten it since.
         self.silent = 0  # The receivers that have brought nothing at the switch after a stall, the open one included.
+
+    def hub_has(self, state):
+        """What the hub holds from now on, and the last number that its answers name."""
+        self.last, holds = state["last_given"], state["holds"]
+        self.held = [seq for seq in self.hub if holds and holds[0] <= seq <= holds[1]]
+        need(not self.held or max(self.held) == self.last, "the hub holds the last event that it gave out, or none")
 
     def named(self, event):
         return {key: event[key] for key in ("seq", "offset", "enqueued")}
@@ -425,6 +431,9 @@ class Model:
             "dropped": event.get("dropped", []),
         }
         self.lines.append({"event": line})
+        if self.later:
+            self.hub_has(self.later)
+            self.later = None
 
     def shown(self, values):
         """A map of the common view in the canonical form, where bytes are written in base64."""
@@ -836,7 +845,10 @@ class Model:
             # A read that is live lists nothing now. It finds the file if it loses its place.
             self.files += self.blobs[name]
             return
-        need(self.remembered, "the model has a rule only for a read that waits after a check that failed")
+        need(
+            self.remembered or self.checks, "the model has a rule only for a read that waits after a check that failed"
+        )
+        self.checks = False
         ahead = self.blobs[name]
         need(ahead, "the new file has an event")
         numbers = [event["seq"] for event in ahead]
@@ -965,9 +977,16 @@ class Model:
         """No file has come for the silence time of the files, although the hub has held a later event (ITEM-12, files-stalled)."""
         need(self.stays, "the model has a rule only for a read that waits after a check that has not passed")
         known = self.reference
-        need(self.last > known["seq"], "without a later event in the hub, the files have not stalled")
-        # The hub is checked once more. The files hold the last event, so it is compared with the hub's first one from there on.
+        need(not self.checks, "the check by choice has come to its end")
+        # The checks go on during the silence. So an event that has come since the last one is found.
         place = next(iter(self.brought(known["seq"])), None)
+        if place is not None and not self.remembered and self.hub[place]["seq"] > known["seq"]:
+            self.remembered = self.found(place)[1]
+        shown = [event["seq"] for event in (self.remembered, *self.seen, *self.names) if event]
+        # While the hub disagrees, the reader remembers nothing of it, and only its number counts (ITEM-18, "A mismatch").
+        if not any(seq > known["seq"] for seq in shown + [self.last] * bool(self.disagrees)):
+            return  # The hub has shown nothing behind the files. The partition can be quiet (decision 0192, point 5).
+        # The hub is checked once more. The files hold the last event, so it is compared with the hub's first one from there on.
         if place is None:
             # Nothing comes, and the files are still listed. The answer time says what follows (decision 0187).
             self.silent = 1
@@ -1034,8 +1053,8 @@ class Model:
         known = self.reference
         place = next(iter(self.brought(known["seq"])), None)
         if place is None:
-            # The hub has nothing left and names the last event of the files as its newest. So the read waits.
-            need(self.last == known["seq"], "the model has no rule for a check that gets no answer")
+            # Nothing comes, so the read waits. Once the answer time is over, the reader asks the hub (decision 0192).
+            self.checks = True
             return False
         kind, first = self.found(place)
         need(kind in ("event", "unreadable"), "the model has no rule for a check that meets such a fault")
@@ -1172,6 +1191,10 @@ class Model:
                 self.gap_item("position-mismatch", None, None)
                 self.first, self.other = self.start, self.named(self.hub[self.last]) if self.last >= 0 else None
                 self.end("position-mismatch")
+            elif step == {"time_runs_out": "answer-time"} and self.checks:
+                # The check has brought nothing. The hub's newest event counts from now on, if it is a later one.
+                self.checks = False
+                self.hub_names()
             elif step and step.get("time_runs_out") == "silence-of-the-files":
                 self.files_fall_silent()
             elif step and "time_runs_out" in step:
@@ -1261,14 +1284,16 @@ def check_case(case, rules, events, files):
         need(isinstance(value, dict) and set(value) == wanted and is_long(value["seq"]), "a checkpoint has its fields")
         need(isinstance(value["offset"], str) and value["offset"], "a checkpoint has an offset that is not empty")
         need(all(moment(value[key]) for key in wanted - {"seq", "offset"}), "a checkpoint has its times")
-    need(set(case["hub"]) - {"brings"} == {"holds", "last_given"}, "hub has holds and last_given")
-    held, last = case["hub"]["holds"], case["hub"]["last_given"]
-    need(held is None or len(held) == 2 and all(map(is_long, held)), "holds has two numbers, or is null")
-    need(is_long(last), "last_given is a number")
+    need(set(case["hub"]) - {"brings", "at_first"} == {"holds", "last_given"}, "hub has holds and last_given")
+    need(set(case["hub"].get("at_first", ("holds", "last_given"))) == {"holds", "last_given"}, "at_first has these two")
+    for state in (case["hub"], case["hub"].get("at_first", case["hub"])):
+        held, last = state["holds"], state["last_given"]
+        need(held is None or len(held) == 2 and all(map(is_long, held)), "holds has two numbers, or is null")
+        need(is_long(last), "last_given is a number")
+        need(held is None or held[0] in events and held[1] in events, "the hub holds events of the case")
+        need(last == -1 or last in events, "the last number given is that of an event of the case")
     other = case.get("other_number")
     need(other is None or is_long(other), "other_number is a number, or null")
-    need(held is None or held[0] in events and held[1] in events, "the hub holds events of the case")
-    need(last == -1 or last in events, "the last number given is that of an event of the case")
     need("brings" not in case["hub"] or case["hub"]["brings"] in events, "a receiver brings events of the case")
     for step in case["steps"]:
         need(

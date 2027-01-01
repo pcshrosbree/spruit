@@ -24,6 +24,9 @@ public sealed class SwitchCaseTests
     /// <summary>So that cases cannot get lost. There can be more.</summary>
     private const int AtLeast = 170;
 
+    /// <summary>What the hub is like until the stream has given its first event.</summary>
+    private const string AtFirst = "at_first";
+
     private const string NeedsLiveFirst = "a read that prefers the hub";
 
     /// <summary>Real time, and far more than the reader needs from one timer to the next.</summary>
@@ -162,7 +165,8 @@ public sealed class SwitchCaseTests
             Task reading = ReadAllAsync(
                 found.ShouldNotBeNull(),
                 lines,
-                question.GetProperty("include_offset").GetBoolean()
+                question.GetProperty("include_offset").GetBoolean(),
+                static () => { }
             );
             await SignInStage.UntilAsync(() =>
                 (LiveCaseTests.CountOf(lines) >= expected.Count && hub.OpenCalls == 1) || reading.IsCompleted
@@ -190,6 +194,14 @@ public sealed class SwitchCaseTests
     private static HubStandIn HubOf(string folder)
     {
         JsonElement said = LiveCaseTests.JsonOf(folder, "case.json").GetProperty("hub");
+        if (said.TryGetProperty(AtFirst, out JsonElement first))
+        {
+            HubStandIn another = new();
+            another.Partition().Arrive(HeldAs(folder, first, out long gone));
+            another.Partition().AgeOut(gone);
+            another.Partition().Brings = LiveCaseTests.NumberIn(first, "brings");
+            return another;
+        }
         JsonElement holds = said.GetProperty("holds");
         long newest = said.GetProperty("last_given").GetInt64();
         bool holdsAny = holds.ValueKind is not JsonValueKind.Null;
@@ -214,6 +226,42 @@ public sealed class SwitchCaseTests
         }
         hub.Partition().Brings = LiveCaseTests.NumberIn(said, "brings");
         return hub;
+    }
+
+    /// <summary>The events that the hub has had, if a case says so much of it.</summary>
+    /// <param name="gone">It has removed all up to this number. -1 for none.</param>
+    private static HeldEvent[] HeldAs(string folder, JsonElement said, out long gone)
+    {
+        JsonElement holds = said.GetProperty("holds");
+        long newest = said.GetProperty("last_given").GetInt64();
+        gone = holds.ValueKind is JsonValueKind.Null ? newest : holds[0].GetInt64() - 1;
+        return [.. LiveCaseTests.EventsOf(folder).Where(one => one.Number <= newest)];
+    }
+
+    /// <summary>The stream has given its first event. From now on, the hub is as the case says without the key for the start.</summary>
+    private static void EndStart(HubStandIn hub, string folder)
+    {
+        JsonElement said = LiveCaseTests.JsonOf(folder, "case.json").GetProperty("hub");
+        if (said.TryGetProperty(AtFirst, out JsonElement _))
+        {
+            HeldEvent[] events = HeldAs(folder, said, out long gone);
+            hub.Partition().BecomeAnother(gone, events);
+            hub.Partition().Brings = LiveCaseTests.NumberIn(said, "brings");
+        }
+    }
+
+    /// <summary>The hub has never named an event behind the last one of the stream. So nothing says that Capture has stalled.</summary>
+    private static bool IsQuiet(JsonElement question, long newest, List<JsonNode> lines)
+    {
+        if (question.GetProperty("hub").TryGetProperty(AtFirst, out JsonElement first))
+        {
+            newest = Math.Max(newest, first.GetProperty("last_given").GetInt64());
+        }
+        lock (lines)
+        {
+            return lines.FindLast(static line => line["event"] is not null)?["event"]?["seq"]?.GetValue<long>()
+                >= newest;
+        }
     }
 
     /// <summary>What an item is as lines of the canonical form.</summary>
@@ -298,7 +346,9 @@ public sealed class SwitchCaseTests
         await StoredPartition.JoinAsync(files, how, hub, most, clock, async (found, _) =>
         {
             PartitionReader reader = found.ShouldNotBeNull();
-            Task reading = ReadAllAsync(reader, lines, question.GetProperty("include_offset").GetBoolean());
+            Task reading = ReadAllAsync(reader, lines, question.GetProperty("include_offset").GetBoolean(), () =>
+                EndStart(hub, folder)
+            );
             Queue<JsonElement> steps = new(LiveCaseTests.ItemsOf(question.GetProperty("steps")));
             // The files have stalled, and the hub has nothing for the read. It goes on listing them.
             bool waitsAtSwitch = false;
@@ -340,32 +390,16 @@ public sealed class SwitchCaseTests
                             reading.IsCompleted.ShouldBeFalse();
                             LiveCaseTests.CountOf(lines).ShouldBe(wanted);
                         }
-                        switch ($"{time}")
-                        {
-                            case "silence-of-the-files":
-                                await PassSilenceAsync(
-                                    hub,
-                                    clock,
-                                    () => Volatile.Read(ref listings),
-                                    () => reading.IsCompleted || LiveCaseTests.CountOf(lines) > wanted,
-                                    HasNothingNew
-                                );
-                                waitsAtSwitch = true;
-                                break;
-                            case "answer-time" when waitsAtSwitch:
-                                await PassAnswerTimeAtSwitchAsync(
-                                    hub,
-                                    clock,
-                                    () => reading.IsCompleted || LiveCaseTests.CountOf(lines) > wanted,
-                                    HasNothingNew
-                                );
-                                break;
-                            case "answer-time":
-                                await PassAnswerTimeAsync(clock, reading, HasNothingNew);
-                                break;
-                            default:
-                                throw new InvalidDataException($"{time}");
-                        }
+                        waitsAtSwitch = await RunOutAsync(
+                            $"{time}",
+                            waitsAtSwitch,
+                            IsQuiet(question, newest, lines),
+                            hub,
+                            clock,
+                            () => Volatile.Read(ref listings),
+                            () => reading.IsCompleted || LiveCaseTests.CountOf(lines) > wanted,
+                            HasNothingNew
+                        );
                     }
                     else
                     {
@@ -423,30 +457,82 @@ public sealed class SwitchCaseTests
         ShouldBe(lines, folder, asHere);
     }
 
+    /// <summary>Lets one of the times of a case run out.</summary>
+    /// <param name="time">Which.</param>
+    /// <param name="waitsAtSwitch">The files have stalled, and the read waits at the hub.</param>
+    /// <param name="isQuiet">Nobody knows of a later event, so the silence of the files means nothing.</param>
+    /// <param name="hub">Its receivers.</param>
+    /// <param name="clock">The read's clock.</param>
+    /// <param name="listings">How often the files have been listed.</param>
+    /// <param name="isOver">The stream has something new, or has ended.</param>
+    /// <param name="hasNothingNew">Fails if that is so.</param>
+    /// <returns>Whether the read waits at a switch from now on.</returns>
+    private static async Task<bool> RunOutAsync(
+        string time,
+        bool waitsAtSwitch,
+        bool isQuiet,
+        HubStandIn hub,
+        SetClock clock,
+        Func<int> listings,
+        Func<bool> isOver,
+        Action hasNothingNew
+    )
+    {
+        switch (time)
+        {
+            case "silence-of-the-files":
+                await PassSilenceAsync(hub, clock, listings, isOver, hasNothingNew, isQuiet);
+                return !isQuiet;
+            case "answer-time" when waitsAtSwitch:
+                await PassAnswerTimeAtSwitchAsync(hub, clock, isOver, hasNothingNew);
+                return true;
+            case "answer-time" when hub.OpenCalls == 1:
+                await PassCheckAsync(hub, clock, hasNothingNew);
+                return false;
+            case "answer-time":
+                await PassAnswerTimeAsync(clock, isOver, hasNothingNew);
+                return false;
+            default:
+                throw new InvalidDataException(time);
+        }
+    }
+
     private static bool HasNoTimeLimit(JsonElement question) =>
         LiveCaseTests
             .ItemsOf(question.GetProperty("steps"))
             .All(static step => !step.TryGetProperty("time_runs_out", out _));
 
     /// <summary>Lets the silence time of the files go by, in steps that are shorter than each wait of the reader, until it rests at a switch.</summary>
-    /// <remarks>The silence stands still while a check is under way, and if the hub holds nothing, each check takes its whole time. So this can take longer than the silence.</remarks>
+    /// <remarks>The silence stands still while a check is under way, and if the hub holds nothing, each check takes its whole time. So this can take longer than the silence. On a quiet partition it never ends, and nothing follows.</remarks>
     private static async Task PassSilenceAsync(
         HubStandIn hub,
         SetClock clock,
         Func<int> listings,
         Func<bool> isOver,
-        Action beforeTheEnd
+        Action beforeTheEnd,
+        bool isQuiet
     )
     {
         TimeSpan step = TimeSpan.FromSeconds(0.25);
-        TimeSpan latest = clock.GetElapsedTime(0) + (StoredPartition.Wait.Silence * 3);
+        TimeSpan began = clock.GetElapsedTime(0);
+        TimeSpan latest = began + (StoredPartition.Wait.Silence * 3);
         bool isAtSwitch = false;
         while (!isOver() && !isAtSwitch)
         {
+            if (isQuiet && clock.GetElapsedTime(0) >= latest)
+            {
+                return;
+            }
             clock.GetElapsedTime(0).ShouldBeLessThan(latest, "the reader never goes to the hub");
             beforeTheEnd();
             isAtSwitch = await PassStepAsync(hub, clock, listings, isOver, step, StoredPartition.Wait.BetweenLists);
         }
+        isQuiet.ShouldBeFalse("nobody knows of a later event, and the reader goes to the hub");
+        // What was quiet before the reader knew of a later event is no silence.
+        (clock.GetElapsedTime(0) - began).ShouldBeGreaterThanOrEqualTo(
+            StoredPartition.Wait.Silence,
+            "the reader goes to the hub too early"
+        );
     }
 
     /// <summary>Lets a little time go by, and waits until the reader rests in the files, in a check or at a switch.</summary>
@@ -475,13 +561,14 @@ public sealed class SwitchCaseTests
         // switch a few steps later.
         bool wasCutShort = clock.Limits[^1] < betweenLists;
         long moved = TimeProvider.System.GetTimestamp();
+        bool wasAsking = AsksBehindACheck(hub, clock);
         bool HadTime() => !wasCutShort || TimeProvider.System.GetElapsedTime(moved) > s_moment;
-        // The reader rests in the files again only behind a listing, or behind a check that has closed its receiver. And its wait is from after that opening then.
+        // The reader rests in the files again only behind a listing, or behind a check that has closed its receiver, or behind the question that follows it. And its wait is from after that opening then.
         int before = made;
         hub.OnOpen = () => Volatile.Write(ref before, clock.Made);
         bool RestsInTheFiles() =>
             hub.OpenReceivers == 0
-            && (listings() > listed || hub.Openings.Count > opened || open > 0)
+            && (listings() > listed || hub.Openings.Count > opened || open > 0 || wasAsking)
             // The last look: an opening between two looks has set the count by now.
             && clock.HasNewUntil(now + StoredPartition.Wait.BetweenLists, Volatile.Read(ref before));
         // A check waits for its receiver alone.
@@ -497,6 +584,7 @@ public sealed class SwitchCaseTests
             || !wakes
             || (HadTime() && RestsInTheFiles())
             || RestsInACheck()
+            || (AsksBehindACheck(hub, clock) && clock.HasNewUntil(now + RepeatedQuestion.Between, made))
         );
         return isAtSwitch;
     }
@@ -507,14 +595,53 @@ public sealed class SwitchCaseTests
         && WaitsInTheFiles(clock)
         && clock.TimersUntil(clock.GetElapsedTime(0) + StoredPartition.AnswerTime) == 2;
 
+    /// <summary>A check has brought nothing, and the hub's answers are old. So the reader waits for its next question or for the end of its time (decision 0192, point 3).</summary>
+    private static bool AsksBehindACheck(HubStandIn hub, SetClock clock) =>
+        hub.OpenReceivers == 0
+        && TimersSoon(clock) == 2
+        && clock.WaitsAtMostUntil(clock.GetElapsedTime(0) + RepeatedQuestion.Between);
+
+    /// <summary>How many timers run within an answer time. The one for how long the hub is tried in all is far later.</summary>
+    private static int TimersSoon(SetClock clock) =>
+        clock.TimersUntil(clock.GetElapsedTime(0) + StoredPartition.AnswerTime);
+
+    /// <summary>Lets the answer time of a check go by. Its receiver is open and brings nothing. Then the reader finishes what follows: it asks the hub, and rests in the files.</summary>
+    private static async Task PassCheckAsync(HubStandIn hub, SetClock clock, Action hasNothingNew)
+    {
+        TimeSpan step = TimeSpan.FromSeconds(0.25);
+        // The check waits for its receiver alone.
+        await SignInStage.UntilAsync(() => hub.OpenCalls == 1 && TimersSoon(clock) == 1);
+        TimeSpan end = clock.GetElapsedTime(0) + StoredPartition.AnswerTime;
+        clock.WaitsFor(end).ShouldBeTrue("the check has just begun");
+        int asked = hub.Questions;
+        while (end - clock.GetElapsedTime(0) > step)
+        {
+            clock.Advance(step);
+            hasNothingNew();
+            hub.OpenCalls.ShouldBe(1);
+        }
+        hub.Questions.ShouldBe(asked, "the question comes when the check is over");
+        bool Rests() => hub.OpenReceivers == 0 && TimersSoon(clock) == 1 && WaitsInTheFiles(clock);
+        for (bool isOver = false; !isOver; )
+        {
+            clock
+                .GetElapsedTime(0)
+                .ShouldBeLessThan(end + StoredPartition.AnswerTime, "the question has one answer time");
+            clock.Advance(step);
+            await SignInStage.UntilAsync(() => (isOver = Rests()) || AsksBehindACheck(hub, clock));
+            hasNothingNew();
+        }
+        hub.Questions.ShouldBeGreaterThan(asked);
+    }
+
     /// <summary>Lets the answer time go by while the reader asks the hub again and again. The hub answers at once, so the reader waits for its next question or for the end.</summary>
-    private static async Task PassAnswerTimeAsync(SetClock clock, Task reading, Action beforeTheEnd)
+    private static async Task PassAnswerTimeAsync(SetClock clock, Func<bool> isOver, Action beforeTheEnd)
     {
         TimeSpan step = TimeSpan.FromSeconds(0.25);
         for (TimeSpan left = StoredPartition.AnswerTime - step; left > TimeSpan.Zero; left -= step)
         {
             clock.Advance(step);
-            await SignInStage.UntilAsync(() => AsksAgainLater(clock) || reading.IsCompleted);
+            await SignInStage.UntilAsync(() => AsksAgainLater(clock) || isOver());
             beforeTheEnd();
         }
         clock.Advance(step);
@@ -577,11 +704,26 @@ public sealed class SwitchCaseTests
     internal static bool WaitsInTheFiles(SetClock clock) =>
         clock.WaitsAtMostUntil(clock.GetElapsedTime(0) + StoredPartition.Wait.BetweenLists);
 
-    private static async Task ReadAllAsync(PartitionReader reader, List<JsonNode> lines, bool includeOffset)
+    /// <param name="reader">The read.</param>
+    /// <param name="lines">Gets what comes.</param>
+    /// <param name="includeOffset">Whether the lines name the offsets.</param>
+    /// <param name="onFirst">Runs behind the first events, before the read is asked for more.</param>
+    private static async Task ReadAllAsync(
+        PartitionReader reader,
+        List<JsonNode> lines,
+        bool includeOffset,
+        Action onFirst
+    )
     {
+        bool hasGiven = false;
         while (true)
         {
             PartitionItem item = await reader.ReadAsync();
+            if (item is PartitionItem.Events && !hasGiven)
+            {
+                hasGiven = true;
+                onFirst();
+            }
             JsonNode[] more =
                 item is PartitionItem.Failed
                     ? [CanonicalForm.End(NameOf(reader.Failure.ShouldNotBeNull()))]

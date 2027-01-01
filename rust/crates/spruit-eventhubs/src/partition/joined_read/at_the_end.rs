@@ -16,6 +16,7 @@ use super::{
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, HubPartition};
 use crate::live::hub_question::HubQuestion;
+use crate::live::jump_check::Heard;
 use crate::live::live_read::{HubAtTheCheckpoint, LiveRead, LiveReadError};
 use crate::live::reader::LiveError;
 use crate::live::steps::LiveStart;
@@ -341,11 +342,17 @@ where
     }
 
     fn asks_what_came_behind(&mut self, last: Box<Last>) {
+        // What a hub had said before it disagreed makes no answer of now an old one (decision 0192, point 3).
+        let heard = if self.disagrees.is_some() {
+            Heard::default()
+        } else {
+            self.heard
+        };
         self.phase = Phase::AsksWhatCameBehind {
             question: Box::new(AskedForTheNewest::begins(
                 &self.partition,
                 last.event.position,
-                &self.heard,
+                &heard,
             )),
             last,
         };
@@ -426,13 +433,15 @@ where
                     Some(Err(error)) => return self.fails(error),
                     Some(Ok(_)) | None => return self.fails(self.no_answer(None)),
                 };
-                // One item says so, for as long as the hub disagrees. Nothing of it is remembered meanwhile (ITEM-18, "A mismatch").
+                // One item says so, for as long as the hub disagrees. Nothing of it is remembered meanwhile (ITEM-18, "A mismatch"), but that it has been ahead (decision 0192,
+                // point 4).
                 if self.disagrees.is_none() {
                     self.disagrees = Some(events);
                     self.ready.push_back(Ok(JoinedItem::Gap(gap)));
                 }
+                self.named_as_it_disagreed = (self.named_as_it_disagreed).max(self.known.highest());
                 self.known = KnownEvents::default();
-                // Its newest number is the only sign that Capture may have stalled (decision 0062, point 4).
+                // Only a later number shows that Capture may have stalled (decision 0062, point 4): one that the hub names now, or the highest one from before.
                 self.asks_what_came_behind(last);
             }
             Some(_) => self.finds_a_later_event(last, hub, needs_it),

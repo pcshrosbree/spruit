@@ -12,7 +12,7 @@ use tokio::time::Instant;
 pub(crate) struct WaitTimes {
     /// From the end of a listing that brought nothing to the next one.
     pub(crate) listing_interval: Duration,
-    /// From the end of a check that brought nothing to the next one.
+    /// From the end of a check that brought nothing to the next one. If a question follows the check, from the end of that (decision 0192, point 6).
     pub(crate) check_interval: Duration,
     /// The silence time of the files.
     pub(crate) silence: Duration,

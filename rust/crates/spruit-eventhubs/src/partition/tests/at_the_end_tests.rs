@@ -8,7 +8,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use super::joined_checkpoint_tests::{AFTER, AT, checkpoint, file, hidden, numbers, reads};
+use super::joined_checkpoint_tests::{
+    AFTER, AT, checkpoint, file, hidden, numbers, reads, reads_behind,
+};
 use super::joined_number_tests::{ANSWER_TIME, SECOND, Stage, TIMES, without_a_time, written};
 use super::made_files::FileMaker;
 use crate::capture::limits::Limits;
@@ -451,6 +453,59 @@ async fn the_greatest_number_of_a_hub_that_disagrees_shows_that_it_is_ahead() {
     stage.shelf.gets(with(&[6, 7]));
     assert_eq!(stage.waits(LONG).await, "6f 7f ");
     assert_eq!(ends_at_its_next_event(&mut stage).await, "");
+}
+
+/// The example of decision 0192, point 4, with a hub that has shown 9 at the start, and named it in no answer. The files end with 3. Then the hub has another 3, and names that as its
+/// newest event. It has still been ahead, so the silence of the files counts.
+#[tokio::test(start_paused = true)]
+async fn an_event_that_the_hub_had_shown_before_it_disagreed_shows_that_it_is_ahead() {
+    let mut stage = reads_behind(2, [numbers(&[3])], [9, 9]);
+    has_the_item_and_an_event(&mut stage).await;
+    assert_eq!(stage.hub.questions(), 0);
+    names_another_last_event(&stage, 3);
+    assert_eq!(stage.waits(SECOND).await, "position-mismatch[3..-] ");
+    assert_eq!(stage.waits(LONG).await, "hub");
+    names_both_events(&stage, 3);
+}
+
+/// The example of decision 0192, point 4. The files end with 3, and an answer names 9. Then the hub has another 3, and names that as its newest event. The reader doesn't compare that
+/// answer with the 9 from before, so one question is enough at each check (point 3). The 9 still shows that the hub has been ahead.
+#[tokio::test(start_paused = true)]
+async fn while_the_hub_disagrees_no_answer_is_held_against_an_earlier_one() {
+    let mut stage = reads_behind(3, [numbers(&[2, 3])], [4, 3]);
+    stage.hub.is_told_to_say([range_at(3, 9, time_of(9))]);
+    assert_eq!(stage.waits(FIRST_CHECK).await, "");
+    let before = (stage.hub.openings(), stage.hub.questions());
+    names_another_last_event(&stage, 3);
+    let words = stage.waits(TIMES.waits.check_interval * 2 + SECOND).await;
+    assert_eq!(words, "position-mismatch[3..-] ");
+    let checks = stage.hub.openings() - before.0;
+    assert!(checks >= 2, "{checks}");
+    let questions = stage.hub.questions() - before.1;
+    assert_eq!(questions, usize::try_from(checks).unwrap());
+    assert_eq!(stage.waits(LONG).await, "hub");
+    names_both_events(&stage, 3);
+}
+
+/// The read has ended because the files and the hub have two events under this number.
+fn names_both_events(stage: &Stage, number: i64) {
+    let Some(JoinedReadError::Hub(LiveReadError::PositionMismatch(both))) = &stage.error else {
+        panic!("another error");
+    };
+    let [files, hub] = [&both.expected, &both.found].map(|event| event.position);
+    assert_eq!([files, hub].map(|at| at.sequence_number), [number; 2]);
+    assert_ne!(files.enqueued_time, hub.enqueued_time);
+}
+
+/// The hub has lost all that it had, and has another event under this number.
+fn names_another_last_event(stage: &Stage, number: i64) {
+    let time = time_of(number) + 1;
+    stage.hub.removes_up_to(i64::MAX);
+    stage
+        .hub
+        .finds_again(number, message_with(number, time, "secret"));
+    let says = (0..100).map(|_| range_at(number, number, time));
+    stage.hub.is_told_to_say(says);
 }
 
 /// It gave 7 as it disagreed. Then it has the files' last event, 6, and 8 behind it. The 7 was no event of this stream, so none is missing.
@@ -896,6 +951,25 @@ async fn names_six_and_nine() -> Stage {
     assert!(stage.hub.questions() >= 2);
     stage.hub.has_given(11);
     stage
+}
+
+/// The hub names 8 behind a check that brings nothing. Then a file brings 6, and the hub, which was slow, 6, 7 and 9. It has lost 8 alone by then. The read has gone on in the
+/// files since the hub named 8, so the item says that a known event is missing, and nobody asks what the jump means (decision 0191, point 4).
+#[tokio::test(start_paused = true)]
+async fn an_event_named_behind_an_empty_check_can_be_missing_once_the_read_is_live() {
+    let mut stage = behind_a_quiet_hub();
+    stage.hub.is_told_to_say([range_at(5, 8, time_of(8))]);
+    assert_eq!(stage.waits(FIRST_CHECK).await, "");
+    assert_eq!(stage.hub.has_left_to_say(), 0);
+    stage.shelf.gets(with(&[6]));
+    assert_eq!(stage.waits(SECOND).await, "6f ");
+    let questions = stage.hub.questions();
+    for number in [6, 7, 9] {
+        stage.hub.gets(number, message(number));
+    }
+    let words = stage.waits(TIMES.waits.check_interval).await;
+    assert_eq!(words, "live-at-6 7l known-event-missing[7..9] 9l ");
+    assert_eq!(stage.hub.questions(), questions);
 }
 
 /// The hub has only named 6, and a file has another event under that number. It isn't the one that the hub had.

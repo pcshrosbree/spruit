@@ -183,3 +183,24 @@ fn what_is_behind_the_stream_makes_room() {
     named.goes_on_behind(12);
     assert_eq!(named, LowestAndHighest::default());
 }
+
+/// Whichever way the read has come to know of it.
+#[test]
+fn the_highest_number_is_that_of_any_known_event() {
+    assert_eq!(KnownEvents::default().highest(), None);
+    let ways = [
+        KnownEvents::is_from_the_start,
+        KnownEvents::is_found,
+        KnownEvents::is_brought,
+        KnownEvents::is_named,
+    ];
+    for highest in ways {
+        let mut known = KnownEvents::default();
+        for other in ways {
+            other(&mut known, KnownEvent::Number(5));
+        }
+        assert_eq!(known.highest(), Some(5));
+        highest(&mut known, KnownEvent::Number(9));
+        assert_eq!(known.highest(), Some(9));
+    }
+}

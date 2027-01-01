@@ -343,8 +343,8 @@ pub(crate) struct JoinedRead<'f, P: HubPartition> {
     rest: Option<EventBatch>,
     /// The two events, if the hub has given another one under a number of the files, at a start at an offset or at a check, and no check has found the files' last one since.
     disagrees: Option<Box<HubMismatch>>,
-    /// The greatest number of a later event that the hub has given or named meanwhile. It shows that the hub is ahead of the files, and nothing else: once the read is live, such
-    /// an event is not missing.
+    /// The greatest number of a later event that the hub has given or named meanwhile, or had given before it disagreed. It shows that the hub is ahead of the files, and nothing
+    /// else: once the read is live, such an event is not missing.
     named_as_it_disagreed: Option<i64>,
     later: LaterFiles,
     rules: BehindTheFiles,

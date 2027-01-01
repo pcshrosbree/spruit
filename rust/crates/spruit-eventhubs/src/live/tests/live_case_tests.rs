@@ -114,7 +114,13 @@ pub(crate) fn offset_of(start: &Value) -> (String, Option<i64>) {
 /// The hub of a case, and the messages that it has not got yet.
 pub(crate) struct Hub {
     pub(crate) stand_in: StandIn,
+    /// Of all events of the case.
+    messages: Vec<(i64, Vec<u8>)>,
     to_come: VecDeque<(i64, Vec<u8>)>,
+    /// How it is once the stream has given its first event, if that differs from how it begins.
+    then: Option<Value>,
+    /// The greatest number that it has given to an event, also before it changed.
+    greatest: i64,
 }
 
 impl Hub {
@@ -127,7 +133,10 @@ impl Hub {
         });
         let mut hub = Self {
             stand_in: StandIn::new(hands_over, 3),
-            to_come: messages.collect(),
+            messages: messages.collect(),
+            to_come: VecDeque::new(),
+            then: None,
+            greatest: -1,
         };
         // Also those of the events that it no longer holds.
         let events = json_of(&folder.join("events.json"));
@@ -136,24 +145,49 @@ impl Hub {
             (hub.stand_in).had_offset(number, event["offset"].as_str().unwrap_or_default());
         }
         let state = &asked["hub"];
-        hub.stand_in
+        if let Some(at_first) = state.get("at_first") {
+            hub.is_as(at_first);
+            hub.then = Some(state.clone());
+        } else {
+            hub.is_as(state);
+        }
+        hub
+    }
+
+    /// The stream has given an event. The first one can change the hub.
+    pub(crate) fn sees_an_event_come_out(&mut self) {
+        if let Some(state) = self.then.take() {
+            self.is_as(&state);
+        }
+    }
+
+    /// Whether it has ever had an event behind the one with this number.
+    pub(crate) fn has_been_ahead_of(&self, number: i64) -> bool {
+        self.greatest.max(self.stand_in.last_given()) > number
+    }
+
+    /// Whatever it was before, it is as the case says here.
+    fn is_as(&mut self, state: &Value) {
+        self.greatest = self.greatest.max(self.stand_in.last_given());
+        self.stand_in.begins_anew();
+        self.to_come = self.messages.iter().cloned().collect();
+        self.stand_in
             .brings(state.get("brings").and_then(Value::as_i64));
         if let Some(held) = state["holds"].as_array() {
             let [oldest, newest] = [&held[0], &held[1]].map(|number| number.as_i64().unwrap());
-            hub.to_come.retain(|(number, _)| *number >= oldest);
-            hub.arrives(newest);
+            self.to_come.retain(|(number, _)| *number >= oldest);
+            self.arrives(newest);
         }
         let last_given = state["last_given"].as_i64().unwrap();
         if state["holds"].is_null()
             && let Some((number, message)) =
-                hub.to_come.iter().find(|(number, _)| *number == last_given)
+                (self.to_come.iter()).find(|(number, _)| *number == last_given)
         {
-            hub.stand_in.has_had(*number, message);
+            self.stand_in.has_had(*number, message);
         }
-        hub.stand_in.has_given(last_given);
+        self.stand_in.has_given(last_given);
         // Those that it held have gone to it. It gets none that it has removed.
-        hub.to_come.retain(|(number, _)| *number > last_given);
-        hub
+        self.to_come.retain(|(number, _)| *number > last_given);
     }
 
     fn arrives(&mut self, up_to: i64) {
@@ -291,6 +325,10 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
 ) {
     let name = format!("{}, {hands_over:?}", folder.display());
     let mut hub = Hub::of_case(folder, asked, hands_over);
+    assert!(
+        hub.then.is_none(),
+        "{name}: no such case needs the hub alone"
+    );
     let limit = Limits::default().max_map_entries;
     let start = start_of(asked);
     let (answer_time, silence_time) = (Duration::from_secs(10), Duration::from_secs(60));
