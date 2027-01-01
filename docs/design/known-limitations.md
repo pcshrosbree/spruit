@@ -237,7 +237,7 @@ What the hub returned for such a start in two later runs is in [the reader desig
 
 A start at a sequence number can also end with an error although nothing is wrong. That can happen in a read of the files and the hub, if the files lack the wanted event and hold a later one, and the hub's oldest event has a lower number than that one. The first event can then be in the hub. If the hub brings nothing within the answer time, the reader can't tell which event is the first, and the read ends ([decision 0164](../decisions/0164-a-start-at-a-number-in-the-files-and-the-hub.md)). The hub may only be slow, or it may have removed everything in the meantime.
 
-Such a read doesn't compare the files and the hub event by event. If a file lacks an event that the hub holds, the read passes over it, and says nothing if the numbers jump inside the file.
+Such a read doesn't compare the files and the hub event by event. While reading a file, it can pass over an event that the hub holds. If the reader remembers that event, a gap item normally says so, and the read goes on ([decision 0191](../decisions/0191-more-events-are-remembered.md)). A jump in the numbers inside a file alone gives no gap item.
 
 **Status.** Not reported to Microsoft. No fix is recorded. Not known: the
 filter the client sent and the hub's exact answer in that run. For a start at a removed sequence number, other clients, both .NET AMQP libraries among them, were tried later and got the oldest event left too
