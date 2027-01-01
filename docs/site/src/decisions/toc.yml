@@ -360,3 +360,5 @@
   href: ../../../decisions/0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md
 - name: "0195. A writer in Rust sends with Spruit's own AMQP code"
   href: ../../../decisions/0195-a-writer-in-rust-sends-with-spruits-own-amqp-code.md
+- name: "0196. How the check gets its events, and what a program can save"
+  href: ../../../decisions/0196-how-the-check-gets-its-events-and-what-a-program-can-save.md
