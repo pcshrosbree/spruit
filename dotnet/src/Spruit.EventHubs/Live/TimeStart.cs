@@ -14,7 +14,10 @@ internal sealed class TimeStart(DateTimeOffset time)
     /// <summary>The event with the highest number among those before the time.</summary>
     private Reference? _before;
 
-    /// <summary>The place as long as there is no such event: the oldest number of the hub's first answer, or 0 if that said that the partition never had an event. Null before that.</summary>
+    /// <summary>
+    /// The place as long as there is no such event: the oldest number of the hub's first answer, or 0 if that said that the partition never had an event. Null before that. It is 0 from the beginning if the numbers of the
+    /// files go back right at their first event of the read: then nothing that is known says where the numbers in front of that one begin.
+    /// </summary>
     private long? _first;
 
     /// <summary>The least number that an answer has named as the oldest. Null if none has named one.</summary>
@@ -46,10 +49,15 @@ internal sealed class TimeStart(DateTimeOffset time)
 
     /// <summary>The read has files too. To be called before the hub is asked.</summary>
     /// <param name="before">Their last event before the time. Null if they have none. If their numbers go back, it can have a higher number than their first one. Then it says nothing of what is missing in
-    /// front of that.</param>
+    /// front of that, and anything can be.</param>
     /// <param name="first">The number of their first event at the time or later. Null if they have none.</param>
-    public void Join(Reference? before, long? first) =>
-        (_before, _inFiles) = (before?.Position.SequenceNumber >= first ? null : before, first);
+    public void Join(Reference? before, long? first)
+    {
+        bool goesBack = before?.Position.SequenceNumber >= first;
+        _before = goesBack ? null : before;
+        _first = goesBack ? 0 : null;
+        _inFiles = first;
+    }
 
     /// <summary>
     /// Whether the hub has removed something in front of this event since it was first asked: an answer has named a lower number as the oldest. The hub no longer holds anything there now, as the caller
