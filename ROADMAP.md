@@ -148,8 +148,8 @@ settles the format, and what a sender has to do:
 - **A check when reading** reports missing events, and leaves out the repeats that it recognises and
   counts them, in .NET and in Rust.
 - **A writer** sends events with these fields. The first release waits for the one in .NET alone,
-  which sends through Microsoft's own client. What a writer in Rust sends with is still open:
-  Microsoft's own client, or Spruit's AMQP code.
+  which sends through Microsoft's own client. A writer in Rust will send with Spruit's
+  own AMQP code ([decision 0195](docs/decisions/0195-a-writer-in-rust-sends-with-spruits-own-amqp-code.md)).
 
 **What the check can't do:** it works only for events that were sent with these fields. It can report a
 missing event, but not bring it back. If the newest event is missing, that shows only when a later
