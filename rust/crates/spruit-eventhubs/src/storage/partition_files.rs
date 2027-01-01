@@ -1,8 +1,9 @@
-//! The files of one partition in storage: their list, and each one fetched whole when its turn comes.
+//! The files of one partition in storage: their list, and each one fetched in parts when its turn comes.
 //!
 //! This only joins the parts that are there: the requests and the rules for names. The list has the bounds of the specification ([`ListBounds`]).
 
 use std::collections::TryReserveError;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,13 +12,16 @@ use super::answer_error::AnswerError;
 use super::container::{Container, KindSender, PageSender, PartSender};
 use super::entry_address::EntryAddress;
 use super::entry_kind::EntryKind;
-use super::file_part::{FilePart, NotAsked};
+use super::file_part::{FilePart, NotAsked, listed_length};
 use super::list_page::{Entry, WhichPage};
 use super::markers::Markers;
+use crate::capture::limits::to_u64;
 use crate::names::format::{FormatFault, NameFormat};
 use crate::names::listing::Listing;
 use crate::names::partition_names::{FileOrder, NameKind, PartitionNames};
-use crate::partition::file_source::{Asked, FileList, FileSource};
+use crate::partition::file_source::{
+    ArrivedPart, Asked, AskedPart, FileList, FileSource, NoMoreBytes,
+};
 use crate::partition::listed_file::Unavailable;
 use crate::partition::new_files::{FileInTheList, FileVersion};
 use crate::retry::programs_own::Shared;
@@ -81,6 +85,8 @@ pub(crate) struct Storage {
     /// For each request, with all its tries.
     pub(crate) limit: Option<Duration>,
     pub(crate) bounds: ListBounds,
+    /// How many bytes of a file one request asks for at most.
+    pub(crate) most_of_a_part: usize,
 }
 
 /// Why there are no files to read. It has nothing that storage wrote.
@@ -143,28 +149,19 @@ pub(crate) struct WholeList {
     pub(crate) almost_fit: usize,
 }
 
-/// What a file of the list needs.
-enum Planned {
-    Ask(FilePart),
-    Unavailable(Unavailable),
-}
-
-impl Planned {
-    fn of(file: &FileInTheList<ListedEntry>, names: &PartitionNames) -> Result<Self, NotFetched> {
-        // If there is nothing under the name any more, the list's tier says nothing.
-        Ok(if let Some(why) = file.file.unavailable {
-            Self::Unavailable(why)
-        } else if file.file.is_archived {
-            Self::Unavailable(Unavailable::InArchiveTier)
-        } else {
-            Self::Ask(FilePart::whole(&Entry {
-                name: names.name_of(&file.order)?,
-                length: file.version.length,
-                etag: file.version.etag.as_deref().map(str::to_owned),
-                is_archived: false,
-            })?)
-        })
-    }
+/// What a request for these bytes of a listed file asks for.
+fn part_of(
+    file: FileInTheList<ListedEntry>,
+    names: &PartitionNames,
+    part: &Range<usize>,
+) -> Result<FilePart, NotFetched> {
+    let entry = Entry {
+        name: names.name_of(&file.order)?,
+        length: file.version.length,
+        etag: file.version.etag.map(str::into_string),
+        is_archived: false,
+    };
+    Ok(FilePart::of(&entry, to_u64(part.start)..to_u64(part.end))?)
 }
 
 impl FilesInStorage {
@@ -179,9 +176,34 @@ impl FileSource for FilesInStorage {
         Box::pin(async move { Ok(storage.list_of(&names).await?.files) })
     }
 
-    fn fetches(&self, file: FileInTheList<ListedEntry>) -> Asked<Result<Vec<u8>, Unavailable>> {
+    fn length_of(&self, file: &FileInTheList<ListedEntry>) -> Result<usize, NoMoreBytes> {
+        // If there is nothing under the name any more, the list's tier says nothing.
+        if let Some(why) = file.file.unavailable {
+            return Err(NoMoreBytes::Unavailable(why));
+        }
+        if file.file.is_archived {
+            return Err(NoMoreBytes::Unavailable(Unavailable::InArchiveTier));
+        }
+        let length = listed_length(file.version.length)
+            .and_then(|length| usize::try_from(length).map_err(|_| NotAsked::TooLong { length }));
+        length.map_err(|why| NoMoreBytes::Failed(why.into()))
+    }
+
+    fn most_of_a_part(&self) -> usize {
+        self.storage.most_of_a_part
+    }
+
+    fn fetches(&self, file: FileInTheList<ListedEntry>, part: Range<usize>) -> AskedPart {
         let (storage, names) = (Arc::clone(&self.storage), Arc::clone(&self.names));
-        Box::pin(async move { storage.fetches(Planned::of(&file, &names)?).await })
+        Box::pin(async move {
+            match part_of(file, &names, &part) {
+                Ok(part) => storage.fetches(part).await,
+                Err(why) => ArrivedPart {
+                    bytes: Vec::new(),
+                    no_more: Some(NoMoreBytes::Failed(why)),
+                },
+            }
+        })
     }
 
     fn name_of(&self, file: &FileOrder) -> String {
@@ -288,17 +310,25 @@ impl Storage {
         Ok(files.collect())
     }
 
-    async fn fetches(&self, plan: Planned) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
-        let part = match plan {
-            Planned::Unavailable(why) => return Ok(Err(why)),
-            Planned::Ask(part) => part,
+    async fn fetches(&self, part: FilePart) -> ArrivedPart {
+        let sender = PartSender::asking(self.container.clone(), part);
+        let arrived = sender.arrived();
+        let no_more = match self.asks(RequestKind::ReadFile, sender).await {
+            Ok(Ok(bytes)) => {
+                return ArrivedPart {
+                    bytes,
+                    no_more: None,
+                };
+            }
+            Ok(Err(error)) => unavailable_by(error).map_or(
+                NoMoreBytes::Failed(NotFetched::Answer(error)),
+                NoMoreBytes::Unavailable,
+            ),
+            Err(error) => NoMoreBytes::Failed(error),
         };
-        let file = PartSender::asking(self.container.clone(), part);
-        match self.asks(RequestKind::ReadFile, file).await? {
-            Ok(bytes) => Ok(Ok(bytes)),
-            Err(error) => unavailable_by(error)
-                .map(Err)
-                .ok_or(NotFetched::Answer(error)),
+        ArrivedPart {
+            bytes: arrived.takes_what_counts(),
+            no_more: Some(no_more),
         }
     }
 

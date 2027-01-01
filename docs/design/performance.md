@@ -1,6 +1,6 @@
 # Performance
 
-> **Status:** design. Of the techniques below, only the parser is built. In .NET, a file is also [read from storage in parts](#a-file-from-storage-in-parts), one after the other. An early experiment, spike B, has measured the speed of a simple blob reader. What the decoder allocates [has been counted](../../spikes/results/allocations.md). The speed of no technique below has been
+> **Status:** design. Of the techniques below, only the parser is built. A file is also [read from storage in parts](#a-file-from-storage-in-parts), one after the other. An early experiment, spike B, has measured the speed of a simple blob reader. What the decoder allocates [has been counted](../../spikes/results/allocations.md). The speed of no technique below has been
 > measured on its own.
 
 Measure before optimising. A statement about Spruit's speed cites a measurement.
@@ -42,7 +42,7 @@ AMQP reads. It will also report both rates for the merged output of a
 
 ## A file from storage, in parts
 
-Spruit reads a Capture file from Azure Storage with one request for each part. **A part has 4 MiB at most, for every file.** The last one of a file can be shorter. So far only .NET does it this way, and no program can call it yet. It asks for one part at a time. Rust still asks for a whole file with one request, and refuses one of more than 64 MiB. While a file comes, the room for its bytes can take up to 96 MiB of memory.
+Spruit reads a Capture file from Azure Storage with one request for each part. **A part has 4 MiB at most, for every file.** The last one of a file can be shorter. Both languages do it this way. Neither offers a public call for it in an ordinary build yet. They ask for one part at a time.
 
 **Why 4 MiB:**
 
@@ -52,7 +52,7 @@ Spruit reads a Capture file from Azure Storage with one request for each part. *
 
 The maintainer chose this size. No program can set it.
 
-**What the stored bytes of a file take in memory while it is read.** Spruit keeps them in one buffer. All of this is calculated, not measured:
+**What the stored bytes of a file take in memory while it is read.** Spruit keeps them in one buffer. All of this is calculated for .NET, not measured. What Rust does differently is below the list:
 
 | When | What the buffer needs room for |
 | --- | --- |
@@ -66,6 +66,8 @@ So a partition in the middle of a busy file takes about 4 to 6 MiB for its store
 
 - **The buffer never gets smaller within a file.** After a large header or a large block, it keeps that size, and it grows again if a later block needs more. While Spruit reads the header, it at least doubles each time that it grows, or grows to the length of the file if that is less. The old buffer and the new one are there together for a moment.
 - **A small `block-bytes` makes the requests small too.** Spruit never reads further ahead than [that limit](../../spec/capture-file.md#limits) for one stored block. If a program sets it well below 4 MiB, a file takes more requests.
+
+**In Rust,** the buffer grows only by the bytes that have come, for the header and for a block. So it never asks for more room than the header or the largest block takes as far as it has come, and one part, whatever length the file claims for a block. A part comes into memory of its own first, and is then copied behind the bytes that are there. So while it is copied, up to 4 MiB more are in use. While the buffer grows, the old one can be there beside the new one, as in .NET.
 
 ## Planned techniques
 

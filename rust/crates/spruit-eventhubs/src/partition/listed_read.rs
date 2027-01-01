@@ -1,7 +1,9 @@
-//! Reads the files of a list one after the other, each fetched in its turn: all of them from the earliest event, or those that have come since behind the last event.
+//! Reads the files of a list one after the other, each fetched in its turn and part by part: all of them from the earliest event, or those that have come since behind the last event.
 //!
 //! The rules are those of any step from one file to the next (`steps.rs`). What is different: each file belongs to the read, is fetched only once the one
-//! before it is over, and goes when it is over itself. So a read never has more than one of them, however many there are.
+//! before it is over, and goes when it is over itself. So a read never has more than one of them, however many there are, and of that one no more than a block and a part.
+
+use std::ops::Range;
 
 use super::Item;
 use super::files_error::FilesError;
@@ -9,7 +11,6 @@ use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
 use super::walk::{Next, Walk};
 use crate::capture::limits::Limits;
-use crate::capture_file::CaptureFile;
 use crate::event::position::EventPosition;
 use crate::names::partition_names::FileOrder;
 
@@ -26,8 +27,11 @@ pub(crate) struct Behind {
 /// What is to be done now.
 #[derive(Debug)]
 pub(crate) enum ListedStep<F> {
-    /// Fetch this file, whole, and say with [`ListedRead::fetched`] what came of it. That is asked for once.
-    Fetch(FileInTheList<F>),
+    /// Say with [`ListedRead::opens`] how long this file is, or with [`ListedRead::cannot_be_had`] why it can't be read.
+    Open(FileInTheList<F>),
+    /// Fetch these bytes of this file, and hand them to [`ListedRead::takes`]. If there are fewer, [`ListedRead::cannot_be_had`] hears why, but only once this asks for the
+    /// rest.
+    Fetch(FileInTheList<F>, Range<usize>),
     /// Hand this to the program.
     Give(Item),
     /// The read ends with this.
@@ -106,9 +110,19 @@ impl ListedRead {
                         return ListedStep::End;
                     };
                     // clone: the list stays, to be compared with the next one.
-                    return ListedStep::Fetch(file.clone());
+                    return ListedStep::Open(file.clone());
                 }
-                Next::Block => self.walk.reads_block(),
+                Next::Block => {
+                    let Some(part) = self.walk.reads_as_far_as_it_goes() else {
+                        continue;
+                    };
+                    let Some(file) = listed(self.open) else {
+                        debug_assert!(false, "the file has been opened");
+                        return ListedStep::End;
+                    };
+                    // clone: as above, and once for a request.
+                    return ListedStep::Fetch(file.clone(), part);
+                }
                 Next::Give(item) => return ListedStep::Give(item),
                 Next::Fail(error) => return ListedStep::Fail(error),
                 Next::End => return ListedStep::End,
@@ -116,20 +130,27 @@ impl ListedRead {
         }
     }
 
-    /// All bytes of the file that was asked for, or why none can be had.
-    pub(crate) fn fetched(&mut self, bytes: Result<Vec<u8>, Unavailable>) {
-        self.walk.opened(match bytes {
-            Ok(bytes) => CaptureFile::events_of(bytes, self.limits).map_err(FilesError::from),
-            Err(why) => Err(FilesError::unavailable(why)),
-        });
+    /// The file is so long, and one request asks for so many bytes of it at most.
+    pub(crate) fn opens(&mut self, length: usize, part: usize) {
+        self.walk.opened_in_parts(length, part, self.limits);
     }
 
-    /// The file that was asked for can't be fetched. `true` if the read had failed before, and only looked for the place where a new one can start. Then its own error
+    /// The bytes that were asked for, or the first of them.
+    pub(crate) fn takes(&mut self, bytes: &[u8]) {
+        self.walk.takes(bytes);
+    }
+
+    /// The file can't be read, or no further bytes of it can be had.
+    pub(crate) fn cannot_be_had(&mut self, why: Unavailable) {
+        self.walk.file_fails(FilesError::unavailable(why));
+    }
+
+    /// A request for the file has failed. `true` if the read had failed before, and only looked for the place where a new one can start. Then its own error
     /// stands, and comes next.
     pub(crate) fn has_only_searched(&mut self) -> bool {
         let has_failed = self.walk.has_failed();
         if has_failed {
-            self.fetched(Err(Unavailable::Gone));
+            self.cannot_be_had(Unavailable::Gone);
         }
         has_failed
     }

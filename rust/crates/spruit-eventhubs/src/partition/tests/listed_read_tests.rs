@@ -41,8 +41,22 @@ fn found(files: &[ListedFile<'_>]) -> Vec<FileInTheList<Fetched>> {
         .collect()
 }
 
-/// Everything that comes out. Whenever a file is asked for, nothing of the one before it is there any more.
-fn all_of(read: &mut ListedRead, files: &[ListedFile<'_>]) -> Vec<Result<Item, FilesError>> {
+/// How many bytes come at once: one, a few, and the whole file.
+const PARTS: [usize; 3] = [1, 7, usize::MAX];
+
+fn opens(read: &mut ListedRead, file: &FileInTheList<Fetched>, part: usize) {
+    match &file.file {
+        Ok(bytes) => read.opens(bytes.len(), part),
+        Err(why) => read.cannot_be_had(*why),
+    }
+}
+
+/// Everything that comes out. Whenever a file is opened, nothing of the one before it is there any more.
+fn all_of(
+    read: &mut ListedRead,
+    files: &[ListedFile<'_>],
+    part: usize,
+) -> Vec<Result<Item, FilesError>> {
     let list = found(files);
     // Each file's place is its second.
     let name_of = |file: &FileOrder| {
@@ -52,10 +66,11 @@ fn all_of(read: &mut ListedRead, files: &[ListedFile<'_>]) -> Vec<Result<Item, F
     let mut items = Vec::new();
     loop {
         match read.next(&list, name_of) {
-            ListedStep::Fetch(file) => {
+            ListedStep::Open(file) => {
                 assert!(!read.holds_a_file());
-                read.fetched(file.file);
+                opens(read, &file, part);
             }
+            ListedStep::Fetch(file, missing) => read.takes(&file.file.unwrap()[missing]),
             ListedStep::Give(item) => items.push(Ok(item)),
             ListedStep::Fail(error) => items.push(Err(error)),
             ListedStep::End => return items,
@@ -85,9 +100,14 @@ fn behind(items: &[Result<Item, FilesError>]) -> Option<Behind> {
 fn each_cut_gives_the_same(files: &Files, limits: Limits, name: &str) -> usize {
     let listed = files.listed();
     let whole = shown(MemoryRead::from_the_earliest(&listed, limits));
-    let mut read = ListedRead::from_the_earliest(listed.len(), limits);
-    let fetched = shown(all_of(&mut read, &listed).into_iter());
-    assert_eq!(fetched, whole, "{name}, each file in its turn");
+    for part in PARTS {
+        let mut read = ListedRead::from_the_earliest(listed.len(), limits);
+        let fetched = shown(all_of(&mut read, &listed, part).into_iter());
+        assert_eq!(
+            fetched, whole,
+            "{name}, each file in its turn, in parts of {part}"
+        );
+    }
     let mut cuts = 0;
     for cut in 1..=listed.len() {
         let (first, later) = listed.split_at_checked(cut).unwrap();
@@ -97,7 +117,7 @@ fn each_cut_gives_the_same(files: &Files, limits: Limits, name: &str) -> usize {
         };
         let mut read = ListedRead::behind(behind, (0..later.len()).collect(), limits);
         let mut both = shown(first.into_iter());
-        both.extend(shown(all_of(&mut read, later).into_iter()));
+        both.extend(shown(all_of(&mut read, later, 64).into_iter()));
         assert_eq!(both, whole, "{name}, cut behind file {cut}");
         assert!(!read.holds_a_file());
         let end = read.next(&found(later), |_| String::new());
@@ -152,7 +172,7 @@ fn an_error_names_the_last_event_only_if_the_program_has_had_it_from_this_read()
             has_come_out,
         };
         let mut read = ListedRead::behind(behind, vec![0], Limits::default());
-        let items = all_of(&mut read, &files.listed());
+        let items = all_of(&mut read, &files.listed(), usize::MAX);
         let [Err(FilesError::Read(crate::ReadError::Capture(error)))] = items.as_slice() else {
             panic!("{items:?}");
         };
@@ -183,7 +203,8 @@ fn the_file_of_an_item_is_known() {
     let mut from = Vec::new();
     loop {
         match read.next(&list, |_| String::new()) {
-            ListedStep::Fetch(file) => read.fetched(file.file),
+            ListedStep::Open(file) => opens(&mut read, &file, usize::MAX),
+            ListedStep::Fetch(file, missing) => read.takes(&file.file.unwrap()[missing]),
             ListedStep::Give(_) => from.push(read.file()),
             ListedStep::Fail(error) => panic!("{error:?}"),
             ListedStep::End => break,

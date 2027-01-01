@@ -10,7 +10,7 @@ use azure_core::credentials::TokenCredential;
 
 use super::answer_head::AnswerHead;
 use super::container::{Container, NoContainer};
-use super::file_part::NotAsked;
+use super::file_part::{MOST_OF_A_PART, NotAsked};
 use super::partition_files::{
     FilesInStorage, ListBounds, NotFetched, Storage, WhichFiles, WholeList,
 };
@@ -129,7 +129,7 @@ impl FirstReadError {
 ///
 /// # Errors
 ///
-/// If the files can't be listed, fetched or read, or if one is too long to be held in memory as a whole.
+/// If the files can't be listed, fetched or read.
 pub async fn first_read(
     source: FirstReadSource<'_>,
     credential: Arc<dyn TokenCredential>,
@@ -162,6 +162,7 @@ pub(crate) fn storage_of(
         strategy: Shared::of(strategy),
         limit: Some(LIMIT),
         bounds: ListBounds::default(),
+        most_of_a_part: MOST_OF_A_PART,
     })
 }
 
@@ -183,7 +184,7 @@ pub(super) async fn reads(
     loop {
         files.are_there().await;
         match files.next(&source, &list.files) {
-            FilesNext::AfterAFile => {}
+            FilesNext::AfterAPart => {}
             FilesNext::Give(Item::Events(events)) => {
                 for event in events.events() {
                     counts.events = counts.events.saturating_add(1);

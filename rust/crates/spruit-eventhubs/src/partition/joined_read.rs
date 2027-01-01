@@ -727,7 +727,7 @@ where
 
     fn begins(&mut self, mut files: Box<FilesPart<'f>>) {
         match files.next(&self.later) {
-            FilesNext::AfterAFile => self.phase = Phase::NotBegun(files),
+            FilesNext::AfterAPart => self.phase = Phase::NotBegun(files),
             FilesNext::Give(Item::Events(first)) => {
                 let hub = self.asks_for_the_first_event(LiveStart::Earliest);
                 let first = Box::new(first);
@@ -810,7 +810,7 @@ where
 
     fn goes_on_in(&mut self, mut files: Box<FilesPart<'f>>) {
         match files.next(&self.later) {
-            FilesNext::AfterAFile => self.phase = Phase::InTheFiles(files),
+            FilesNext::AfterAPart => self.phase = Phase::InTheFiles(files),
             FilesNext::Give(item) => {
                 self.phase = Phase::InTheFiles(files);
                 self.gives(Origin::Files, item);

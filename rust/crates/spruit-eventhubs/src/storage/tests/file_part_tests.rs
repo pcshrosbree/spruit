@@ -24,7 +24,7 @@ use crate::storage::Unusable;
 use crate::storage::answer_error::AnswerError;
 use crate::storage::arrived::Arrived;
 use crate::storage::container::PartSender;
-use crate::storage::file_part::{FilePart, LONGEST_FILE, NotAsked, room};
+use crate::storage::file_part::{FilePart, MOST_OF_A_PART, NotAsked, room};
 use crate::storage::list_page::Entry;
 use crate::storage::lookup::Lookup;
 use crate::storage::token::Token;
@@ -68,10 +68,12 @@ async fn bytes(
 
 #[test]
 fn a_file_is_asked_for_only_if_the_list_says_enough_of_it() {
-    let whole = FilePart::whole(&listed(Some(LONGEST_FILE))).unwrap();
+    // Longer than any file that one request could bring.
+    let length = 1 << 40;
+    let part = FilePart::of(&listed(Some(length)), length - 10..length).unwrap();
     assert_eq!(
-        (whole.first, whole.length, whole.file_length),
-        (0, LONGEST_FILE, LONGEST_FILE)
+        (part.first, part.length, part.file_length),
+        (length - 10, 10, length)
     );
     for length in [None, Some(0)] {
         assert_eq!(FilePart::whole(&listed(length)), Err(NotAsked::NoLength));
@@ -91,19 +93,10 @@ fn a_file_is_asked_for_only_if_the_list_says_enough_of_it() {
     );
 }
 
-#[test]
-fn the_error_for_a_file_that_is_too_long_names_both_numbers() {
-    let error = FilePart::whole(&listed(Some(LONGEST_FILE + 1))).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "the file has 67108865 bytes, and Spruit reads files of at most 67108864 bytes"
-    );
-}
-
-/// A step holds the old room and the new one, also with pieces of odd sizes, as they come. For the longest file, that is 96 MiB.
+/// A step holds the old room and the new one, also with pieces of odd sizes, as they come. For a part of 4 MiB, that is 6 MiB.
 #[test]
 fn the_room_for_a_part_never_grows_past_it() {
-    let longest = usize::try_from(LONGEST_FILE).unwrap();
+    let longest = MOST_OF_A_PART;
     for most in [1, 1_000, 65_536, 65_537, longest / 2 + 1, longest] {
         for piece in [1_460, 16_384, 200_000] {
             let (mut held, mut has) = (0, 0);

@@ -1,5 +1,6 @@
 //! From the list in storage to the events of a partition's files.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::asking::{Tries, container_of};
@@ -9,19 +10,19 @@ use super::server::{SECRET, Server, Step, answer, entry, page};
 use crate::capture::limits::Limits;
 use crate::names::format::DEFAULT;
 use crate::partition::Item;
-use crate::partition::file_source::FileSource;
+use crate::partition::file_source::{FileSource, NoMoreBytes};
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::memory_read::MemoryRead;
-use crate::partition::new_files::KnownFiles;
+use crate::partition::new_files::{FileInTheList, KnownFiles};
 use crate::partition::tests::numbered;
 use crate::retry::programs_own::Shared;
 use crate::storage::Unusable;
-use crate::storage::file_part::{LONGEST_FILE, NotAsked};
+use crate::storage::file_part::{MOST_OF_A_PART, NotAsked};
 use crate::storage::first_read::{
     FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, reads,
 };
 use crate::storage::partition_files::{
-    FilesInStorage, ListBounds, NotFetched, Storage, WhichFiles,
+    FilesInStorage, ListBounds, ListedEntry, NotFetched, Storage, WhichFiles,
 };
 
 const WHICH: WhichFiles<'_> = WhichFiles {
@@ -67,6 +68,7 @@ fn storage_at(server: &Server) -> Storage {
         strategy: Shared::of(Tries::at_most(1)),
         limit: None,
         bounds: ListBounds::default(),
+        most_of_a_part: MOST_OF_A_PART,
     }
 }
 
@@ -92,6 +94,27 @@ impl Fetched {
     }
 }
 
+/// All bytes of a file, by one request.
+async fn whole(
+    source: &FilesInStorage,
+    file: FileInTheList<ListedEntry>,
+) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
+    let no_more = match source.length_of(&file) {
+        Ok(length) => {
+            let arrived = source.fetches(file, 0..length).await;
+            match arrived.no_more {
+                None => return Ok(Ok(arrived.bytes)),
+                Some(why) => why,
+            }
+        }
+        Err(why) => why,
+    };
+    match no_more {
+        NoMoreBytes::Unavailable(why) => Ok(Err(why)),
+        NoMoreBytes::Failed(error) => Err(error),
+    }
+}
+
 /// Lists the files and fetches each, one after the other.
 async fn files_of(server: &Server) -> Result<Fetched, NotFetched> {
     let (storage, names) = (Arc::new(storage_at(server)), WHICH.names()?);
@@ -100,7 +123,7 @@ async fn files_of(server: &Server) -> Result<Fetched, NotFetched> {
     let mut files = Vec::new();
     for file in list.files {
         let name = source.name_of(&file.order);
-        files.push((name, source.fetches(file).await?));
+        files.push((name, whole(&source, file).await?));
     }
     Ok(Fetched {
         files,
@@ -228,7 +251,7 @@ async fn of_a_later_list_only_what_is_new_is_fetched() {
     assert_eq!(known.stay_out(), 2);
     assert_eq!(server.requests().len(), 3, "nothing is fetched yet");
     for (file, bytes) in new.into_iter().zip([third, fourth]) {
-        let fetched = files.fetches(file.clone()).await.unwrap();
+        let fetched = whole(&files, file.clone()).await.unwrap();
         assert_eq!(fetched.unwrap(), bytes);
     }
     let requests = server.requests();
@@ -461,11 +484,33 @@ async fn a_file_that_is_listed_without_a_length_ends_it_with_an_error() {
     }
 }
 
-/// The files together may have any number of bytes, since only one is held at a time. The first one is asked for, and refused.
+/// Without an ETag, nobody could tell the listed version from another one (decision 0072, point 7). So no byte of that file is asked for.
 #[tokio::test]
-async fn files_with_very_many_bytes_together_are_asked_for() {
+async fn a_file_without_an_etag_is_not_asked_for() {
+    let first = numbered(&[&[1]]);
+    let entries = [
+        of(&name(0), &first, 0),
+        entry(&name(1), "<Content-Length>9</Content-Length>"),
+    ];
+    let server = answering(vec![
+        answer("200 OK", &page(&entries.concat(), "")),
+        answer_with(&first, "0x0"),
+    ])
+    .await;
+    let error = error_of(&server).await;
+    assert!(
+        matches!(error, NotFetched::NotAsked(NotAsked::NoEtag)),
+        "{error:?}"
+    );
+    assert_eq!(server.requests().len(), 2);
+}
+
+/// Sixty files of a tebibyte each. Of the first one, the first part is asked for, and refused.
+#[cfg(target_pointer_width = "64")]
+#[tokio::test]
+async fn files_with_very_many_bytes_are_asked_for_in_parts() {
     let entries: String = (0..60)
-        .map(|second| listed(&name(second), LONGEST_FILE, second))
+        .map(|second| listed(&name(second), 1 << 40, second))
         .collect();
     let server = answering(vec![answer("200 OK", &page(&entries, ""))]).await;
     let (_, end) = first_run(&server).await;
@@ -476,6 +521,147 @@ async fn files_with_very_many_bytes_together_are_asked_for() {
         requests.len() == 2 && requests[1].starts_with("GET ") && requests[1].contains("00.avro"),
         "{requests:?}"
     );
+    assert_eq!(asked_of(&requests[1]), "0-4194303");
+}
+
+/// Which bytes a request asks for.
+fn asked_of(request: &str) -> &str {
+    let lines = request.lines();
+    let mut ranges = lines.filter_map(|line| line.split_once(": bytes="));
+    let (name, range) = ranges.next().unwrap();
+    assert!(
+        ["range", "x-ms-range"].contains(&&*name.to_lowercase()),
+        "{name}"
+    );
+    range
+}
+
+/// The answer that brings these bytes of a file, or as many as `comes` says. Then the connection breaks off.
+fn answer_of(file: &[u8], part: &Range<usize>, etag: &str, comes: usize) -> Vec<Step> {
+    let (first, last, length) = (part.start, part.end - 1, file.len());
+    let head = format!(
+        "HTTP/1.1 206 {SECRET}\r\nContent-Length: {}\r\nContent-Range: bytes {first}-{last}/{length}\r\nETag: \"{etag}\"\r\n\r\n",
+        part.len()
+    );
+    let mut answer = head.into_bytes();
+    answer.extend_from_slice(&file[part.start..part.start + comes]);
+    let is_whole = comes == part.len();
+    let end = (!is_whole).then_some(Step::Close);
+    [Step::Send(answer)].into_iter().chain(end).collect()
+}
+
+const PART: usize = 100;
+
+fn parts_of(file: &[u8]) -> impl Iterator<Item = Range<usize>> {
+    let length = file.len();
+    (0..length)
+        .step_by(PART)
+        .map(move |from| from..(from + PART).min(length))
+}
+
+/// The list and then these answers, for a read with small parts.
+async fn read_in_parts(
+    entries: &str,
+    answers: Vec<Vec<Step>>,
+) -> (
+    Vec<String>,
+    Result<FirstReadCounts, FirstReadError>,
+    Vec<String>,
+) {
+    let list = vec![Step::Send(answer("200 OK", &page(entries, "")))];
+    let answers: Vec<_> = [list].into_iter().chain(answers).collect();
+    let refused = vec![Step::Send(refused(403))];
+    let server = Server::with(move |number| answers.get(number).unwrap_or(&refused).clone()).await;
+    let storage = Storage {
+        most_of_a_part: PART,
+        ..storage_at(&server)
+    };
+    let (heard, end) = run_over(storage).await;
+    (heard, end, server.requests())
+}
+
+/// Each byte of each file is asked for once, in its order, and nothing behind the end of a file.
+#[tokio::test]
+async fn a_read_in_parts_asks_for_each_byte_once() {
+    let files = [numbered(&[&[1, 2], &[], &[3]]), numbered(&[&[4]])];
+    let entries = [of(&name(0), &files[0], 0), of(&name(1), &files[1], 1)].concat();
+    let (mut answers, mut expected) = (Vec::new(), Vec::new());
+    for (number, file) in files.iter().enumerate() {
+        for part in parts_of(file) {
+            answers.push(answer_of(file, &part, &format!("0x{number}"), part.len()));
+            expected.push((number, format!("{}-{}", part.start, part.end - 1)));
+        }
+    }
+    let (heard, end, requests) = read_in_parts(&entries, answers).await;
+    assert_eq!(heard, ["1 at 100", "2 at 200", "3 at 300", "4 at 400"]);
+    assert_eq!(end.unwrap().events, 4);
+    assert!(expected.len() > 6, "{} parts", expected.len());
+    let asked: Vec<_> = requests[1..]
+        .iter()
+        .map(|request| {
+            let number = usize::from(request.contains("01.avro"));
+            (number, asked_of(request).to_owned())
+        })
+        .collect();
+    assert_eq!(asked, expected);
+}
+
+/// The connection breaks off in the middle of a part, and the strategy allows no other try. The events of the blocks that have come whole come out, and then the error
+/// (decision 0083, point 1).
+#[tokio::test]
+async fn events_before_a_failed_part_come_out_first() {
+    let file = numbered(&[&[1, 2], &[3], &[4]]);
+    let entries = [of(&name(0), &file, 0), of(&name(1), &file, 1)].concat();
+    let [second, third] =
+        [&[&[1, 2][..]][..], &[&[1, 2], &[3]]].map(|blocks| numbered(blocks).len());
+    // One byte of the third block is there, and nobody knows its length yet.
+    for (comes, expected) in [
+        (second - 1, &[][..]),
+        (second, &["1 at 100", "2 at 200"]),
+        (third + 1, &["1 at 100", "2 at 200", "3 at 300"]),
+    ] {
+        let answers = parts_of(&file)
+            .filter(|part| part.start < comes)
+            .map(|part| {
+                let count = part.len().min(comes - part.start);
+                answer_of(&file, &part, "0x0", count)
+            });
+        let answers: Vec<_> = answers.collect();
+        let whole_ones = comes % PART == 0;
+        let (heard, end, requests) = read_in_parts(&entries, answers.clone()).await;
+        assert_eq!(heard, expected, "{comes} bytes");
+        let error = end.unwrap_err();
+        if whole_ones {
+            assert_eq!(error.status, Some(403));
+        } else {
+            assert!(error.kind.starts_with("request: "), "{}", error.kind);
+        }
+        assert_eq!(error.counts.events, expected.len() as u64);
+        // Nothing is asked for anew (decision 0130, point 11), and nothing of the next file.
+        assert_eq!(requests.len(), 1 + answers.len() + usize::from(whole_ones));
+    }
+}
+
+/// The file has another version by the time of its second part.
+#[tokio::test]
+async fn a_file_that_changes_between_two_parts_ends_the_read_behind_its_events() {
+    let file = numbered(&[&[1, 2], &[3]]);
+    let entries = of(&name(0), &file, 0);
+    let first_block = numbered(&[&[1, 2]]).len();
+    let mut answers = Vec::new();
+    for part in parts_of(&file) {
+        let is_there = part.start < first_block;
+        let etag = if is_there { "0x0" } else { "0x1" };
+        answers.push(answer_of(&file, &part, etag, part.len()));
+        if !is_there {
+            break;
+        }
+    }
+    let count = answers.len();
+    let (heard, end, requests) = read_in_parts(&entries, answers).await;
+    assert_eq!(heard, ["1 at 100", "2 at 200"]);
+    assert_eq!(end.unwrap_err().kind, "unavailable: Changed");
+    assert_eq!(requests.len(), 1 + count);
 }
 
 /// The list of these pages, by these bounds.
@@ -636,6 +822,10 @@ async fn a_name_format_that_is_refused_ends_it_at_once() {
 
 /// What the trial run hears: each event, the gap item, and at the end the counts or the error with those before it.
 async fn first_run(server: &Server) -> (Vec<String>, Result<FirstReadCounts, FirstReadError>) {
+    run_over(storage_at(server)).await
+}
+
+async fn run_over(storage: Storage) -> (Vec<String>, Result<FirstReadCounts, FirstReadError>) {
     let source = FirstReadSource {
         container: "",
         namespace: WHICH.namespace,
@@ -643,8 +833,7 @@ async fn first_run(server: &Server) -> (Vec<String>, Result<FirstReadCounts, Fir
         partition: WHICH.partition,
     };
     let mut heard = Vec::new();
-    let storage = Arc::new(storage_at(server));
-    let end = reads(storage, source, |item| {
+    let end = reads(Arc::new(storage), source, |item| {
         heard.push(match item {
             FirstReadItem::Event { event, offset } => {
                 format!("{} at {offset}", event.sequence_number())

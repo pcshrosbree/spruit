@@ -1,12 +1,15 @@
 //! The files of a partition for a read that lists them again: those that it began with, and whatever the test puts there since.
 
+use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::Notify;
 
 use crate::capture::limits::Limits;
 use crate::names::partition_names::FileOrder;
-use crate::partition::file_source::{Asked, FileList, FileSource};
+use crate::partition::file_source::{
+    ArrivedPart, Asked, AskedPart, FileList, FileSource, NoMoreBytes,
+};
 use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::new_files::{FileInTheList, FileVersion};
@@ -36,6 +39,20 @@ struct State {
     answered_fetches: Option<usize>,
     /// Every request fails for good.
     fails: bool,
+    /// How many bytes one request asks for at most. `None` for whole files.
+    part: Option<usize>,
+    /// Of the file of this second, no byte comes from this place on.
+    breaks: Option<(u64, usize, Break)>,
+    /// By what the list says of the file of this second, it can't be asked for.
+    ruled_out: Option<(u64, fn() -> NoMoreBytes)>,
+}
+
+/// What a request meets at the place where a file breaks off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Break {
+    /// It fails for good.
+    Fails,
+    Changed,
 }
 
 #[derive(Clone)]
@@ -109,7 +126,53 @@ impl Shelf {
         self.0.changes.notify_waiters();
     }
 
-    fn list(&self) -> FileList {
+    pub(crate) fn gives_parts_of(&self, part: usize) {
+        self.state().part = Some(part);
+    }
+
+    /// From this place on, no byte of this file comes any more.
+    pub(crate) fn breaks(&self, second: u64, place: usize, with: Break) {
+        self.state().breaks = Some((second, place, with));
+    }
+
+    /// The list says so much of this file that nobody has to ask for it.
+    pub(crate) fn rules_out(&self, second: u64, why: fn() -> NoMoreBytes) {
+        self.state().ruled_out = Some((second, why));
+    }
+
+    /// The content of the file of this name.
+    fn content(&self, name: &str) -> Fetched {
+        let state = self.state();
+        let mut files = state.files.iter();
+        let file = files.find(|file| format!("{}.avro", file.second) == name);
+        file.map_or(Err(Unavailable::Gone), |file| file.content.clone())
+    }
+
+    /// These bytes of it, or as many as there are before it breaks off.
+    fn part_of(&self, name: &str, part: Range<usize>) -> ArrivedPart {
+        let bytes = match self.content(name) {
+            Ok(bytes) => bytes,
+            Err(why) => {
+                return ArrivedPart {
+                    bytes: Vec::new(),
+                    no_more: Some(NoMoreBytes::Unavailable(why)),
+                };
+            }
+        };
+        let breaks = self.state().breaks;
+        let breaks = breaks
+            .filter(|(second, place, _)| format!("{second}.avro") == name && *place < part.end);
+        let end = breaks.map_or(part.end, |(_, place, _)| place.max(part.start));
+        ArrivedPart {
+            bytes: bytes[part.start..end].to_vec(),
+            no_more: breaks.map(|(_, _, with)| match with {
+                Break::Fails => NoMoreBytes::Failed(NotFetched::Circle),
+                Break::Changed => NoMoreBytes::Unavailable(Unavailable::Changed),
+            }),
+        }
+    }
+
+    pub(crate) fn list(&self) -> FileList {
         let state = self.state();
         let files = state.files.iter();
         files
@@ -164,18 +227,35 @@ impl FileSource for Shelf {
         format!("{}.avro", file.second())
     }
 
-    fn fetches(&self, file: FileInTheList<ListedEntry>) -> Asked<Fetched> {
+    /// The list knows nothing of a file but what [`Shelf::rules_out`] says. So any other one whose bytes can't be had has a length too.
+    fn length_of(&self, file: &FileInTheList<ListedEntry>) -> Result<usize, NoMoreBytes> {
+        let ruled_out = self.state().ruled_out;
+        if let Some((_, why)) = ruled_out.filter(|(second, _)| *second == file.order.second()) {
+            return Err(why());
+        }
+        Ok(self
+            .content(&self.name_of(&file.order))
+            .map_or(1, |bytes| bytes.len()))
+    }
+
+    fn most_of_a_part(&self) -> usize {
+        self.state().part.unwrap_or(usize::MAX)
+    }
+
+    fn fetches(&self, file: FileInTheList<ListedEntry>, part: Range<usize>) -> AskedPart {
         let name = self.name_of(&file.order);
         let before = self.state().fetched.len();
         self.state().fetched.push(name.clone());
         let shelf = self.clone();
         Box::pin(async move {
             let is_held = |state: &State| state.answered_fetches.is_some_and(|all| before >= all);
-            let shelf = shelf.answers(is_held).await?;
-            let state = shelf.state();
-            let mut files = state.files.iter();
-            let file = files.find(|file| format!("{}.avro", file.second) == name);
-            Ok(file.map_or(Err(Unavailable::Gone), |file| file.content.clone()))
+            match shelf.answers(is_held).await {
+                Ok(shelf) => shelf.part_of(&name, part),
+                Err(error) => ArrivedPart {
+                    bytes: Vec::new(),
+                    no_more: Some(NoMoreBytes::Failed(error)),
+                },
+            }
         })
     }
 }
