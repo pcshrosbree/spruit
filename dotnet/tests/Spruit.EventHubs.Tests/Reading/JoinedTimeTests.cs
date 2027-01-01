@@ -264,10 +264,146 @@ public sealed class JoinedTimeTests
 
         await stage.PlayAsync(At(5), async reader =>
         {
-            await ShouldGiveGapAsync(reader, Missing(from: 4, next: 7));
+            await ShouldGiveGapAsync(reader, Missing(from: 0, next: 7));
             await ShouldGiveAsync(reader, ReadOrigin.Files, 7, 8);
         });
     }
+
+    /// <summary>
+    /// The same, and the files hold lower numbers than 7 from before the start too. They are from before the numbers went back, so they don't say where those in front of 7 begin. The hub holds nothing in front of its first
+    /// event any more, so anything can be missing there.
+    /// </summary>
+    [Theory]
+    [InlineData(5, "3 10@4900", "7 8")]
+    [InlineData(5, "3 | 10@4900", "7 8")]
+    // The hub's first event has a number that the files have too.
+    [InlineData(5, "5@4000 10@4900", "7 8")]
+    [InlineData(6, "1 4", "2 10@4900", "7 8")]
+    // They go back twice.
+    [InlineData(6, "5@4000", "3 10@4900", "7 8")]
+    public async Task ReadAsync_TheFilesNumbersGoBackAtTheirFirstEvent_AnythingInFrontCanBeMissing(
+        int oldest,
+        params string[] files
+    )
+    {
+        Stage stage = new(files, Holds(oldest));
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            await ShouldGiveGapAsync(reader, Missing(from: 0, next: oldest));
+            await ShouldGiveAsync(reader, ReadOrigin.Live, NumbersFrom(oldest));
+        });
+    }
+
+    /// <summary>The same, but the hub still holds an event in front of the read's first one, or that is the first event that a partition can have. So nothing is missing there.</summary>
+    [Theory]
+    [InlineData(2, 4)]
+    [InlineData(0, 0)]
+    public async Task ReadAsync_TheFilesNumbersGoBackAndTheHubHoldsWhatIsInFront_NothingIsMissing(long held, long next)
+    {
+        HubStandIn hub = HubWith([
+            .. held < next ? [Held(held)] : Array.Empty<HeldEvent>(),
+            Held(next, later: 6_000),
+            Held(7),
+            Held(8),
+        ]);
+        Stage stage = new(["3 10@4900", "7 8"], hub);
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Live, next);
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 7, 8);
+        });
+    }
+
+    /// <summary>The numbers go back in front of the files' last event before the start. So that one counts as always, and not the greatest number.</summary>
+    [Theory]
+    [InlineData("10@4900", "3", "7 8")]
+    [InlineData("1 4", "10@4900", "2 3", "7 8")]
+    public async Task ReadAsync_TheFilesNumbersGoBackEarlier_TheLastEventInFrontCounts(params string[] files)
+    {
+        Stage stage = new(files, Holds(5));
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            await ShouldGiveGapAsync(reader, Missing(from: 4, next: 5));
+            await ShouldGiveAsync(reader, ReadOrigin.Live, NumbersFrom(5));
+        });
+    }
+
+    /// <summary>
+    /// The files have the number right in front of their first event, from before the numbers went back. That one is no neighbour of it: the hub has other events there, and gives them.
+    /// </summary>
+    [Theory]
+    [InlineData("5@4000", "3", "6 7")]
+    [InlineData("5@4000 10@4900", "6 7")]
+    public async Task ReadAsync_TheFilesNumbersGoBackAndTheyHoldTheNumberInFront_TheHubIsAsked(params string[] files)
+    {
+        HubStandIn hub = HubWith(Held(3), Held(4, later: 1_500), Held(5, later: 600), Held(6), Held(7));
+        Stage stage = new(files, hub);
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 4, 5, 6, 7);
+        });
+    }
+
+    /// <summary>The hub goes on with 4, behind the files' 3, and long after their 9. That 9 is from before the numbers went back, so it is no sign of another history.</summary>
+    [Fact]
+    public async Task ReadAsync_TheHubGoesOnLongAfterTheFilesGreatestNumber_IsNoSignOfAnotherHistory()
+    {
+        Stage stage = new(["9@4000", "3", "20"], HubWith(Held(3), Held(4, later: 16_000), Held(20)));
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 4);
+        });
+    }
+
+    /// <summary>The files hold no event of the read. Then their last event counts, 3, and not their greatest number, 9. The hub's first event can be numbered above 9 or below it.</summary>
+    [Theory]
+    [InlineData(12, 0)]
+    [InlineData(6, 2_000)]
+    public async Task ReadAsync_AllEventsOfTheFilesAreFromBeforeTheStartAndTheirNumbersGoBack_TheLastCounts(
+        long next,
+        long later
+    )
+    {
+        Stage stage = new(["9@4000", "3"], HubWith(Held(next, later), Held(next + 1, later)));
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            await ShouldGiveGapAsync(
+                reader,
+                new Gap(GapReason.StartUnavailable, LastKnown: null, Position(next, later), Requested: 4)
+            );
+            await ShouldGiveAsync(reader, ReadOrigin.Live, next, next + 1);
+        });
+    }
+
+    /// <summary>
+    /// The hub has to have come as far as the last event of the files, 3, and not as far as their greatest number. So the two fit together, and the read begins with the hub's 4, also if that came more than ten seconds
+    /// after the files' 9.
+    /// </summary>
+    [Theory]
+    [InlineData(2_000)]
+    [InlineData(16_000)]
+    public async Task ReadAsync_TheHubHasComeAsFarAsTheFilesLastEventAndNotAsTheirGreatest_BeginsThere(long later)
+    {
+        Stage stage = new(["9@4000", "3"], HubWith(Held(3), Held(4, later)));
+
+        await stage.PlayAsync(At(5), async reader =>
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 4);
+        });
+    }
+
+    private static long[] NumbersFrom(int oldest) =>
+        [.. Enumerable.Range(oldest, 10 - oldest).Select(static number => (long)number)];
+
+    /// <summary>A hub that holds the events from this number to 9.</summary>
+    private static HubStandIn Holds(int oldest) =>
+        HubWith([.. NumbersFrom(oldest).Select(static number => Held(number))]);
 
     /// <summary>The same, and 7 was enqueued more than ten seconds after 10. The hub has the same 7, so the two fit together.</summary>
     [Fact]

@@ -67,6 +67,54 @@ public sealed class TimeStartTests
             .Begin(Range(3, 5, 0))
             .Kind.ShouldBe(Enum.Parse<HubPlaceKind>(kind));
 
+    /// <summary>
+    /// The files' last event before the time doesn't have a lower number than their first one from then on, 7. So nothing says where the numbers in front of 7 begin, whatever the hub names as its oldest. Only an event
+    /// from before the time that the hub gives or names there does.
+    /// </summary>
+    [Theory]
+    [InlineData(10, false)]
+    [InlineData(7, false)]
+    [InlineData(10, true)]
+    public void Join_TheNumbersGoBackAtTheFirstEvent_IsAt0UntilTheHubShowsOne(long before, bool isNamed)
+    {
+        _start.Join(Event(before, 9), first: 7);
+
+        _start.Begin(Range(4, 12, 15));
+        _start.Hear(Range(5, 12, 15));
+        _start.Place.ShouldBe(0);
+
+        if (isNamed)
+        {
+            _start.Hear(Range(4, 5, 9));
+        }
+        else
+        {
+            _start.PassOver(Event(5, 9));
+        }
+        _start.Place.ShouldBe(6);
+    }
+
+    [Fact]
+    public void Join_TheNumbersRise_IsBehindTheFilesLastEvent()
+    {
+        _start.Join(Event(6, 9), first: 7);
+
+        _start.Begin(Range(4, 12, 15));
+
+        _start.Place.ShouldBe(7);
+    }
+
+    /// <summary>The files have no event before the time.</summary>
+    [Fact]
+    public void Join_OnlyAFirstEvent_IsAtTheHubsOldest()
+    {
+        _start.Join(before: null, first: 7);
+
+        _start.Begin(Range(4, 12, 15));
+
+        _start.Place.ShouldBe(4);
+    }
+
     [Fact]
     public void Begin_TheLeastTime_IsAtTheBeginning() =>
         new TimeStart(DateTimeOffset.MinValue).Begin(Range(3, 5, 0)).ShouldBe(HubPlace.Beginning);

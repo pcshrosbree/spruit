@@ -761,4 +761,43 @@ public sealed class SwitchAfterStallTests
             (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(6));
         });
     }
+
+    /// <summary>A new file without an event comes while the switch waits. It ends nothing: the switch waits on until a file brings an event, or until the hub has nothing more to show.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadAsync_AFileWithoutAnEventComesWhileTheSwitchWaits_WaitsOn(bool anotherFileComes)
+    {
+        Stage stage = Stalled(BackToFilesTests.Names(6));
+        await WhileItWaitsAsync(stage, async (reader, asked) =>
+        {
+            int openings = stage.Hub.Openings.Count;
+            stage.Comes("");
+            await PassAsync(stage, asked, TimeSpan.FromSeconds(2));
+            stage.Hub.Openings.Count.ShouldBe(openings);
+            if (anotherFileComes)
+            {
+                stage.Comes("3 4 5 6");
+            }
+            for (int steps = 0; !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(200, "the switch never ends");
+                await PassAsync(stage, asked, s_step);
+            }
+
+            if (anotherFileComes)
+            {
+                (await asked).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
+                reader.Origin.ShouldBe(ReadOrigin.Files);
+                reader.Events.Count.ShouldBe(4);
+            }
+            else
+            {
+                await ShouldGoLiveAsync(reader, asked);
+                await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 2, next: null);
+                stage.Hub.Partition().Arrive(Held(7));
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 7);
+            }
+        });
+    }
 }
