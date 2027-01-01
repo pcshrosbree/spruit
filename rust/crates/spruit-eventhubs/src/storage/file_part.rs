@@ -1,5 +1,7 @@
 //! A part of a file, and which answer brings it (decisions 0111 and 0127).
 
+use std::ops::Range;
+
 use reqwest::header::HeaderMap;
 
 use super::Unusable;
@@ -7,8 +9,8 @@ use super::answer_head::{AnswerHead, StorageCode, only};
 use super::entry_address::EntryAddress;
 use super::list_page::{Entry, is_etag};
 
-/// A file with more bytes is not read: each file is held in memory as a whole. This goes once a file is read in parts.
-pub(crate) const LONGEST_FILE: u64 = 64 * 1024 * 1024;
+/// How many bytes one request asks for at most (`docs/design/performance.md` has the reasons).
+pub(crate) const MOST_OF_A_PART: usize = 4 * 1024 * 1024;
 
 /// The first room for the bytes of a part.
 const FIRST_ROOM: usize = 64 * 1024;
@@ -37,29 +39,34 @@ pub(crate) enum NotAsked {
     /// What follows then is not built yet (decision 0130, points 5 to 7).
     #[error("the list of files has no length for the file, or the length 0")]
     NoLength,
-    #[error("the file has {length} bytes, and Spruit reads files of at most {most} bytes")]
-    TooLong { length: u64, most: u64 },
+    /// Only where an address has 32 bits.
+    #[error("the file has {length} bytes, and this system can't count so many in memory")]
+    TooLong { length: u64 },
+}
+
+/// How long a file is, if the list says so.
+pub(crate) fn listed_length(length: Option<u64>) -> Result<u64, NotAsked> {
+    length
+        .filter(|length| *length > 0)
+        .ok_or(NotAsked::NoLength)
 }
 
 impl FilePart {
-    /// All bytes of a file.
-    pub(crate) fn whole(file: &Entry) -> Result<Self, NotAsked> {
-        let address = EntryAddress::of(&file.name).ok_or(NotAsked::NoAddress)?;
-        let length = file.length.filter(|length| *length > 0);
-        let length = length.ok_or(NotAsked::NoLength)?;
-        if length > LONGEST_FILE {
-            return Err(NotAsked::TooLong {
-                length,
-                most: LONGEST_FILE,
-            });
-        }
+    /// These bytes of a file. They are at least one, and none is behind its end.
+    pub(crate) fn of(file: &Entry, part: Range<u64>) -> Result<Self, NotAsked> {
         Ok(Self {
-            address,
+            address: EntryAddress::of(&file.name).ok_or(NotAsked::NoAddress)?,
+            file_length: listed_length(file.length)?,
             etag: file.etag.clone().ok_or(NotAsked::NoEtag)?,
-            file_length: length,
-            first: 0,
-            length,
+            first: part.start,
+            length: part.end.saturating_sub(part.start),
         })
+    }
+
+    /// All of them.
+    #[cfg(test)]
+    pub(crate) fn whole(file: &Entry) -> Result<Self, NotAsked> {
+        Self::of(file, 0..listed_length(file.length)?)
     }
 
     /// Whether the body of this answer is the part. The caller has looked at the length that the answer names, and at whether there can be another try: both go
@@ -130,8 +137,8 @@ fn number(digits: &str) -> Option<u64> {
     is_number.then(|| digits.parse().ok()).flatten()
 }
 
-/// How much room `needed` bytes of a part get, if there are `most` of them in the end: rounded up to a power of two, but never more than all. While the bytes
-/// move, the old room is there beside the new one. For [`LONGEST_FILE`], both together have at most one and a half times its bytes.
+/// How much room is asked for, for `needed` bytes of a part that has `most` in the end: 64 KiB at least, rounded up to a power of two, but never more than all. While the
+/// bytes move, the old room is there beside the new one. Both together have less than twice the bytes of the part, and for one of 4 MiB at most 6 MiB.
 pub(super) fn room(needed: usize, most: usize) -> usize {
     let room = needed.max(FIRST_ROOM).checked_next_power_of_two();
     room.map_or(most, |room| room.min(most))

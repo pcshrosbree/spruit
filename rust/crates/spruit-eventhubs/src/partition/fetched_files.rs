@@ -1,31 +1,31 @@
-//! Files of a list that are read one after the other, with the fetch of the one whose turn it is.
+//! Files of a list that are read one after the other, with the request for the next part of the one whose turn it is.
 
 use super::Item;
-use super::file_source::{Asked, FileSource};
+use super::file_source::{ArrivedPart, AskedPart, FileSource, NoMoreBytes};
 use super::files_error::FilesError;
-use super::listed_file::Unavailable;
 use super::listed_read::{Behind, ListedRead, ListedStep};
 use super::new_files::FileInTheList;
 use crate::capture::limits::Limits;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
-/// What has come of a fetch. The outer error is for a request that has failed for good, and the inner one for a file that can't be had.
-type Fetched = Result<Result<Vec<u8>, Unavailable>, NotFetched>;
-
-/// See the module. One file is in memory at most.
+/// See the module. Of one file at most, the block that is being read and one part are in memory.
 pub(crate) struct FetchedFiles {
     read: ListedRead,
-    /// The file that is asked for.
-    fetch: Option<Asked<Result<Vec<u8>, Unavailable>>>,
+    /// The part that is asked for.
+    fetch: Option<AskedPart>,
     /// What has come of that.
-    bytes: Option<Fetched>,
+    part: Option<ArrivedPart>,
+    /// Why no further bytes of the open file come. Those that are there are read first, and this counts only if they aren't enough (decision 0083, point 1).
+    no_more: Option<NoMoreBytes>,
+    /// A request has failed for good, and the program has heard of it. Nothing is asked for any more (decision 0130, point 11).
+    has_failed: bool,
     last_event_in: Option<usize>,
 }
 
 /// What comes next.
 pub(crate) enum FilesNext {
-    /// A file has to come first. [`FetchedFiles::are_there`] waits for it.
-    AfterAFile,
+    /// Bytes of a file have to come first. [`FetchedFiles::are_there`] waits for them.
+    AfterAPart,
     Give(Item),
     /// The read ends with this.
     Fail(NoMoreFiles),
@@ -54,7 +54,9 @@ impl FetchedFiles {
         Self {
             read,
             fetch: None,
-            bytes: None,
+            part: None,
+            no_more: None,
+            has_failed: false,
             last_event_in: None,
         }
     }
@@ -62,7 +64,7 @@ impl FetchedFiles {
     /// Comes back once the next step can be done. If the future is dropped, the fetch goes on with the next call.
     pub(crate) async fn are_there(&mut self) {
         if let Some(fetch) = &mut self.fetch {
-            self.bytes = Some(fetch.as_mut().await);
+            self.part = Some(fetch.as_mut().await);
             self.fetch = None;
         }
     }
@@ -73,26 +75,51 @@ impl FetchedFiles {
         source: &dyn FileSource,
         list: &[FileInTheList<ListedEntry>],
     ) -> FilesNext {
-        match self.bytes.take() {
-            Some(Ok(bytes)) => self.read.fetched(bytes),
-            Some(Err(error)) if !self.read.has_only_searched() => {
-                return FilesNext::Fail(NoMoreFiles::Request(error));
-            }
-            Some(Err(_)) | None => {}
+        if self.has_failed {
+            return FilesNext::End;
         }
-        match self.read.next(list, |file| source.name_of(file)) {
-            ListedStep::Fetch(file) => {
-                self.fetch = Some(source.fetches(file));
-                FilesNext::AfterAFile
-            }
-            ListedStep::Give(item) => {
-                if let Item::Events(_) = &item {
-                    self.last_event_in = self.read.file();
+        if let Some(part) = self.part.take() {
+            self.read.takes(&part.bytes);
+            self.no_more = part.no_more;
+        }
+        loop {
+            let no_more = match self.read.next(list, |file| source.name_of(file)) {
+                ListedStep::Open(file) => {
+                    // What there was of the file before is over.
+                    self.no_more = None;
+                    match source.length_of(&file) {
+                        Ok(length) => {
+                            self.read.opens(length, source.most_of_a_part());
+                            continue;
+                        }
+                        Err(why) => why,
+                    }
                 }
-                FilesNext::Give(item)
+                ListedStep::Fetch(file, part) => match self.no_more.take() {
+                    Some(why) => why,
+                    None => {
+                        self.fetch = Some(source.fetches(file, part));
+                        return FilesNext::AfterAPart;
+                    }
+                },
+                ListedStep::Give(item) => {
+                    if let Item::Events(_) = &item {
+                        self.last_event_in = self.read.file();
+                    }
+                    return FilesNext::Give(item);
+                }
+                ListedStep::Fail(error) => return FilesNext::Fail(NoMoreFiles::File(error)),
+                ListedStep::End => return FilesNext::End,
+            };
+            match no_more {
+                NoMoreBytes::Unavailable(why) => self.read.cannot_be_had(why),
+                NoMoreBytes::Failed(error) => {
+                    if !self.read.has_only_searched() {
+                        self.has_failed = true;
+                        return FilesNext::Fail(NoMoreFiles::Request(error));
+                    }
+                }
             }
-            ListedStep::Fail(error) => FilesNext::Fail(NoMoreFiles::File(error)),
-            ListedStep::End => FilesNext::End,
         }
     }
 

@@ -4,6 +4,8 @@
 //! and waits for none: [`MemoryRead`](super::memory_read::MemoryRead) and [`ListedRead`](super::listed_read::ListedRead) bring them.
 
 use std::borrow::Cow;
+#[cfg(feature = "storage")]
+use std::ops::Range;
 
 use super::Item;
 use super::files_error::FilesError;
@@ -11,7 +13,11 @@ use super::files_error::FilesError;
 use super::listed_read::Behind;
 use super::steps::{Cause, Failure, FilesStep, FilesSteps, Given, NewStart, Span};
 use crate::ReadError;
-use crate::capture_file::{FileEvents, unusable};
+#[cfg(feature = "storage")]
+use crate::capture::limits::Limits;
+#[cfg(feature = "storage")]
+use crate::capture_file::FileInParts;
+use crate::capture_file::{FileEvents, Stored, unusable};
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::error::ResolveError;
 use crate::event::judge::Head;
@@ -19,7 +25,7 @@ use crate::event::judge::Head;
 /// Goes over the files of a list, in its order. After an error it is at its end.
 pub(crate) struct Walk<'f> {
     steps: FilesSteps<FilesError>,
-    open: Option<FileEvents<'f>>,
+    open: Option<Open<'f>>,
     /// The block that was read last. Its events wait here until they are given.
     block: EventBatch,
     /// Where the last block began that was read before the read had failed. An event at fault is in that one.
@@ -32,11 +38,39 @@ pub(crate) struct Walk<'f> {
     had_before: Option<i64>,
 }
 
+/// The file that is being read.
+enum Open<'f> {
+    Whole(FileEvents<'f>),
+    #[cfg(feature = "storage")]
+    InParts(FileInParts),
+}
+
+impl Open<'_> {
+    fn read_stored(&mut self, events: &mut EventBatch) -> Result<Stored, ReadError> {
+        match self {
+            Self::Whole(file) => {
+                let has_one = file.read_stored(events)?;
+                Ok(if has_one { Stored::Block } else { Stored::End })
+            }
+            #[cfg(feature = "storage")]
+            Self::InParts(file) => file.read_stored(events),
+        }
+    }
+
+    fn block_offset(&self) -> usize {
+        match self {
+            Self::Whole(file) => file.block_offset(),
+            #[cfg(feature = "storage")]
+            Self::InParts(file) => file.block_offset(),
+        }
+    }
+}
+
 /// What is to be done now.
 pub(crate) enum Next {
     /// Open this file of the list, and say with [`Walk::opened`] what came of it.
     Open(usize),
-    /// Bring what the open file needs for its next block, and call [`Walk::reads_block`]. If it cannot be had, [`Walk::file_fails`] hears why.
+    /// Call [`Walk::reads_block`], or for a file that comes in parts `reads_as_far_as_it_goes`.
     Block,
     /// Hand this to the program.
     Give(Item),
@@ -119,10 +153,29 @@ impl<'f> Walk<'f> {
     pub(crate) fn opened(&mut self, file: Result<FileEvents<'f>, FilesError>) {
         match file {
             Ok(events) => {
-                self.open = Some(events);
+                self.open = Some(Open::Whole(events));
                 self.steps.opened();
             }
             Err(error) => self.file_fails(error),
+        }
+    }
+
+    /// The file that was to be opened is so long, and comes in parts of so many bytes. Its header is read with its first block.
+    #[cfg(feature = "storage")]
+    pub(crate) fn opened_in_parts(&mut self, length: usize, part: usize, limits: Limits) {
+        self.open = Some(Open::InParts(FileInParts::new(length, part, limits)));
+        self.steps.opened();
+    }
+
+    /// The bytes that the open file has asked for, or the first of them.
+    #[cfg(feature = "storage")]
+    pub(crate) fn takes(&mut self, bytes: &[u8]) {
+        let Some(Open::InParts(file)) = &mut self.open else {
+            debug_assert!(false, "no file has asked for bytes");
+            return;
+        };
+        if let Err(error) = file.takes(bytes) {
+            self.file_fails(error.into());
         }
     }
 
@@ -137,21 +190,45 @@ impl<'f> Walk<'f> {
         self.steps.has_failed()
     }
 
+    /// Of a file that is there as a whole.
     pub(crate) fn reads_block(&mut self) {
+        let read = self.reads();
+        self.has_read(read);
+    }
+
+    /// The next block of a file that comes in parts, or which of its bytes have to come first. Then nothing has happened. Once they are there, [`Walk::next`] asks for the
+    /// block again. If they can't be had, [`Walk::file_fails`] hears why.
+    #[cfg(feature = "storage")]
+    pub(crate) fn reads_as_far_as_it_goes(&mut self) -> Option<Range<usize>> {
+        match self.reads() {
+            Ok(Stored::Missing(part)) => Some(part),
+            read => {
+                self.has_read(read);
+                None
+            }
+        }
+    }
+
+    fn reads(&mut self) -> Result<Stored, ReadError> {
         // Each block has memory of its own, since the program can keep it.
         self.block = EventBatch::new();
-        let read = match &mut self.open {
+        match &mut self.open {
             Some(file) => file.read_stored(&mut self.block),
-            None => Ok(false),
-        };
+            None => Ok(Stored::End),
+        }
+    }
+
+    fn has_read(&mut self, read: Result<Stored, ReadError>) {
         match read {
-            Ok(true) => {
+            Ok(Stored::Block) => {
                 if let (false, Some(file)) = (self.steps.has_failed(), &self.open) {
                     self.block_offset = file.block_offset();
                 }
                 self.steps.block(self.block.stored().events().map(Head::of));
             }
-            Ok(false) => self.steps.file_is_over(),
+            Ok(Stored::End) => self.steps.file_is_over(),
+            #[cfg(feature = "storage")]
+            Ok(Stored::Missing(_)) => debug_assert!(false, "a whole file lacks nothing"),
             Err(error) => self.file_fails(error.into()),
         }
     }

@@ -1,6 +1,9 @@
 //! The plain read, for what a program outside this crate cannot cause: other limits, and a lack of memory. The rest is in
 //! `tests/read_a_file.rs` and in the shared cases.
 
+#[cfg(feature = "storage")]
+mod in_parts;
+
 use std::fs;
 use std::path::Path;
 

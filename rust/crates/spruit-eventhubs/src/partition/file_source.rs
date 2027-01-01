@@ -1,5 +1,6 @@
 //! Where a read gets its files: those that it begins with, and those that have come since.
 
+use std::ops::Range;
 use std::pin::Pin;
 
 use super::listed_file::Unavailable;
@@ -13,6 +14,26 @@ pub(crate) type FileList = Vec<FileInTheList<ListedEntry>>;
 /// A request that is under way. It owns what it needs, so the read can keep it over a call that the program drops.
 pub(crate) type Asked<A> = Pin<Box<dyn Future<Output = Result<A, NotFetched>> + Send>>;
 
+/// As [`Asked`], for a part of a file.
+pub(crate) type AskedPart = Pin<Box<dyn Future<Output = ArrivedPart> + Send>>;
+
+/// What has come of a request for a part of a file.
+pub(crate) struct ArrivedPart {
+    /// From the beginning of the part. They count, also if the request has failed.
+    pub(crate) bytes: Vec<u8>,
+    /// Why the rest doesn't come. `None` if the part is whole.
+    pub(crate) no_more: Option<NoMoreBytes>,
+}
+
+/// Why no further bytes of a file come.
+#[derive(Debug)]
+pub(crate) enum NoMoreBytes {
+    /// The file isn't there any more as it was listed.
+    Unavailable(Unavailable),
+    /// The request has failed for good, or none could be made. Somebody has to act, or another read can help.
+    Failed(NotFetched),
+}
+
 /// The files of one partition, whenever they are asked for. Storage is one, and the tests of the joined read have another.
 ///
 /// Each try and each wait of a request is behind this. If one of these fails, it has failed for good, and the read ends.
@@ -22,8 +43,15 @@ pub(crate) trait FileSource: Send {
     /// Lists them anew.
     fn lists(&self) -> Asked<FileList>;
 
-    /// Fetches one, whole, in the version that was listed.
-    fn fetches(&self, file: FileInTheList<ListedEntry>) -> Asked<Result<Vec<u8>, Unavailable>>;
+    /// How long a file is by the list, or why it isn't asked for.
+    fn length_of(&self, file: &FileInTheList<ListedEntry>) -> Result<usize, NoMoreBytes>;
+
+    /// How many bytes one request asks for at most.
+    fn most_of_a_part(&self) -> usize;
+
+    /// Fetches these bytes of a file, in the version that was listed. They are at least one, and none is behind its end.
+    /// Whoever implements this gives no byte outside the part, and as many of its first ones as count: nobody checks that behind it.
+    fn fetches(&self, file: FileInTheList<ListedEntry>, part: Range<usize>) -> AskedPart;
 
     /// For an error. The list has no names, since it can have ten million files.
     fn name_of(&self, file: &FileOrder) -> String;

@@ -403,7 +403,6 @@ impl PartSender {
     }
 
     /// Where the bytes are that count if the request fails.
-    #[cfg(test)]
     pub(super) fn arrived(&self) -> Arrived {
         self.arrived.clone()
     }

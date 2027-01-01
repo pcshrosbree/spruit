@@ -21,8 +21,6 @@ pub(crate) struct FileEvents<'f, D = File> {
 /// Where a file's bytes come from.
 enum Source<'f, D> {
     Memory(Window<'f>),
-    /// They go with the file, so a read that goes on for days keeps no file that is over.
-    Owned(Vec<u8>),
     Disk(DiskSource<'f, D>),
 }
 
@@ -31,7 +29,6 @@ impl<D: Disk> Source<'_, D> {
     fn next_block(&mut self, blocks: &Blocks) -> Result<Window<'_>, ReadError> {
         match self {
             Self::Memory(file) => Ok(*file),
-            Self::Owned(bytes) => Ok(Window::whole(bytes)),
             Self::Disk(source) => source.bring(blocks.offset(), |window| blocks.needs(window)),
         }
     }
@@ -45,18 +42,21 @@ pub(crate) struct BlockEvents {
     pub(crate) fault: Option<EventError>,
 }
 
+/// What has come of a look at the next block, whose events stay as they are stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Stored {
+    Block,
+    /// The file has no further one.
+    End,
+    /// These bytes of the file have to come first. This is no fault.
+    #[cfg(feature = "storage")]
+    Missing(std::ops::Range<usize>),
+}
+
 impl<'f> FileEvents<'f> {
     pub(super) fn new(file: Window<'f>, reader: BlockReader) -> Self {
         Self {
             file: Source::Memory(file),
-            reader,
-        }
-    }
-
-    /// The same for bytes that the file keeps. Whoever has filled them has bounded them. `reader` has read the header out of them.
-    pub(super) fn with_its_own(bytes: Vec<u8>, reader: BlockReader) -> Self {
-        Self {
-            file: Source::Owned(bytes),
             reader,
         }
     }
@@ -83,7 +83,7 @@ impl<'f, D: Disk> FileEvents<'f, D> {
     /// The error as the program gets it. Every error of a file on a disk has to pass here on its way out.
     pub(crate) fn confirm(&self, error: ReadError) -> ReadError {
         match &self.file {
-            Source::Memory(_) | Source::Owned(_) => error,
+            Source::Memory(_) => error,
             Source::Disk(source) => source.file().confirm(error),
         }
     }

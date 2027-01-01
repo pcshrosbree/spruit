@@ -292,7 +292,7 @@ where
         mut hub: Option<Box<Asked<P>>>,
     ) {
         match self.later.next_of(&mut files.files) {
-            FilesNext::AfterAFile => self.phase = Phase::ReadsNewFiles { files, hub },
+            FilesNext::AfterAPart => self.phase = Phase::ReadsNewFiles { files, hub },
             FilesNext::Give(item) => {
                 // An item for a break between two files has an event of the next one behind it, so it ends a switch too.
                 if let Some(hub) = hub.take_if(|hub| hub.read.is_deciding()) {

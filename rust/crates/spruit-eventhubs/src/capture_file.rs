@@ -1,10 +1,16 @@
 //! A Capture file, read from bytes that a program supplies.
 
 mod blocks;
+mod file_buffer;
 mod file_events;
+#[cfg(feature = "storage")]
+mod file_in_parts;
 
 pub use blocks::{CaptureBlock, CaptureBlocks};
-pub(crate) use file_events::{BlockEvents, FileEvents, unusable};
+pub(crate) use file_buffer::FileBuffer;
+pub(crate) use file_events::{BlockEvents, FileEvents, Stored, unusable};
+#[cfg(feature = "storage")]
+pub(crate) use file_in_parts::FileInParts;
 
 use std::fmt;
 
@@ -82,19 +88,6 @@ impl<'f> CaptureFile<'f> {
     /// The same for a read that goes on in other files, and so keeps its state itself.
     pub(crate) fn events(&self) -> FileEvents<'f> {
         FileEvents::new(self.file, self.reader())
-    }
-
-    /// The same as [`open_with`](Self::open_with) and [`events`](Self::events) for bytes that go once the file is over.
-    #[cfg_attr(
-        not(feature = "storage"),
-        expect(dead_code, reason = "only a read that lists files again keeps them so")
-    )]
-    pub(crate) fn events_of(
-        bytes: Vec<u8>,
-        limits: Limits,
-    ) -> Result<FileEvents<'static>, ReadError> {
-        let reader = CaptureFile::open_with(&bytes, limits)?.reader();
-        Ok(FileEvents::with_its_own(bytes, reader))
     }
 
     fn reader(&self) -> BlockReader {

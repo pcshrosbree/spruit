@@ -81,7 +81,6 @@ impl Arrived {
     }
 
     /// The bytes that count, from the beginning of the part, if the request has ended without the whole of it.
-    #[cfg(test)]
     pub(super) fn takes_what_counts(&self) -> Vec<u8> {
         let mut bytes = self.bytes();
         bytes.leaves_what_counts();

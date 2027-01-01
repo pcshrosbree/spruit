@@ -95,7 +95,7 @@ damaged files, errors, asynchronous programs and tests.
 **Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. There is code that
 
 - reads a partition's files one after the other from memory;
-- signs in to Azure Storage, renews the token in time, and gets the files of a partition from there, one after the other and at most 64 MiB each;
+- signs in to Azure Storage, renews the token in time, and gets the files of a partition from there, one after the other and part by part;
 - makes an event from the bytes of a live message;
 - asks a hub over HTTPS how far a partition goes, and reads the answer;
 - opens an encrypted connection to a hub, with AMQP on it;
