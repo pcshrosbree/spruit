@@ -16,8 +16,8 @@ mode changes and gap items, the case's format says what may differ.
 | `partition-lists/failed-blocks.jsonl` | not yet | not yet |
 | `live/`: each message by itself | all | all |
 | `live/`: whole streams that need the hub alone | all | all |
-| `live/`: whole streams that read files first | all, but not two that need a gap item inside a file, and not two in which both sources hold the event at the start's offset | those that start at the earliest event, at or after a sequence number or an offset, or from the event of a checkpoint, but not the seven in which a live read looks into the files, and not three that need a gap item for a known event that the files don't bring |
-| `live/`: the other whole streams | not yet | not yet |
+| `live/`: whole streams that read files first | all, but not two in which both sources hold the event at the start's offset | those that start at the earliest event, at or after a sequence number or an offset, or from the event of a checkpoint, but not the eight in which a live read looks into the files |
+| `live/`: the other whole streams | three of those that read the hub first, with a read that takes the files first | not yet |
 | `message-limits/`, `pairs/` | all | all |
 | `names/` | all, but not `warnings.json` | all, but not `warnings.json` |
 | `retry/` | all that are for .NET | all that are for Rust |
