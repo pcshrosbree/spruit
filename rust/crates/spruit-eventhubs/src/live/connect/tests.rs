@@ -14,7 +14,7 @@ use rcgen::{
 };
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
@@ -27,6 +27,7 @@ use crate::live::hub_receiver::{RealPartition, TlsDial};
 use crate::live::progress::Progress;
 use crate::live::tests::speaking_hub::{self, SpeakingHub};
 use crate::live::tests::stand_in::{HandsOver, StandIn};
+use crate::storage::tests::own_callers::{OwnCallers, is_a_stranger};
 use crate::storage::tests::server::RefusingPort;
 
 const NAMESPACE: &str = "namespace.example";
@@ -141,10 +142,10 @@ pub(in crate::live) async fn serves_behind(
     acceptor: TlsAcceptor,
     end: &'static [u8],
 ) -> (SocketAddr, JoinHandle<Seen>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
+    let listener = OwnCallers::new().await;
+    let address = listener.address();
     let seen = tokio::spawn(async move {
-        let (socket, _) = listener.accept().await.unwrap();
+        let socket = listener.next().await;
         if socket.peek(&mut [0]).await.unwrap() == 0 {
             return Seen::Nothing;
         }
@@ -199,11 +200,11 @@ async fn an_event_comes_over_tls() {
     hub.stand_in.gets(0, vec![7]);
     let root = Root::new();
     let acceptor = root.server(speaking_hub::NAMESPACE, -1, 48);
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
+    let listener = OwnCallers::new().await;
+    let address = listener.address();
     let hubs_side = hub.clone();
     let talks = tokio::spawn(async move {
-        let (socket, _) = listener.accept().await.unwrap();
+        let socket = listener.next().await;
         let stream = acceptor.accept(socket).await.unwrap();
         hubs_side.talks_over(stream).await;
     });
@@ -406,10 +407,10 @@ async fn each_failure_has_its_own_step() {
         true,
     );
     for says in [&b""[..], SECRET.as_bytes(), b"AMQP\x03\x01\x00\x00"] {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let listener = OwnCallers::new().await;
+        let address = listener.address();
         let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut socket = listener.next().await;
             first_byte(&mut socket).await;
             socket.write_all(says).await.unwrap();
             socket.shutdown().await.unwrap();
@@ -472,8 +473,14 @@ async fn a_false_certificate_does_not_lead_to_the_next_address() {
     let (_, step, _) = refused(&connector, &namespace()).await;
     assert_eq!(step, Step::SecuringTheConnection);
     was_refused(seen, "at the first address").await;
-    // Nobody has come.
-    assert_eq!(next.accept().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    // Nobody of ours has come.
+    let came = loop {
+        match next.accept() {
+            Ok((_, caller)) if is_a_stranger(caller, second, None) => {}
+            came => break came,
+        }
+    };
+    assert_eq!(came.unwrap_err().kind(), io::ErrorKind::WouldBlock);
 }
 
 /// Reading the machine's certificates takes one of the places too. Here, no more work begins once the name is found.
@@ -516,12 +523,12 @@ async fn the_name_that_is_looked_up_is_that_of_the_host_to_connect_to() {
 /// The other side never answers the handshake. It sees the end once the opening is dropped.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_opening_that_is_dropped_closes_its_socket() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
+    let listener = OwnCallers::new().await;
+    let address = listener.address();
     let has_begun = Arc::new(Notify::new());
     let begins = Arc::clone(&has_begun);
     let silent = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut socket = listener.next().await;
         first_byte(&mut socket).await;
         begins.notify_one();
         // Until the end of the connection.

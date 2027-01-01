@@ -542,7 +542,7 @@ async fn one_that_joins_at_the_second_fetch_has_a_second_chance_too() {
     // Each has a server of its own, so that it shows who has sent which token.
     let of_early = Server::always(answer("200 OK", &one_file())).await;
     let of_late = Server::always(answer("200 OK", &one_file())).await;
-    let tries = Tries::at_most(1);
+    let tries = Tries::at_most_on_a_still_clock(1);
     let hub = Arc::clone(keeper.hub());
     let asks = |server: &Server| {
         let sender = page_of(server, Arc::clone(&keeper));

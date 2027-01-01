@@ -1,6 +1,6 @@
 //! A server that answers each request from a script, and writes down each request that it gets.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use azure_core::http::Url;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -10,6 +10,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::timeout;
 
 use super::asking::REAL_MINUTE;
+use super::own_callers::OwnCallers;
 
 /// Stands in every text that the server can write. Nothing that comes out of a request may hold it.
 pub(crate) const SECRET: &str = "sesame-4711";
@@ -70,6 +71,7 @@ struct Seen {
 #[derive(Debug)]
 pub(crate) struct Server {
     port: u16,
+    child: Arc<OnceLock<u32>>,
     requests: Arc<Mutex<Vec<Seen>>>,
     accepting: AbortHandle,
 }
@@ -79,8 +81,8 @@ impl Server {
     pub(crate) async fn with(
         script: impl Fn(usize) -> Vec<Step> + Clone + Send + Sync + 'static,
     ) -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let listener = OwnCallers::new().await;
+        let (port, child) = (listener.address().port(), listener.child());
         let requests = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&requests);
         let accepting = tokio::spawn(async move {
@@ -88,13 +90,14 @@ impl Server {
             let mut connections = JoinSet::new();
             let mut number = 0;
             loop {
-                let (connection, _) = listener.accept().await.unwrap();
+                let connection = listener.next().await;
                 connections.spawn(serve(number, connection, script.clone(), Arc::clone(&seen)));
                 number += 1;
             }
         });
         Self {
             port,
+            child,
             requests,
             accepting: accepting.abort_handle(),
         }
@@ -103,6 +106,11 @@ impl Server {
     /// Gives this answer to every request.
     pub(crate) async fn always(answer: Vec<u8>) -> Self {
         Self::with(move |_| vec![Step::Send(answer.clone())]).await
+    }
+
+    /// Answers this process too, which the test has started ([`OwnCallers::child`]).
+    pub(crate) fn answers_too(&self, child: u32) {
+        self.child.set(child).unwrap();
     }
 
     pub(crate) fn port(&self) -> u16 {

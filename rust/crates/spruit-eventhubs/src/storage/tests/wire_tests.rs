@@ -1,7 +1,7 @@
 //! What the HTTP client does and does not do. Each request is counted at the server, and not where it is sent.
 
 use std::env;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -350,7 +350,12 @@ async fn a_proxy_in_the_environment_is_not_used() {
         child.env_remove(name).env_remove(name.to_uppercase());
     }
     child.env("http_proxy", format!("http://127.0.0.1:{}", proxy.port()));
-    let done = tokio::task::spawn_blocking(move || child.output())
+    let child = child.stdout(Stdio::piped()).spawn().unwrap();
+    // Neither server runs before the next `await`.
+    for server in [&server, &proxy] {
+        server.answers_too(child.id());
+    }
+    let done = tokio::task::spawn_blocking(move || child.wait_with_output())
         .await
         .unwrap()
         .unwrap();
