@@ -1,0 +1,17 @@
+{
+  "about": "The hub alone. After event 1, events up to 6 come, and the receiver brings 3 so far. At the step from 1 to 3, the reader asks the hub, which still holds 1 and names 6 as its newest event. Then events up to 9 come, and the receiver brings 5. At the step from 3 to 5, the hub names 9. Then the hub loses event 6 alone, and the receiver brings the rest. The next event is 7. The hub still holds 5, but it has named 6, and never gives it. So the read has lost its place, and a gap item says so. At the step from 7 to 9 nothing is missing.",
+  "rules": ["ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Goes from 5 to 7 without a gap item, since the hub still holds event 5",
+    "Looks only at the greatest number that the hub has named",
+    "Gives the gap item before event 9",
+    "Gives the reason known-event-missing, although the read has never been in the files"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 1], "last_given": 1},
+  "steps": [{"arrives": 6, "brings": 3}, {"arrives": 9, "brings": 5}, {"arrives": 9, "loses": 6}],
+  "lines_at_rest": [1, 2, 3, 6]
+}

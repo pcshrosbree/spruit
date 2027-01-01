@@ -258,7 +258,7 @@ public sealed class NewFilesTests
             );
     }
 
-    private static EventPosition Position(long number) => new(number, FileSketch.Moment.AddSeconds(number));
+    private static EventPosition Position(long number, long later = 0) => JoinedStartTests.Position(number, later);
 
     /// <summary>It has had these events, and has none of them any more.</summary>
     private static HubStandIn EmptyHub(params HeldEvent[] had)
@@ -347,7 +347,7 @@ public sealed class NewFilesTests
             await stage.PassAsync(asked, Wait.BetweenChecks);
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
             stage.Openings.ShouldBe(3);
-            await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, last: 7, next: 9);
+            await stage.ShouldGiveGapAsync(GapReason.KnownEventMissing, last: 7, next: 9);
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
         });
     }
@@ -439,9 +439,9 @@ public sealed class NewFilesTests
 
     /// <summary>Nothing of the batch that lacks it comes out. The hub had it only at the check, so nothing but the check can have said so.</summary>
     [Theory]
-    [InlineData("4 6", 3L)]
-    [InlineData("4 | 6", 4L)]
-    public async Task ReadAsync_TheRememberedEventIsMissingInAFile_EndsWithAnErrorBeforeIt(string sketch, long last)
+    [InlineData("4 6")]
+    [InlineData("4 | 6")]
+    public async Task ReadAsync_TheRememberedEventIsMissingInAFile_SaysSoInFrontOfTheNextOne(string sketch)
     {
         using Stage stage = new(["1 2 3"], HubWith(Held(1), Held(2)), HubWith(Held(5), Held(6)));
 
@@ -450,18 +450,17 @@ public sealed class NewFilesTests
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
             Task<PartitionItem> asked = await stage.AskAsync();
             stage.Comes(1, sketch);
-            await stage.ShouldBringAsync(asked, last == 4 ? PartitionItem.Events : PartitionItem.Failed);
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(5), LastSequenceNumber = last }
-            );
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.Reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(4);
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Files, last: 4, 6);
         });
     }
 
     /// <summary>The look saw event 5. By the check, the hub had removed it, and began with 6. Each of the two is still due. If both are missing, the error names the first.</summary>
     [Theory]
-    [InlineData("4 6")]
-    [InlineData("4 7")]
-    public async Task ReadAsync_TheHubHasRemovedWhatTheLookSaw_EndsWithAnError(string sketch)
+    [InlineData("4 6", 6)]
+    [InlineData("4 7", 7)]
+    public async Task ReadAsync_TheHubHasRemovedWhatTheLookSaw_SaysSo(string sketch, long next)
     {
         HubStandIn hub = HubWith(Held(5), Held(6));
         using Stage stage = new(["1 2 3"], hub);
@@ -472,8 +471,8 @@ public sealed class NewFilesTests
             hub.Partition().AgeOut(5);
             Task<PartitionItem> asked = await stage.AskAsync();
             stage.Comes(1, sketch);
-            await stage.ShouldBringAsync(asked, PartitionItem.Failed);
-            (await ShouldFailAsync(stage.Reader)).Missed.ShouldBe(Position(5));
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Files, last: 4, next);
         });
     }
 
@@ -494,15 +493,15 @@ public sealed class NewFilesTests
     /// file jump there, and nothing else would say so. If both are missing, the error names the first.
     /// </summary>
     [Theory]
-    [InlineData(6, "4 6 7", 5)]
-    [InlineData(6, "4 5 7", 6)]
-    [InlineData(6, "4 7", 5)]
-    [InlineData(4, "3 5", 4)]
-    [InlineData(4, "3 6", 4)]
-    public async Task ReadAsync_AFileLacksWhatTheSearchOrTheCheckFound_EndsWithAnErrorBeforeIt(
+    [InlineData(6, "4 6 7", 1)]
+    [InlineData(6, "4 5 7", 2)]
+    [InlineData(6, "4 7", 1)]
+    [InlineData(4, "3 5", 1)]
+    [InlineData(4, "3 6", 1)]
+    public async Task ReadAsync_AFileLacksWhatTheSearchOrTheCheckFound_SaysSoInFrontOfTheNextOne(
         long found,
         string sketch,
-        long missed
+        int inFront
     )
     {
         // For event 4, the files go to 2 only, so that the file with event 3 brings the jump inside it.
@@ -519,8 +518,10 @@ public sealed class NewFilesTests
             Task<PartitionItem> asked = await stage.AskAsync();
             stage.Openings.ShouldBe(2);
             stage.Comes(1, sketch);
-            await stage.ShouldBringAsync(asked, PartitionItem.Failed);
-            (await ShouldFailAsync(stage.Reader)).Missed.ShouldBe(Position(missed));
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            long[] numbers = [.. sketch.Split(' ').Select(static one => long.Parse(one, CultureInfo.InvariantCulture))];
+            stage.Reader.Events.Select(static one => one.SequenceNumber).ShouldBe(numbers[..inFront]);
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Files, numbers[inFront - 1], numbers[inFront..]);
         });
     }
 
@@ -576,15 +577,15 @@ public sealed class NewFilesTests
     /// past the first one that they lack.
     /// </summary>
     [Theory]
-    [InlineData(6, "7", 3, 5)]
-    [InlineData(6, "4 5 7", 5, 6)]
-    [InlineData(4, "5", 3, 4)]
-    [InlineData(4, "4 6", 4, 5)]
-    public async Task ReadAsync_GoesLiveWithBothAhead_EndsBeforeTheOneThatTheHubLacks(
+    [InlineData(6, "7", 3, 7)]
+    [InlineData(6, "4 5 7", 5, 7)]
+    [InlineData(4, "5", 3, 5)]
+    [InlineData(4, "4 6", 4, 6)]
+    public async Task ReadAsync_GoesLiveWithBothAhead_TellsOfTheOneThatTheHubLacks(
         long found,
         string live,
         long last,
-        long missed
+        long next
     )
     {
         // The hub still has event 3, so nothing but what is remembered says that an event is missing.
@@ -609,9 +610,7 @@ public sealed class NewFilesTests
             {
                 await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, last == 4 ? [4] : [4, 5]);
             }
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(missed), LastSequenceNumber = last }
-            );
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Live, last: last, next);
         });
     }
 
@@ -632,9 +631,7 @@ public sealed class NewFilesTests
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
             await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, 3, 6);
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 6);
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(7), LastSequenceNumber = 6 }
-            );
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Live, last: 6, 8);
         });
     }
 
@@ -648,6 +645,8 @@ public sealed class NewFilesTests
         await stage.PassAsync(asked, Wait.Silence);
         (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
 
+        // The place is lost behind the switch. So the files are looked at again, and they have nothing new.
+        stage.MayLook = true;
         then.Partition().AgeOut(3);
         asked = stage.Reader.ReadAsync().AsTask();
         await stage.LiveIsSilentAsync(asked, newest: 8);
@@ -667,14 +666,14 @@ public sealed class NewFilesTests
     [InlineData(false, "the strategy throws")]
     [InlineData(false, "no memory")]
     [InlineData(false, null)]
-    public async Task ReadAsync_AQuestionHasFailedBeforeAKnownEventIsPassedOver_EndsWithThat(
+    public async Task ReadAsync_AQuestionHasFailedBeforeAKnownEventIsPassedOver_TellsOfTheEventFirst(
         bool hasTime,
         string? fails
     )
     {
         HeldEvent known = hasTime ? Held(5) : UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, 5);
         HubStandIn then = HubWith(Held(3));
-        // Without a time, event 5 can't be compared. So the hub is asked about the jump from 4 to 6 too, and has removed nothing.
+        // With a time or without one: an item is due at the jump from 4 to 6, so nobody asks about that.
         using Stage stage = new(["1 2 3"], HubWith(known, Held(6)), HubFrom(Held(12), Held(13)), then)
         {
             Held = HeldThenNames(oldest: 3, newest: 6),
@@ -685,13 +684,11 @@ public sealed class NewFilesTests
             RangeReply? reply = fails is null ? null : SilenceTests.EndsTheRead(fails);
             await GoLiveAndFailBehindFourAsync(stage, then, reply);
 
-            PartitionFailure failure = await ShouldFailAsync(stage.Reader);
-
-            failure.ShouldBe(
-                reply is not null ? FailedBehind(4, reply)
-                : hasTime ? new PartitionFailure { Missed = Position(5), LastSequenceNumber = 4 }
-                : UnusableFirstEventTests.ErrorOf(UnusableFirstEventTests.Lack.Time, 5) with { LastSequenceNumber = 4 }
-            );
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Live, last: 4, 6);
+            if (reply is not null)
+            {
+                (await ShouldFailAsync(stage.Reader)).ShouldBe(FailedBehind(6, reply));
+            }
         });
     }
 
@@ -714,7 +711,7 @@ public sealed class NewFilesTests
             RangeReply reply = SilenceTests.EndsTheRead("the strategy throws");
             await GoLiveAndFailBehindFourAsync(stage, then, reply);
 
-            await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, last: 4, next: 6);
+            await stage.ShouldGiveGapAsync(GapReason.KnownEventMissing, last: 4, next: 6);
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 6);
             (await ShouldFailAsync(stage.Reader)).ShouldBe(FailedBehind(6, reply));
         });
@@ -722,7 +719,7 @@ public sealed class NewFilesTests
 
     /// <summary>The files begin with event 5, which has no time that can be used. A failed question goes before the files' error for it too.</summary>
     [Fact]
-    public async Task ReadAsync_AQuestionHasFailedBeforeTheFilesEventIsPassedOver_EndsWithThat()
+    public async Task ReadAsync_AQuestionHasFailedBeforeTheFilesEventIsPassedOver_TellsOfTheEventFirst()
     {
         HubStandIn then = HubWith(Held(3));
         using Stage stage = new(["5-t"], then)
@@ -735,7 +732,8 @@ public sealed class NewFilesTests
         {
             RangeReply reply = SilenceTests.EndsTheRead("the strategy throws");
             await FailBehindFourAsync(stage, then, reply);
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(FailedBehind(4, reply));
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Live, last: 4, 6);
+            (await ShouldFailAsync(stage.Reader)).ShouldBe(FailedBehind(6, reply));
         });
     }
 
@@ -808,10 +806,9 @@ public sealed class NewFilesTests
             Task<PartitionItem> asked = stage.Reader.ReadAsync().AsTask();
             await SignInStage.UntilAsync(() => stage.Question.Asked > 1 || asked.IsCompleted);
             stage.Question.Asked.ShouldBe(1, "only the silence has a question");
-            (await asked).ShouldBe(PartitionItem.Failed);
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(12), LastSequenceNumber = 9 }
-            );
+            (await asked).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(9), Position(13)));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 13);
         });
     }
 
@@ -833,7 +830,7 @@ public sealed class NewFilesTests
 
     /// <summary>The look before the first event saw event 5 without a time. The live read goes from 3 to 7, and the hub says that nothing has gone there. So the error for event 5 ends the read.</summary>
     [Fact]
-    public async Task ReadAsync_TheLiveReadGoesPastAnEventWithoutATime_EndsWithItsError()
+    public async Task ReadAsync_TheLiveReadGoesPastAnEventWithoutATime_SaysSo()
     {
         HubStandIn then = HubWith(Held(3), Held(7));
         HubStandIn look = HubWith(UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, 5), Held(6));
@@ -846,12 +843,7 @@ public sealed class NewFilesTests
             await stage.PassAsync(asked, Wait.Silence);
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
             stage.HubNames(oldest: 3, newest: 7);
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                UnusableFirstEventTests.ErrorOf(UnusableFirstEventTests.Lack.Time, 5) with
-                {
-                    LastSequenceNumber = 3,
-                }
-            );
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Live, last: 3, 7);
         });
     }
 
@@ -884,7 +876,7 @@ public sealed class NewFilesTests
 
     /// <summary>The next event has the number of the remembered one, and another time. So it isn't that one, and the gap item in front of it doesn't stand for it.</summary>
     [Fact]
-    public async Task ReadAsync_AnotherEventComesBehindAGapItemWithoutANextOne_EndsWithAnError()
+    public async Task ReadAsync_AnotherEventComesBehindAGapItemWithoutANextOne_SaysSoFirst()
     {
         HubStandIn then = HubWith(Held(3));
         using Stage stage = FromAnOffset(HubFrom(Held(5), Held(6)), HubFrom(Held(9), Held(10)), then);
@@ -893,15 +885,15 @@ public sealed class NewFilesTests
         {
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 2, 3);
             await GoLiveAndLoseAllAsync(stage, then, Held(9, later: 5));
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(9), LastSequenceNumber = 3 }
-            );
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(3), Position(9, later: 5)));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
         });
     }
 
     /// <summary>As above, but it is the look before the first event that saw event 9.</summary>
     [Fact]
-    public async Task ReadAsync_AnotherEventThanTheLookSawComesBehindAGapItem_EndsWithAnError()
+    public async Task ReadAsync_AnotherEventThanTheLookSawComesBehindAGapItem_SaysSoFirst()
     {
         HubStandIn then = HubWith(Held(3));
         using Stage stage = new(["1 2 3"], HubWith(Held(9), Held(10)), HubFrom(Held(12), Held(13)), then);
@@ -910,9 +902,9 @@ public sealed class NewFilesTests
         {
             await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
             await GoLiveAndLoseAllAsync(stage, then, Held(9, later: 5));
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(9), LastSequenceNumber = 3 }
-            );
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            stage.Reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(3), Position(9, later: 5)));
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 9);
         });
     }
 
@@ -954,9 +946,7 @@ public sealed class NewFilesTests
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
             (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
             stage.Reader.Gap.ShouldBe(new Gap(GapReason.PositionUnproven, Position(3), NextFound: null));
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(5), LastSequenceNumber = 3 }
-            );
+            await ShouldTellAsync(stage.Reader, ReadOrigin.Live, last: 3, 7);
         });
     }
 
@@ -1343,14 +1333,14 @@ public sealed class NewFilesTests
     [InlineData(4, 0)]
     [InlineData(3, 1)]
     [InlineData(5, 1)]
-    public Task ReadAsync_NoFileComesAndTheHubLacksTheRememberedEvent_EndsWithAnErrorBeforeIt(long first, long later) =>
+    public Task ReadAsync_NoFileComesAndTheHubLacksTheRememberedEvent_SaysSo(long first, long later) =>
         StallAsync("3", HubWith([.. FromOneOn(first, later)]), async (stage, asked) =>
         {
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange);
             stage.ShouldBeStalledAt(3);
             if (first == 4)
             {
-                // It ends before event 5, so it says nothing about that one.
+                // It ends in front of event 5, so it says nothing about that one.
                 await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, 3, 4);
             }
             if (first == 5)
@@ -1363,10 +1353,21 @@ public sealed class NewFilesTests
                 // The numbers jump from 4 to 6, and what stands before a jump comes out first.
                 await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 4);
             }
-            (await ShouldFailAsync(stage.Reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(5), LastSequenceNumber = later == 0 ? 4 : 3 }
+            if (first == 3 && later > 0)
+            {
+                // No jump, but another event 5 than the remembered one.
+                await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, 4);
+            }
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            stage.Reader.Gap.ShouldBe(
+                new Gap(
+                    GapReason.KnownEventMissing,
+                    Position(first == 5 ? 3 : 4),
+                    later == 0 ? Position(6) : Position(5, later)
+                )
             );
-            stage.Question.Asked.ShouldBe(0, "the read ends at the jump anyway");
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Live, later == 0 ? [6] : [5, 6]);
+            stage.Question.Asked.ShouldBe(0, "an item is due at the jump anyway");
         });
 
     /// <summary>Events 3, 4 and 6, or 4 and 6. With a time of its own, there is another event 5 too.</summary>

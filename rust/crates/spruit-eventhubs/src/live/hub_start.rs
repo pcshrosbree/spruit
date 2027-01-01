@@ -58,6 +58,14 @@ impl HubStart {
         }
     }
 
+    /// The read begins with this number or a higher one. A time doesn't say which number that is.
+    pub(super) fn first_number(&self) -> Option<i64> {
+        match self {
+            Self::Number(start) => Some(start.first_number()),
+            Self::Time(_) => None,
+        }
+    }
+
     pub(crate) fn hears(&mut self, range: &PartitionRange) {
         match self {
             Self::Number(start) => start.hears(range),
@@ -66,10 +74,18 @@ impl HubStart {
     }
 
     /// What the answers have named, as far as it counts for the first event. At a number, that is `all`.
-    pub(super) fn heard(&self, all: Heard) -> Heard {
+    pub(super) fn heard(&self, all: &Heard) -> Heard {
         match self {
-            Self::Number(_) => all,
+            Self::Number(_) => *all,
             Self::Time(start) => start.heard(),
+        }
+    }
+
+    /// An event that the hub has given and that still belongs to the read, although it is no first event. At a number, there is none.
+    pub(super) fn passed_over_behind(&self, first: EventPosition) -> Option<EventPosition> {
+        match self {
+            Self::Number(_) => None,
+            Self::Time(start) => start.passed_over_behind(first),
         }
     }
 

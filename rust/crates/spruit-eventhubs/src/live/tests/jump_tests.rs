@@ -9,14 +9,20 @@ use super::live_read_tests::{
     AFTER, BOTH_WAYS, all, call, first_gap, from, gets, position, read_of,
 };
 use super::messages::{message, message_with, time_of, unreadable};
-use super::stand_in::questions::{range, range_at};
+use super::stand_in::questions::{Answer, range_at};
 use super::stand_in::{HandsOver, StandIn};
+use super::strategies::{at_once, silence, usual};
 use crate::Timestamp;
+use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Place};
 use crate::live::hub_question::{AfterNoRange, NoRange};
+use crate::live::hub_start::SoughtHubStart;
+use crate::live::hub_tries::HubAccess;
 use crate::live::jump_check::Heard;
 use crate::live::live_read::{LiveRead, LiveReadError};
+use crate::live::number_start::SoughtStart;
 use crate::live::steps::LiveStart;
+use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::Side;
 use crate::partition::{Gap, GapReason, Item};
 use crate::question::PartitionRange;
@@ -25,6 +31,11 @@ use crate::question::PartitionRange;
 const ANSWER_TIME: Duration = Duration::from_secs(10);
 const SECOND: Duration = Duration::from_secs(1);
 const MOMENT: Duration = Duration::from_millis(1);
+
+/// An answer of the hub with these numbers. The newest event has its own time.
+fn range(oldest: i64, newest: i64) -> Answer {
+    range_at(oldest, newest, time_of(newest))
+}
 
 fn hub_with(hands_over: HandsOver, numbers: impl IntoIterator<Item = i64>) -> StandIn {
     let hub = StandIn::new(hands_over, 10);
@@ -769,16 +780,19 @@ async fn an_answer_with_the_same_newest_number_counts() {
 fn the_lowest_and_the_highest_named_event_are_kept() {
     for order in [[6, 8, 9], [9, 8, 6], [8, 9, 6]] {
         let mut heard = Heard::default();
+        // The hub's oldest event has come.
+        heard.goes_on_behind(0);
         for number in order {
             heard.takes(&range_at(0, number, number * 10).unwrap());
         }
-        let kept = |heard: Heard| {
-            let events = heard.still_to_come();
-            let kept = events.map(|event| (event.sequence_number, event.enqueued_time));
-            kept.collect::<Vec<_>>()
-        };
+        let kept = |heard: Heard| heard.still_to_come().events().collect::<Vec<_>>();
         let named = |numbers: [i64; 2]| {
-            let events = numbers.map(|number| (number, Timestamp::new(number * 10)));
+            let events = numbers.map(|number| {
+                KnownEvent::Event(EventPosition {
+                    sequence_number: number,
+                    enqueued_time: Timestamp::new(number * 10),
+                })
+            });
             events.to_vec()
         };
         assert_eq!(kept(heard), named([6, 9]), "{order:?}");
@@ -786,5 +800,387 @@ fn the_lowest_and_the_highest_named_event_are_kept() {
         heard.goes_on_behind(6);
         heard.takes(&range_at(0, 12, 120).unwrap());
         assert_eq!(kept(heard), named([9, 12]), "{order:?}");
+    }
+}
+
+/// The hub has named an event 6, and gives another one under that number. So the first one is missing, and nobody has to ask what a jump to it means. The item covers that
+/// too, also if the hub no longer holds the event before the jump.
+#[tokio::test(start_paused = true)]
+async fn another_event_under_a_named_number_brings_an_item_of_its_own() {
+    for hands_over in BOTH_WAYS {
+        let names_another_six = || {
+            let hub = hub_with(hands_over, [2, 4]);
+            hub.is_told_to_say([range_at(2, 6, time_of(6) + 1)]);
+            let mut read = read_of(&hub, LiveStart::Earliest);
+            assert_eq!(words_of(&mut read), "2 4 ");
+            (hub, read)
+        };
+        let (hub, mut read) = names_another_six();
+        gets(&hub, [5, 6]);
+        let words = words_of(&mut read);
+        assert_eq!(words, "5 known-event-missing 6 ");
+        assert_eq!(hub.questions(), 1);
+
+        let (hub, mut read) = names_another_six();
+        gets(&hub, [6]);
+        assert_eq!(words_of(&mut read), "known-event-missing 6 ");
+        // The item is due already, so nobody asks what the jump means.
+        assert_eq!(hub.questions(), 1);
+
+        let (hub, mut read) = names_another_six();
+        passes_by(&hub, [5, 6, 7], 5);
+        assert_eq!(words_of(&mut read), "known-event-missing 6 7 ");
+        assert_eq!(hub.questions(), 1);
+    }
+}
+
+/// The hub names another 7 only as it is asked what the jump to 7 means. That answer is too old for 8, so it settles nothing. But the first 7 was there.
+#[tokio::test(start_paused = true)]
+async fn another_event_that_an_old_answer_names_brings_an_item_too() {
+    for (oldest, last_answer, expected) in [
+        (5, range(5, 8), "known-event-missing 7 8 "),
+        (
+            6,
+            range(6, 8),
+            "live-position-missing known-event-missing 7 8 ",
+        ),
+        (
+            5,
+            Err(NoRange::RightRefused),
+            "live-continuity-unproven known-event-missing 7 8 ",
+        ),
+    ] {
+        let hub = hub_with(HandsOver::All, [5, 7, 8]);
+        hub.is_told_to_say([range_at(oldest, 7, time_of(7) + 1), last_answer]);
+        let mut read = read_of(&hub, LiveStart::Earliest);
+        assert_eq!(words_of(&mut read), "5 ");
+        assert!(call(&mut read).is_none());
+        time::advance(SECOND).await;
+        assert_eq!(words_of(&mut read), expected);
+        assert_eq!(hub.questions(), 2);
+    }
+}
+
+/// The hub had named 4. With 7 in hand, 4 has come, so it makes room for 6 and 8, which two answers name that are too old for 10.
+#[tokio::test(start_paused = true)]
+async fn what_comes_in_the_same_delivery_makes_room() {
+    let hub = hub_with(HandsOver::All, [1, 3]);
+    hub.is_told_to_say([range(1, 4), range(1, 6), range(1, 8), range(1, 12)]);
+    let mut read = read_of(&hub, LiveStart::Earliest);
+    assert_eq!(words_of(&mut read), "1 3 ");
+    gets(&hub, [4, 5, 7, 10]);
+    let mut words = words_of(&mut read);
+    for _ in 0..2 {
+        time::advance(SECOND).await;
+        words += &words_of(&mut read);
+    }
+    assert_eq!(
+        words,
+        "4 5 live-position-missing 7 live-position-missing 10 "
+    );
+}
+
+/// The same with a delivery for each event. The answer at 11 names 14. That takes the place of 10, which is over, and not that of 12.
+#[tokio::test(start_paused = true)]
+async fn the_answer_at_a_jump_is_taken_in_only_behind_it() {
+    let hub = hub_with(HandsOver::All, [5, 7]);
+    hub.is_told_to_say([range(5, 10), range(5, 12), range(5, 14), range(5, 14)]);
+    let mut read = read_of(&hub, LiveStart::Earliest);
+    assert_eq!(words_of(&mut read), "5 7 ");
+    for (number, expected) in [
+        (9, "9 "),
+        (11, "live-position-missing 11 "),
+        (13, "live-position-missing 13 "),
+    ] {
+        gets(&hub, [number]);
+        assert_eq!(words_of(&mut read), expected);
+    }
+}
+
+/// The hub's oldest event is from before the start, so it isn't to come. If it took a place, 9 would push out 6.
+#[tokio::test(start_paused = true)]
+async fn an_event_from_before_the_start_takes_no_place() {
+    let hub = hub_with(HandsOver::All, [1, 4, 5, 7]);
+    hub.is_told_to_say([range(1, 6), range(1, 9), range(1, 9)]);
+    let start = SoughtStart::at(Some(3)).unwrap();
+    let mut read = LiveRead::at_a_number(hub.clone(), start, 10, ANSWER_TIME, usual());
+    assert_eq!(words_of(&mut read), "4 5 live-position-missing 7 ");
+    assert_eq!(hub.questions(), 3);
+}
+
+/// The hub had named 3 and 6, and has removed both as the read begins with 5. Until that event comes out, all names stay, so 9 doesn't push out 6.
+#[tokio::test(start_paused = true)]
+async fn an_event_in_front_of_the_first_one_hides_no_later_one() {
+    let number = SoughtHubStart::Number(SoughtStart::at(Some(3)).unwrap());
+    let time = SoughtHubStart::Time(Timestamp::new(time_of(3)));
+    for start in [number, time] {
+        let hub = hub_with(HandsOver::All, [5, 7]);
+        hub.is_told_to_say([range(3, 6), range(5, 9), range(5, 9)]);
+        let own = hub;
+        let mut read = match start {
+            SoughtHubStart::Number(start) => {
+                LiveRead::at_a_number(own, start, 10, ANSWER_TIME, usual())
+            }
+            SoughtHubStart::Time(time) => LiveRead::at_a_time(own, time, 10, ANSWER_TIME, usual()),
+        };
+        let words = words_of(&mut read);
+        assert_eq!(
+            words, "start-unavailable 5 live-position-missing 7 ",
+            "{start:?}"
+        );
+    }
+}
+
+/// The read starts at the time of 5. The hub names 1 and 7, and after a silence 1 and 9. Nobody can tell that 1 is from before the start. Then the read begins with 5, and the
+/// hub has lost 7 alone.
+#[tokio::test(start_paused = true)]
+async fn what_the_hub_names_in_a_silence_before_the_first_event_hides_nothing() {
+    let hub = hub_with(HandsOver::All, [1, 5, 6, 8]);
+    hub.brings(Some(1));
+    let access = HubAccess {
+        silence: silence(ANSWER_TIME),
+        ..at_once()
+    };
+    hub.is_told_to_say([range(1, 7)]);
+    hub.is_told_to_say((0..3).map(|_| range(1, 9)));
+    let time = Timestamp::new(time_of(5));
+    let mut read = LiveRead::at_a_time(hub.clone(), time, 10, ANSWER_TIME, access);
+    while hub.questions() < 2 {
+        let waits = time::timeout(SECOND, read.next());
+        assert!(waits.await.is_err(), "nothing has come yet");
+    }
+    hub.brings(None);
+    hub.goes_on();
+    assert_eq!(words_of(&mut read), "5 6 live-position-missing 8 ");
+}
+
+/// The first event, 20, is in hand, and its question brings many old answers. Until it comes out, the 6 in front of it keeps its place. So of eighteen names, 21 and 22 go, and
+/// nothing tells of 21. Of 23 to 36 and 50, the lowest is kept from then on, and that shows the loss in front of 50.
+#[tokio::test(start_paused = true)]
+async fn the_names_go_down_to_two_only_as_the_first_event_comes_out() {
+    let number = SoughtHubStart::Number(SoughtStart::at(Some(5)).unwrap());
+    let time = SoughtHubStart::Time(Timestamp::new(time_of(5)));
+    // At a time, the hub still holds something from before it, by its own word.
+    for (start, before) in [(number, "start-unavailable "), (time, "")] {
+        let hub = hub_with(HandsOver::All, [20, 22, 50]);
+        hub.is_told_to_say([range(6, 50)]);
+        hub.is_told_to_say((21..=36).map(|newest| range(6, newest)));
+        hub.is_told_to_say([range(6, 50), range(6, 50)]);
+        let (own, minute) = (hub.clone(), SECOND * 60);
+        let mut read = match start {
+            SoughtHubStart::Number(start) => LiveRead::at_a_number(own, start, 10, minute, usual()),
+            SoughtHubStart::Time(time) => LiveRead::at_a_time(own, time, 10, minute, usual()),
+        };
+        let mut words = words_of(&mut read);
+        for _ in 0..20 {
+            time::advance(SECOND).await;
+            words += &words_of(&mut read);
+        }
+        assert_eq!(words, format!("{before}20 22 live-position-missing 50 "));
+        assert_eq!(hub.has_left_to_say(), 0, "{start:?}");
+    }
+}
+
+/// The hub's oldest event is up to the checkpoint's one, so it isn't to come. If it took a place, 9 would push out 6.
+#[tokio::test(start_paused = true)]
+async fn an_event_up_to_the_checkpoints_one_takes_no_place() {
+    for (side, given) in [(AFTER, ""), (Side::At, "3 ")] {
+        let hub = hub_with(HandsOver::All, [3, 4, 5, 7]);
+        let mut read = read_of(&hub, from(3, "3", side));
+        let mut heard = read.what_the_hub_said();
+        heard.takes(&range(1, 6).unwrap());
+        heard.takes(&range(1, 9).unwrap());
+        read.has_heard(&heard);
+        hub.is_told_to_say([range(1, 9)]);
+        let expected = format!("{given}4 5 live-position-missing 7 ");
+        assert_eq!(words_of(&mut read), expected);
+    }
+}
+
+/// The hub had named 10 and 12. One answer settles the jumps over both, and names 14. That pushes 12 out of its place only once the events in hand are through.
+#[tokio::test(start_paused = true)]
+async fn what_was_named_before_an_answer_counts_at_each_jump_that_it_settles() {
+    let hub = hub_with(HandsOver::All, [5, 7]);
+    hub.is_told_to_say([range(5, 10), range(5, 12), range(5, 14)]);
+    let mut read = read_of(&hub, LiveStart::Earliest);
+    assert_eq!(words_of(&mut read), "5 7 ");
+    gets(&hub, [9]);
+    assert_eq!(words_of(&mut read), "9 ");
+    gets(&hub, [11, 13]);
+    let words = words_of(&mut read);
+    assert_eq!(words, "live-position-missing 11 live-position-missing 13 ");
+    assert_eq!(hub.questions(), 3);
+}
+
+fn numbers_of(heard: &Heard) -> Vec<i64> {
+    let events = heard.still_to_come().events();
+    events.map(KnownEvent::number).collect()
+}
+
+/// Nobody knows before the first event which names are behind it. So each one is kept until then, and two of the later ones from then on.
+#[test]
+fn before_the_first_event_no_name_pushes_another_one_out() {
+    for (first, expected) in [
+        (5, vec![6, 12]),
+        (6, vec![8, 12]),
+        (7, vec![8, 12]),
+        (8, vec![12]),
+        (12, vec![]),
+    ] {
+        let mut heard = Heard::default();
+        for newest in [8, 6, 12] {
+            heard.takes(&range(4, newest).unwrap());
+        }
+        heard.goes_on_behind(first);
+        assert_eq!(numbers_of(&heard), expected, "{first}");
+        // From here on, there are two places.
+        heard.takes(&range(20, 30).unwrap());
+        let lowest = expected.first().copied().unwrap_or(20);
+        assert_eq!(numbers_of(&heard), [lowest, 30], "{first}");
+    }
+}
+
+/// Of two names with one number, the first stays as it is, also if only the other one has a time.
+#[test]
+fn a_name_that_is_there_keeps_what_is_known_of_its_time() {
+    let number = KnownEvent::Number(8);
+    let event = KnownEvent::Event(position(8));
+    for (answers, expected) in [
+        ([range(8, 9), range(4, 8)], number),
+        ([range(4, 8), range(8, 9)], event),
+        // Another history.
+        ([range(4, 8), range_at(4, 8, 77)], event),
+    ] {
+        let mut heard = Heard::default();
+        for answer in answers {
+            heard.takes(&answer.unwrap());
+        }
+        heard.goes_on_behind(7);
+        assert_eq!(heard.still_to_come().events().next(), Some(expected));
+    }
+}
+
+/// What is before the start takes no place, and doesn't begin the stream.
+#[test]
+fn a_start_lets_go_of_the_names_before_it_and_keeps_the_others() {
+    let mut heard = Heard::default();
+    for newest in [3, 8, 5, 6, 12] {
+        heard.takes(&range(2, newest).unwrap());
+    }
+    heard.starts_behind(4);
+    heard.takes(&range(4, 9).unwrap());
+    let mut from_the_start = heard;
+    from_the_start.goes_on_behind(4);
+    assert_eq!(numbers_of(&from_the_start), [5, 12]);
+    heard.goes_on_behind(8);
+    assert_eq!(numbers_of(&heard), [9, 12]);
+}
+
+/// Names from before the start take no place, also if the list is full: neither those that were there, nor those that come later.
+#[test]
+fn names_from_before_the_start_push_nothing_out() {
+    for (before, after) in [
+        ([(1, 2), (21, 34)], (21, 41)),
+        ([(21, 34), (22, 41)], (1, 2)),
+    ] {
+        let mut heard = Heard::default();
+        for (oldest, newest) in before {
+            heard.takes(&range(oldest, newest).unwrap());
+        }
+        for number in 22..34 {
+            heard.takes(&range(number, number).unwrap());
+        }
+        heard.starts_behind(10);
+        heard.takes(&range(after.0, after.1).unwrap());
+        heard.takes(&range(3, 40).unwrap());
+        heard.goes_on_behind(10);
+        assert_eq!(numbers_of(&heard), [21, 41], "{before:?}");
+    }
+}
+
+/// A stream that has an event already has two places, also if all that the hub had said counts for nothing any more.
+#[test]
+fn a_stream_that_has_begun_keeps_two_names_also_if_it_has_forgotten_the_others() {
+    let mut heard = Heard::nothing_since_the_stream_began();
+    for newest in [6, 8, 12] {
+        heard.takes(&range(6, newest).unwrap());
+    }
+    heard.goes_on_behind(6);
+    assert_eq!(numbers_of(&heard), [12]);
+}
+
+/// Of more than sixteen, the lowest but one goes. So the old numbers of a start that waits for long make room for new ones.
+#[test]
+fn of_seventeen_names_the_lowest_but_one_goes() {
+    let named = |numbers: &[i64]| {
+        let mut heard = Heard::default();
+        for &number in numbers {
+            heard.takes(&range(number, number).unwrap());
+        }
+        heard
+    };
+    let sixteen: Vec<i64> = (1..=16).map(|number| number * 10).collect();
+    for (seventeenth, behind, expected) in [
+        // Sixteen stay, each of them.
+        (None, 10, vec![20, 160]),
+        (None, 20, vec![30, 160]),
+        // A new highest one.
+        (Some(170), 0, vec![10, 170]),
+        (Some(170), 10, vec![30, 170]),
+        // One between two others.
+        (Some(55), 10, vec![30, 160]),
+        (Some(55), 50, vec![55, 160]),
+        // The new one is the lowest but one itself.
+        (Some(15), 10, vec![20, 160]),
+        // A new lowest one.
+        (Some(5), 0, vec![5, 160]),
+        (Some(5), 5, vec![20, 160]),
+        // One that is there already takes no place.
+        (Some(80), 10, vec![20, 160]),
+    ] {
+        let mut heard = named(&sixteen);
+        if let Some(number) = seventeenth {
+            heard.takes(&range(number, number).unwrap());
+        }
+        heard.goes_on_behind(behind);
+        assert_eq!(numbers_of(&heard), expected, "{seventeenth:?}, {behind}");
+    }
+}
+
+/// The hub has named 6 and 9. Once 6 has come, a silence brings an answer that names the last event again, and that takes no place of one that is still to come.
+#[test]
+fn what_has_come_takes_no_place_of_what_is_to_come() {
+    let mut heard = Heard::default();
+    heard.goes_on_behind(5);
+    for newest in [6, 9] {
+        heard.takes(&range(5, newest).unwrap());
+    }
+    heard.goes_on_behind(6);
+    for newest in [6, 12] {
+        heard.takes(&range(6, newest).unwrap());
+    }
+    let numbers = heard.still_to_come().events().map(KnownEvent::number);
+    assert_eq!(numbers.collect::<Vec<_>>(), [9, 12]);
+}
+
+/// The oldest event of an answer counts too, by its number alone. If the answer names one number as both, that is one event with its time.
+#[test]
+fn the_oldest_event_of_an_answer_is_named_too() {
+    for (oldest, newest, expected) in [
+        (
+            6,
+            9,
+            vec![KnownEvent::Number(6), KnownEvent::Event(position(9))],
+        ),
+        (6, 6, vec![KnownEvent::Event(position(6))]),
+        // What the stream has had isn't to come.
+        (5, 6, vec![KnownEvent::Event(position(6))]),
+        (4, 5, vec![]),
+    ] {
+        let mut heard = Heard::default();
+        heard.goes_on_behind(5);
+        heard.takes(&range(oldest, newest).unwrap());
+        let events: Vec<_> = heard.still_to_come().events().collect();
+        assert_eq!(events, expected, "{oldest}, {newest}");
     }
 }

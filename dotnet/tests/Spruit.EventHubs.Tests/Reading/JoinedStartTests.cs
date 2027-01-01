@@ -32,6 +32,9 @@ public sealed class JoinedStartTests
 
         public SetClock Clock { get; } = new();
 
+        /// <summary>Null for <see cref="StoredPartition.AnswerTime"/>.</summary>
+        public TimeSpan? AnswerTime { get; init; }
+
         /// <summary>So often the files have been listed.</summary>
         public int Listings { get; private set; }
 
@@ -42,6 +45,7 @@ public sealed class JoinedStartTests
                 {
                     Start = start,
                     HubQuestion = question ?? hub,
+                    AnswerTime = AnswerTime,
                     Answer = (_, request) =>
                     {
                         Listings += request.Query("comp") is "list" ? 1 : 0;
@@ -304,8 +308,9 @@ public sealed class JoinedStartTests
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {
-            (await AfterOneMoreQuestionAsync(stage, reader, question)).ShouldBe(PartitionItem.Failed);
-            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+            (await AfterOneMoreQuestionAsync(stage, reader, question)).ShouldBe(PartitionItem.Events);
+            reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(7);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9, 10);
         });
     }
 
@@ -338,8 +343,9 @@ public sealed class JoinedStartTests
                 stage.Clock.Advance(RepeatedQuestion.Between);
             }
 
-            (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Failed);
-            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+            (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Events);
+            reader.Events.ShouldHaveSingleItem().SequenceNumber.ShouldBe(7);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9, 10);
         });
     }
 
@@ -430,11 +436,10 @@ public sealed class JoinedStartTests
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
             await ShouldSwitchAsync(reader, 7);
-            await ShouldGiveGapAsync(reader, new Gap(GapReason.LivePositionMissing, Position(7), Position(9)));
-            await ShouldGiveAsync(reader, ReadOrigin.Live, 9);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Live, last: 7, 9);
         });
 
-        question.Asked.ShouldBe(3);
+        question.Asked.ShouldBe(2, "an item is due at the jump anyway");
     }
 
     /// <summary>The first answer doesn't count, and the hub is asked again.</summary>
@@ -546,28 +551,27 @@ public sealed class JoinedStartTests
 
     /// <summary>The look has seen 8 in the hub, and a file goes from 7 to 9.</summary>
     [Fact]
-    public async Task ReadAsync_TheFilesPassOverTheHubsFirstEvent_EndsWithAnError()
+    public async Task ReadAsync_TheFilesPassOverTheHubsFirstEvent_SaysSo()
     {
         Stage stage = new(["7 9"], HubWith(Held(4), Held(8), Held(9)));
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {
-            (await ShouldFailAsync(reader)).ShouldBe(new PartitionFailure { Missed = Position(8) });
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9);
         });
     }
 
     /// <summary>The hub has 6, so the read is live from there on. But it lacks 7, which the files have.</summary>
     [Fact]
-    public async Task ReadAsync_TheLiveReadPassesOverTheFilesFirstEvent_EndsWithAnError()
+    public async Task ReadAsync_TheLiveReadPassesOverTheFilesFirstEvent_SaysSo()
     {
         Stage stage = new(["7"], HubWith(Held(4), Held(6), Held(8)));
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {
             await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
-            (await ShouldFailAsync(reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(7), LastSequenceNumber = 6 }
-            );
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Live, last: 6, 8);
         });
     }
 

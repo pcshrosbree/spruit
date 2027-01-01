@@ -353,7 +353,7 @@ async fn a_listing_that_fails_during_the_switch_ends_the_read() {
 async fn an_event_that_the_switch_had_brought_is_remembered() {
     for (rest, expected) in [
         (&[7, 8, 9, 10][..], "7f 8f 9f 10f "),
-        (&[7, 8, 10], "7f 8f would-miss"),
+        (&[7, 8, 10], "7f 8f known-event-missing[8..10] 10f "),
     ] {
         let mut stage = that_has_waited().await;
         stage.hub.gets(9, message(9));
@@ -366,15 +366,17 @@ async fn an_event_that_the_switch_had_brought_is_remembered() {
     }
 }
 
-/// It can't be used, and it comes during the last listing, which brings a file. If the files go past it, its own error ends the read.
+/// It can't be used, and it comes during the last listing, which brings a file. If the files go past it, the same item comes, and not its own error.
 #[tokio::test(start_paused = true)]
 async fn an_unusable_event_that_the_switch_had_brought_is_remembered_too() {
     let mut stage = in_the_last_listing().await;
     stage.hub.gets(9, without_a_time(9));
     assert_eq!(stage.now().await, "");
+    stage.hub.has_given(10);
     stage.shelf.gets(with(&[6, 7, 8, 10]));
     stage.shelf.is_silent(false);
-    assert_eq!(stage.waits(SECOND).await, "6f 7f 8f hubs-event");
+    let expected = "6f 7f 8f known-event-missing[8..10] 10f ";
+    assert_eq!(stage.waits(SECOND).await, expected);
 }
 
 /// A file is fetched while the switch waits. Until it is there, what the hub brings still counts.
@@ -383,8 +385,10 @@ async fn what_comes_while_a_file_is_fetched_still_counts() {
     // A later event is remembered.
     let mut stage = while_a_file_is_fetched(&[6, 7, 8, 10]).await;
     stage.hub.gets(9, message(9));
+    stage.hub.has_given(10);
     stage.shelf.answers_so_many_fetches(100);
-    assert_eq!(stage.waits(SECOND).await, "6f 7f 8f would-miss");
+    let expected = "6f 7f 8f known-event-missing[8..10] 10f ";
+    assert_eq!(stage.waits(SECOND).await, expected);
     // Nothing is missing if the hub has the last event.
     let mut stage = while_a_file_is_fetched(&[6]).await;
     stage.hub.finds_again(5, message(5));
@@ -398,8 +402,10 @@ async fn what_comes_while_a_file_is_fetched_still_counts() {
     let mut stage = while_a_file_is_fetched(&[6, 7, 9]).await;
     assert_eq!(stage.waits(ANSWER_TIME).await, "");
     assert_eq!((stage.hub.openings(), stage.hub.questions()), (3, 1));
+    stage.hub.has_given(9);
     stage.shelf.answers_so_many_fetches(100);
-    assert_eq!(stage.waits(SECOND).await, "6f 7f would-miss");
+    let expected = "6f 7f known-event-missing[7..9] 9f ";
+    assert_eq!(stage.waits(SECOND).await, expected);
 }
 
 /// An item for a break between two files goes before the event behind it. The switch is over with that item, so the hub's event can't come between the two.
@@ -432,8 +438,8 @@ async fn while_a_file_is_fetched(file: &[i64]) -> Stage {
 async fn an_event_that_the_hub_had_only_named_is_remembered() {
     for (rest, expected) in [
         (&[7, 8, 9][..], "7f 8f 9f "),
-        (&[7, 9], "7f would-miss"),
-        (&[8, 9], "files-continuity-unproven[6..8] would-miss"),
+        (&[7, 9], "7f known-event-missing[7..9] 9f "),
+        (&[8, 9], "known-event-missing[6..8] 8f 9f "),
     ] {
         let mut stage = at_a_silent_hub().await;
         assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, "");
@@ -450,8 +456,8 @@ async fn an_event_that_the_hub_had_only_named_is_remembered() {
 #[tokio::test(start_paused = true)]
 async fn two_events_that_the_hub_has_named_are_remembered() {
     for (rest, expected) in [
-        (&[6, 7, 9][..], "6f 7f would-miss"),
-        (&[6, 7, 8, 10], "6f 7f 8f would-miss"),
+        (&[6, 7, 9][..], "6f 7f known-event-missing[7..9] 9f "),
+        (&[6, 7, 8, 10], "6f 7f 8f known-event-missing[8..10] 10f "),
         (&[6, 7, 8, 9, 10], "6f 7f 8f 9f 10f "),
     ] {
         let mut stage = names_two_events().await;
@@ -546,8 +552,11 @@ async fn an_event_that_the_switch_had_brought_holds_back_the_checks() {
 #[tokio::test(start_paused = true)]
 async fn events_that_two_switches_had_brought_are_remembered() {
     for (rest, expected) in [
-        (&[7, 8, 9, 11][..], "7f 8f 9f would-miss"),
-        (&[7, 8, 10], "7f 8f would-miss"),
+        (
+            &[7, 8, 9, 11][..],
+            "7f 8f 9f known-event-missing[9..11] 11f ",
+        ),
+        (&[7, 8, 10], "7f 8f known-event-missing[8..10] 10f "),
         (&[7, 8, 9, 10, 11], "7f 8f 9f 10f 11f "),
     ] {
         let mut stage = at_a_silent_hub().await;
@@ -581,7 +590,7 @@ async fn after_a_switch_that_was_given_up_a_check_can_go_live() {
     assert_eq!(stage.now().await, "6f 7f 8f 9f live-at-9 10l ");
 }
 
-/// The hub had only named 8. That holds back no check, and once the read is live, the hub's own item says that 8 is missing.
+/// The hub had only named 8. That holds back no check. Since the read has been in the files after that, the item for a known event comes, and nobody asks about the jump.
 #[tokio::test(start_paused = true)]
 async fn an_event_that_was_only_named_can_be_missing_in_the_hub_too() {
     let mut stage = before_the_switch().await;
@@ -597,7 +606,7 @@ async fn an_event_that_was_only_named_can_be_missing_in_the_hub_too() {
     assert_eq!(stage.now().await, "live-at-7 ");
     stage.hub.gets(9, message(9));
     let words = stage.waits(SECOND).await;
-    assert_eq!(words, "live-position-missing[7..9] 9l ");
+    assert_eq!(words, "known-event-missing[7..9] 9l ");
 }
 
 /// A program can drop its call at any time, and what is under way goes on with the next one.

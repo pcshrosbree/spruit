@@ -95,6 +95,24 @@ impl Batch {
         self.events.iter().map(|row| Event { batch: self, row })
     }
 
+    /// The same values once more, in memory of their own.
+    #[cfg(feature = "storage")]
+    pub(crate) fn copied(&self) -> Result<Self, BatchError> {
+        let mut text = String::new();
+        text.try_reserve_exact(self.text.len())
+            .map_err(|_| BatchError::Allocation(self.text.len()))?;
+        text.push_str(&self.text);
+        Ok(Self {
+            max_bytes: self.max_bytes,
+            held: self.held,
+            text,
+            bytes: copied_rows(&self.bytes)?,
+            events: copied_rows(&self.events)?,
+            system_properties: copied_rows(&self.system_properties)?,
+            properties: copied_rows(&self.properties)?,
+        })
+    }
+
     /// Empties the batch, which then refuses to grow over `max_bytes`. Its values count with their size, and each event
     /// and property with a fixed charge, so that both languages refuse the same block.
     ///
@@ -247,6 +265,15 @@ pub(crate) fn push_row<Row>(rows: &mut Vec<Row>, row: Row) -> Result<(), BatchEr
         .map_err(|_| BatchError::Allocation(size_of::<Row>()))?;
     rows.push(row);
     Ok(())
+}
+
+#[cfg(feature = "storage")]
+pub(crate) fn copied_rows<Row: Copy>(rows: &[Row]) -> Result<Vec<Row>, BatchError> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(rows.len())
+        .map_err(|_| BatchError::Allocation(size_of_val(rows)))?;
+    copy.extend_from_slice(rows);
+    Ok(copy)
 }
 
 /// An event that is being added to a [`Batch`].

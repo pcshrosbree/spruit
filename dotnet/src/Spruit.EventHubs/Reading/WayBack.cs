@@ -17,6 +17,9 @@ internal enum WayBackStep
     /// <summary>Nowhere: the files have another event under the number of the last one, or one with a lower number that is much later. Then the numbers have begun again (decision 0186).</summary>
     AnotherEvent,
 
+    /// <summary>Nowhere: files and hub have two events under one number, and the offset of the files' one can't be used. So no mismatch can name it, and the files' error for it ends the read (decision 0186).</summary>
+    ErrorOfFiles,
+
     /// <summary>Nowhere: files and hub have two events under one number, or the hub's one has the lower number and is much later. So the two may be of two hubs (decision 0186).</summary>
     HistoriesDiffer,
 }
@@ -43,7 +46,7 @@ internal static class WayBack
         switch (end.Step)
         {
             case CheckpointStep.AtCheckpoint:
-                // A gap item in the middle of a file isn't built, so the files can't go past the hub's event yet.
+                // If the files went on, they would go past the hub's event, and the hub has that one in hand.
                 return behind is { } following && following.SequenceNumber > number
                     ? WayBackStep.StayLiveAndRemember
                     : WayBackStep.ToFiles;
@@ -58,10 +61,10 @@ internal static class WayBack
                     number is null && !IsOlder(next, last)
                         ? WayBackStep.StayLiveAndRemember
                         : ChooseEarlier(last, number, inHub, next);
-                // A mismatch needs all three fields. Without the offset, the hub's other event under this number goes past the files' one.
-                return step is WayBackStep.HistoriesDiffer && end.SoundNext is null
-                    ? WayBackStep.StayLiveAndRemember
-                    : step;
+                // A mismatch needs all three fields.
+                return step is not WayBackStep.HistoriesDiffer || end.SoundNext is not null ? step
+                    : next.SequenceNumber == number ? WayBackStep.ErrorOfFiles
+                    : WayBackStep.StayLiveAndRemember;
             default:
                 return WayBackStep.StayLive;
         }

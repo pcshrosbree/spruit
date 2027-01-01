@@ -232,7 +232,7 @@ public sealed class BackToFilesTests
     [Theory]
     [InlineData("3 4 7")]
     [InlineData("4 7")]
-    public async Task ReadAsync_TheFilesGoPastTheHubsNextEvent_EndsWithAnError(string sketch)
+    public async Task ReadAsync_TheFilesGoPastTheHubsNextEvent_SaysSoAndGoesOn(string sketch)
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -245,9 +245,8 @@ public sealed class BackToFilesTests
             {
                 await ShouldSayAsync(reader, GapReason.FilesPositionMissing, last: 3, next: 4);
             }
-            (await ShouldFailAsync(reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(6), LastSequenceNumber = 3 }
-            );
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 4);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 4, 7);
         });
     }
 
@@ -346,7 +345,7 @@ public sealed class BackToFilesTests
     [Theory]
     [InlineData("7")]
     [InlineData("7-o")]
-    public async Task ReadAsync_TheHubGoesPastTheFilesNextEvent_EndsWithAnError(string sketch)
+    public async Task ReadAsync_TheHubGoesPastTheFilesNextEvent_SaysSoAndGoesOn(string sketch)
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -356,7 +355,7 @@ public sealed class BackToFilesTests
 
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 6);
             await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(7));
+            await ShouldTellAsync(reader, ReadOrigin.Live, last: 6, 8);
         });
     }
 
@@ -386,7 +385,7 @@ public sealed class BackToFilesTests
 
     /// <summary>The files' event under the hub's next number has another time, and no offset. So it is no mismatch, and the hub's event goes past it.</summary>
     [Fact]
-    public async Task ReadAsync_TheFilesOtherEventUnderOneNumberHasNoOffset_EndsAsItIsMissed()
+    public async Task ReadAsync_TheFilesOtherEventUnderOneNumberHasNoOffset_EndsWithTheErrorForIt()
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -394,9 +393,8 @@ public sealed class BackToFilesTests
             stage.Comes("6@6001-o");
             stage.Loses(gone: 5, Held(4), Held(5), Held(6));
 
-            PartitionFailure failure = await ShouldFailAsync(reader);
-            failure.Missed.ShouldNotBeNull().SequenceNumber.ShouldBe(6);
-            failure.LastSequenceNumber.ShouldBe(3);
+            CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
+            (error.SequenceNumber, error.LastSequenceNumber).ShouldBe((6, 3));
         });
     }
 
@@ -651,7 +649,7 @@ public sealed class BackToFilesTests
     [InlineData("3 5-o", false)]
     [InlineData("3 7-t", true)]
     [InlineData("3 7-o", true)]
-    public async Task ReadAsync_TheEventRightBehindTheLastOneCannotBeUsed_IsRemembered(string sketch, bool ends)
+    public async Task ReadAsync_TheEventRightBehindTheLastOneCannotBeUsed_IsRemembered(string sketch, bool isMissed)
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -661,13 +659,36 @@ public sealed class BackToFilesTests
 
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 6);
             await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
-            if (!ends)
+            if (!isMissed)
             {
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
                 return;
             }
-            CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
-            (error.SequenceNumber, error.LastSequenceNumber).ShouldBe((7, 6));
+            await ShouldTellAsync(reader, ReadOrigin.Live, last: 6, 8);
+        });
+    }
+
+    /// <summary>The offset of that event can't be used, and its time can. So another event of the hub under its number is not that one.</summary>
+    [Theory]
+    [InlineData("3 6-o", false)]
+    [InlineData("3 6@6001-o", true)]
+    public async Task ReadAsync_TheEventRightBehindTheLastOneHasNoOffset_IsComparedByItsTime(
+        string sketch,
+        bool isAnother
+    )
+    {
+        Stage stage = new();
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes(sketch);
+            stage.Loses(gone: 5, Held(4), Held(5), Held(6));
+
+            await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 6);
+            if (isAnother)
+            {
+                await ShouldSayAsync(reader, GapReason.KnownEventMissing, last: 3, next: 6);
+            }
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
         });
     }
 
@@ -722,7 +743,8 @@ public sealed class BackToFilesTests
             stage.Comes("4 5 7");
             stage.Loses(gone: 5, Held(5), Held(6), Held(7));
             await ShouldGoBackAsync(reader, 4);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(6));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 5);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 5, 7);
         });
     }
 
@@ -837,13 +859,15 @@ public sealed class BackToFilesTests
     /// come to it, the gap item comes.
     /// </summary>
     [Theory]
+    // The hub's gap item covers it.
     [InlineData("7", false)]
-    [InlineData("8@8001", false)]
-    [InlineData("8", true)]
-    [InlineData("9", true)]
-    public async Task ReadAsync_TheLookFailsAndAnEventOfTheFilesIsKnown_IsPassedOnlyWithAnError(
+    // Another event under the number of the hub's next one. That item doesn't tell of it.
+    [InlineData("8@8001", true)]
+    [InlineData("8", false)]
+    [InlineData("9", false)]
+    public async Task ReadAsync_TheLookFailsAndAnEventOfTheFilesIsKnown_IsPassedOnlyWithAnItem(
         string known,
-        bool isReported
+        bool isAnother
     )
     {
         Stage stage = new() { Hub = HubWith(Held(3)) };
@@ -854,14 +878,12 @@ public sealed class BackToFilesTests
             await ShouldGiveAsync(reader, ReadOrigin.Live, 3);
             stage.InsteadOfList = StoredPartition.Refusal(403, "AuthorizationFailure");
             stage.Loses(gone: 7, Held(8));
-            if (isReported)
+            await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 8);
+            if (isAnother)
             {
-                await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 8);
-                await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
-                return;
+                await ShouldSayAsync(reader, GapReason.KnownEventMissing, last: 3, next: 8);
             }
-            PartitionFailure failure = await ShouldFailAsync(reader);
-            failure.Missed.ShouldNotBeNull().SequenceNumber.ShouldBe(known[0] - '0');
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
         });
     }
 
@@ -892,12 +914,7 @@ public sealed class BackToFilesTests
                 await ShouldGiveAsync(reader, ReadOrigin.Files, 6, 7);
                 return;
             }
-            (await ShouldFailAsync(reader)).ShouldBe(
-                UnusableFirstEventTests.ErrorOf(UnusableFirstEventTests.Lack.Time, 6) with
-                {
-                    LastSequenceNumber = 4,
-                }
-            );
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 4, 7);
         });
     }
 
@@ -1015,9 +1032,7 @@ public sealed class BackToFilesTests
                 await ShouldGiveAsync(reader, ReadOrigin.Files, 8, 9);
                 return;
             }
-            (await ShouldFailAsync(reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(8), LastSequenceNumber = 5 }
-            );
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 5, 9);
         });
     }
 
@@ -1026,11 +1041,15 @@ public sealed class BackToFilesTests
     /// is one in the jump.
     /// </summary>
     [Theory]
-    [InlineData(6, 6)]
-    [InlineData(5, 8)]
-    [InlineData(4, 8)]
-    [InlineData(3, 8)]
-    public async Task ReadAsync_TheHubHasNamedTwoEvents_RemembersTheLowerOneThatIsAhead(long first, long missed)
+    [InlineData(6, "5 | 8 9", 8)]
+    [InlineData(5, "5 | 9", 9)]
+    [InlineData(4, "5 | 9", 9)]
+    [InlineData(3, "5 | 9", 9)]
+    public async Task ReadAsync_TheHubHasNamedTwoEvents_RemembersTheLowerOneThatIsAhead(
+        long first,
+        string sketch,
+        long next
+    )
     {
         SilenceTests.HeldQuestion question = new(Names(8));
         question.Reply(Names(first));
@@ -1051,12 +1070,12 @@ public sealed class BackToFilesTests
             }
             await ShouldGiveAsync(reader, ReadOrigin.Live, 5);
             question.Asked.ShouldBe(2);
-            stage.Comes("5 | 9");
+            stage.Comes(sketch);
             stage.Then = HubWith(Held(1), Held(2));
             stage.Hub.Current.Break();
 
             await ShouldGoBackAsync(reader, 5);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(missed));
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 5, next == 8 ? [8, 9] : [9]);
         });
     }
 
@@ -1098,7 +1117,7 @@ public sealed class BackToFilesTests
             stage.Hub.Current.Break();
 
             await ShouldGoBackAsync(reader, 7);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(9));
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 10);
         });
     }
 
@@ -1161,7 +1180,8 @@ public sealed class BackToFilesTests
                 await ShouldGiveAsync(reader, ReadOrigin.Files, 4, 5, 6);
                 return;
             }
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(5));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 4);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 4, 6);
         });
     }
 
@@ -1179,7 +1199,8 @@ public sealed class BackToFilesTests
             await stage.LosesAllAsync(asked, 5, Held(4), Held(5));
 
             (await asked).ShouldBe(PartitionItem.ModeChange, $"{reader.Failure}");
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(5));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 4);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 4, 6);
         });
     }
 
@@ -1566,7 +1587,10 @@ public sealed class BackToFilesTests
     [InlineData("5-t", false)]
     [InlineData("7-t", true)]
     [InlineData("7-t 8", true)]
-    public async Task ReadAsync_TheFilesNextEventHasNoTime_EndsOnlyIfItIsBehindTheHubsNextOne(string sketch, bool ends)
+    public async Task ReadAsync_TheFilesNextEventHasNoTime_IsMissedOnlyIfItIsBehindTheHubsNextOne(
+        string sketch,
+        bool isMissed
+    )
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -1575,15 +1599,14 @@ public sealed class BackToFilesTests
             stage.Loses(gone: 5, Held(4), Held(5), Held(6), Held(8));
 
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 6);
-            if (!ends)
+            if (!isMissed)
             {
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
                 return;
             }
             await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
-            CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
-            (error.SequenceNumber, error.LastSequenceNumber).ShouldBe((7, 6));
+            await ShouldTellAsync(reader, ReadOrigin.Live, last: 6, 8);
         });
     }
 
@@ -1605,7 +1628,7 @@ public sealed class BackToFilesTests
     [Theory]
     [InlineData("9-t", "10-t")]
     [InlineData("10-t", "9-t")]
-    public async Task ReadAsync_TwoLooksFindEventsWithoutATime_EndsWithTheLowerOne(string first, string second)
+    public async Task ReadAsync_TwoLooksFindEventsWithoutATime_OneItemTellsOfBoth(string first, string second)
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -1621,15 +1644,21 @@ public sealed class BackToFilesTests
 
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 6, next: 8);
             await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
-            (await ShouldThrowAsync<CaptureFormatException>(reader)).SequenceNumber.ShouldBe(9);
+            await ShouldTellAsync(reader, ReadOrigin.Live, last: 8, 11);
         });
     }
 
     /// <summary>The same for two sound events of the files behind the hub's next one.</summary>
     [Theory]
-    [InlineData("9", "10")]
-    [InlineData("10", "9")]
-    public async Task ReadAsync_TwoLooksFindEventsBehindTheHubsNextOne_EndsWithTheLowerOne(string first, string second)
+    [InlineData("9", "10", false)]
+    [InlineData("9", "10", true)]
+    [InlineData("10", "9", false)]
+    [InlineData("10", "9", true)]
+    public async Task ReadAsync_TwoLooksFindEventsBehindTheHubsNextOne_RemembersBoth(
+        string first,
+        string second,
+        bool isLowerThere
+    )
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -1641,17 +1670,22 @@ public sealed class BackToFilesTests
 
             stage.Files.RemoveAt(stage.Files.Count - 1);
             stage.Comes(second);
-            stage.Loses(gone: 7, Held(7), Held(8), Held(11));
+            stage.Loses(gone: 7, Held(7), Held(8), isLowerThere ? Held(9) : Held(10), Held(11));
 
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 6, next: 8);
-            await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(9));
+            await ShouldGiveAsync(reader, ReadOrigin.Live, isLowerThere ? [8, 9] : [8]);
+            if (isLowerThere)
+            {
+                await ShouldTellAsync(reader, ReadOrigin.Live, last: 9, 11);
+                return;
+            }
+            await ShouldTellAsync(reader, ReadOrigin.Live, last: 8, 10, 11);
         });
     }
 
     /// <summary>The read remembers the files' event 9, which has no time, and the hub's sound 8. The files go past both in one step. The error is for the first of the two.</summary>
     [Fact]
-    public async Task ReadAsync_TheFilesPassASoundEventAndOneWithoutATime_EndsWithTheLowerOne()
+    public async Task ReadAsync_TheFilesPassASoundEventAndOneWithoutATime_OneItemTellsOfBoth()
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -1666,9 +1700,8 @@ public sealed class BackToFilesTests
             stage.Loses(gone: 7, Held(7), Held(8));
 
             await ShouldGoBackAsync(reader, 6);
-            (await ShouldFailAsync(reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(8), LastSequenceNumber = 6 }
-            );
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 10);
         });
     }
 
@@ -1734,12 +1767,7 @@ public sealed class BackToFilesTests
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 9);
                 return;
             }
-            if (sketch is "7-t")
-            {
-                (await ShouldThrowAsync<CaptureFormatException>(reader)).SequenceNumber.ShouldBe(7);
-                return;
-            }
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(7));
+            await ShouldTellAsync(reader, ReadOrigin.Live, last: 6, 9);
         });
     }
 
@@ -1773,7 +1801,7 @@ public sealed class BackToFilesTests
     public async Task ReadAsync_AFileInFrontOfTheEventWithoutATimeCannotBeRead_OnlyOneBehindTheHubsCounts(
         string inFront,
         string sketch,
-        bool ends
+        bool isMissed
     )
     {
         Stage stage = new();
@@ -1785,9 +1813,9 @@ public sealed class BackToFilesTests
 
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 6);
             await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
-            if (ends)
+            if (isMissed)
             {
-                (await ShouldThrowAsync<CaptureFormatException>(reader)).SequenceNumber.ShouldBe(7);
+                await ShouldTellAsync(reader, ReadOrigin.Live, last: 6, 8);
                 return;
             }
             await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
@@ -1808,7 +1836,7 @@ public sealed class BackToFilesTests
     public async Task ReadAsync_AFileInFrontOfTheNextEventCannotBeRead_OnlyOneBehindTheHubsCounts(
         string inFront,
         string sketch,
-        bool ends
+        bool isMissed
     )
     {
         Stage stage = new();
@@ -1820,11 +1848,9 @@ public sealed class BackToFilesTests
 
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 6);
             await ShouldGiveAsync(reader, ReadOrigin.Live, 6);
-            if (ends)
+            if (isMissed)
             {
-                (await ShouldFailAsync(reader)).ShouldBe(
-                    new PartitionFailure { Missed = Position(7), LastSequenceNumber = 6 }
-                );
+                await ShouldTellAsync(reader, ReadOrigin.Live, last: 6, 8);
                 return;
             }
             await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
@@ -1855,8 +1881,8 @@ public sealed class BackToFilesTests
             await ShouldGoBackAsync(reader, 6);
             if (isGone)
             {
-                CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
-                (error.SequenceNumber, error.LastSequenceNumber).ShouldBe((8, 6));
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+                await ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9);
                 return;
             }
             await ShouldGiveAsync(reader, ReadOrigin.Files, 7, 8, 9);
@@ -1867,13 +1893,15 @@ public sealed class BackToFilesTests
 
     /// <summary>Hub and files have each shown an event without a time. The read remembers both, and ends at the first one that it goes past.</summary>
     [Theory]
-    [InlineData("8-t", 9, "6 7 10", 8)]
-    [InlineData("9-t", 8, "6 7 10", 8)]
-    public async Task ReadAsync_BothOriginsHaveShownAnEventWithoutATime_EndsAtTheLowerOne(
+    [InlineData("8-t", 9, "6 7 9 10", 9)]
+    [InlineData("8-t", 9, "6 7 8 10", 10)]
+    [InlineData("9-t", 8, "6 7 9 10", 9)]
+    [InlineData("9-t", 8, "6 7 8 10", 10)]
+    public async Task ReadAsync_BothOriginsHaveShownAnEventWithoutATime_TellsOfTheOneThatIsMissing(
         string inFiles,
         long inHub,
         string sketch,
-        long missed
+        long next
     )
     {
         Stage stage = new();
@@ -1889,13 +1917,8 @@ public sealed class BackToFilesTests
             stage.Loses(gone: 7, Held(7), UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, inHub));
 
             await ShouldGoBackAsync(reader, 6);
-            if (inFiles is "8-t")
-            {
-                (await ShouldThrowAsync<CaptureFormatException>(reader)).SequenceNumber.ShouldBe(missed);
-                return;
-            }
-            LiveError error = (await ShouldFailAsync(reader)).Hub.ShouldNotBeNull().Error.ShouldNotBeNull();
-            error.SequenceNumber.ShouldBe(missed);
+            await ShouldGiveAsync(reader, ReadOrigin.Files, next == 9 ? [7] : [7, 8]);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: next == 9 ? 7 : 8, next == 9 ? [9, 10] : [10]);
         });
     }
 

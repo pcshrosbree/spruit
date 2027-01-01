@@ -87,12 +87,6 @@ internal sealed record PartitionFailure
     /// </summary>
     public bool IsHubSilent { get; init; }
 
-    /// <summary>
-    /// The reader has seen this event in the origin that it doesn't read: before its first event, or at a look at the end of the files. The other origin goes past it without
-    /// having it, and no gap item says so, so the read ends before that. Null for the other reasons.
-    /// </summary>
-    public EventPosition? Missed { get; init; }
-
     /// <summary>The number of the last event that the program has had, wherever it came from. Null if there is none.</summary>
     public long? LastSequenceNumber { get; init; }
 }

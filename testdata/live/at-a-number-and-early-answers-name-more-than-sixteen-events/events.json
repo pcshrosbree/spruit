@@ -1,0 +1,26 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {"kind": "sample"}, "body": "6576656e742033"},
+    {"note": "an ordinary event", "seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:07.049Z", "properties": {"kind": "sample"}, "body": "6576656e742037"},
+    {"note": "an ordinary event", "seq": 8, "offset": "4992", "enqueued": "2026-12-17T09:00:08.056Z", "properties": {}, "body": "6576656e742038"},
+    {"note": "an ordinary event", "seq": 9, "offset": "5104", "enqueued": "2026-12-17T09:00:09.063Z", "properties": {"kind": "sample"}, "body": "6576656e742039"},
+    {"note": "an ordinary event", "seq": 10, "offset": "5216", "enqueued": "2026-12-17T09:00:10.070Z", "properties": {}, "body": "6576656e74203130"},
+    {"note": "an ordinary event", "seq": 11, "offset": "5328", "enqueued": "2026-12-17T09:00:11.077Z", "properties": {"kind": "sample"}, "body": "6576656e74203131"},
+    {"note": "an ordinary event", "seq": 12, "offset": "5440", "enqueued": "2026-12-17T09:00:12.084Z", "properties": {}, "body": "6576656e74203132"},
+    {"note": "an ordinary event", "seq": 13, "offset": "5552", "enqueued": "2026-12-17T09:00:13.091Z", "properties": {"kind": "sample"}, "body": "6576656e74203133"},
+    {"note": "an ordinary event", "seq": 14, "offset": "5664", "enqueued": "2026-12-17T09:00:14.098Z", "properties": {}, "body": "6576656e74203134"},
+    {"note": "an ordinary event", "seq": 15, "offset": "5776", "enqueued": "2026-12-17T09:00:15.105Z", "properties": {"kind": "sample"}, "body": "6576656e74203135"},
+    {"note": "an ordinary event", "seq": 16, "offset": "5888", "enqueued": "2026-12-17T09:00:16.112Z", "properties": {}, "body": "6576656e74203136"},
+    {"note": "an ordinary event", "seq": 17, "offset": "6000", "enqueued": "2026-12-17T09:00:17.119Z", "properties": {"kind": "sample"}, "body": "6576656e74203137"},
+    {"note": "an ordinary event", "seq": 18, "offset": "6112", "enqueued": "2026-12-17T09:00:18.126Z", "properties": {}, "body": "6576656e74203138"},
+    {"note": "an ordinary event", "seq": 19, "offset": "6224", "enqueued": "2026-12-17T09:00:19.133Z", "properties": {"kind": "sample"}, "body": "6576656e74203139"},
+    {"note": "an ordinary event", "seq": 20, "offset": "6336", "enqueued": "2026-12-17T09:00:20.140Z", "properties": {}, "body": "6576656e74203230"},
+    {"note": "an ordinary event", "seq": 21, "offset": "6448", "enqueued": "2026-12-17T09:00:21.147Z", "properties": {"kind": "sample"}, "body": "6576656e74203231"},
+    {"note": "an ordinary event", "seq": 22, "offset": "6560", "enqueued": "2026-12-17T09:00:22.154Z", "properties": {}, "body": "6576656e74203232"},
+    {"note": "an ordinary event", "seq": 23, "offset": "6672", "enqueued": "2026-12-17T09:00:23.161Z", "properties": {"kind": "sample"}, "body": "6576656e74203233"},
+    {"note": "an ordinary event", "seq": 24, "offset": "6784", "enqueued": "2026-12-17T09:00:24.168Z", "properties": {}, "body": "6576656e74203234"},
+    {"note": "an ordinary event", "seq": 39, "offset": "8464", "enqueued": "2026-12-17T09:00:39.273Z", "properties": {"kind": "sample"}, "body": "6576656e74203339"},
+    {"note": "an ordinary event", "seq": 40, "offset": "8576", "enqueued": "2026-12-17T09:00:40.280Z", "properties": {}, "body": "6576656e74203430"}
+  ],
+  "files": {"blobs/1.avro": [[3, 9, 11, 13, 40]]}
+}

@@ -1,0 +1,17 @@
+{
+  "about": "The read starts at the earliest event. The hub's first one is 6, and the files begin with 1. So the read begins in the files. They go from 5 to 7. The reader has seen event 6 in the hub when it looked for the start, so a gap item comes before 7. Behind 7, the read goes live.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Remembers neither the hub's first event nor the number that the hub names for it",
+    "Holds back the check behind event 7 for good",
+    "Ends with an error in place of the gap item"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [6, 8], "last_given": 8},
+  "steps": [],
+  "lines_at_rest": [9]
+}

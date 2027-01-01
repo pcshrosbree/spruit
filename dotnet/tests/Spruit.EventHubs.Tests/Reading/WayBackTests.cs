@@ -72,14 +72,16 @@ public sealed class WayBackTests
         WayBackStep expected
     ) => Choose(CheckpointStep.Failed, next, inHub).ShouldBe(expected);
 
-    /// <summary>Without its offset, an event is no mismatch. It is remembered if the hub's next event isn't the same one by number and time, and doesn't lie behind it.</summary>
+    /// <summary>Without its offset, an event is no mismatch. If the hub has another event under its number, its own error ends the read. Otherwise it is remembered, if the hub still has to come to it.</summary>
     [Theory]
     [InlineData("25-o", WayBackStep.StayLive)]
-    [InlineData("25@25001-o", WayBackStep.StayLiveAndRemember)]
+    [InlineData("25@25001-o", WayBackStep.ErrorOfFiles)]
     [InlineData("26-o", WayBackStep.StayLiveAndRemember)]
     [InlineData("26@14999-o", WayBackStep.StayLiveAndRemember)]
-    internal void Choose_TheLaterEventHasNoOffset_RemembersIt(string next, WayBackStep expected) =>
-        Choose(CheckpointStep.AtLaterEvent, next, inHub: "25").ShouldBe(expected);
+    internal void Choose_TheLaterEventHasNoOffset_RemembersItUnlessItsNumberIsTaken(
+        string next,
+        WayBackStep expected
+    ) => Choose(CheckpointStep.AtLaterEvent, next, inHub: "25").ShouldBe(expected);
 
     /// <summary>An event that can't be used is held against nothing.</summary>
     [Theory]

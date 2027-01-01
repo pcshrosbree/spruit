@@ -96,7 +96,17 @@ internal sealed class TimeStart(DateTimeOffset time)
     }
 
     /// <summary>The hub has given an event before the time, which stays out of the stream.</summary>
-    public void PassOver(Reference passed) => Meet(passed);
+    public void PassOver(Reference passed)
+    {
+        Meet(passed);
+        if (!(passed.Position.SequenceNumber <= Greatest?.SequenceNumber))
+        {
+            Greatest = passed.Position;
+        }
+    }
+
+    /// <summary>Of the events before the time that the hub has given, the one with the greatest number. One that it has only named doesn't count (decision 0191, point 2). Null if there is none.</summary>
+    public EventPosition? Greatest { get; private set; }
 
     /// <summary>The same rules with all that they know by now. What comes later changes only one of the two.</summary>
     public TimeStart Copy() => (TimeStart)MemberwiseClone();

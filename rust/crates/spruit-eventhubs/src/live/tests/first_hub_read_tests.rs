@@ -606,13 +606,6 @@ fn endings_of_both() -> Vec<(JoinedReadError, &'static str)> {
             },
             "two-histories",
         ),
-        (
-            JoinedReadError::WouldMiss {
-                missing: position,
-                last_sequence_number: None,
-            },
-            "would-miss",
-        ),
     ]
 }
 

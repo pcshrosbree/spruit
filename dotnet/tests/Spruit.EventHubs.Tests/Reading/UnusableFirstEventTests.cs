@@ -268,7 +268,7 @@ public sealed class UnusableFirstEventTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ReadAsync_AFilePassesOverTheEventWithoutATime_EndsWithItsError(bool isAtANumber)
+    public async Task ReadAsync_AFilePassesOverTheEventWithoutATime_SaysSo(bool isAtANumber)
     {
         Stage stage = new(["7 9"], HubWith(Held(4), Lacking(Lack.Time, 8), Held(9)), Answers((4, 9), (4, 9)));
         if (!isAtANumber)
@@ -277,20 +277,22 @@ public sealed class UnusableFirstEventTests
         }
 
         await stage.PlayAsync(isAtANumber ? new Start.AtNumber(5) : new Start.Earliest(), async reader =>
-            (await ShouldFailAsync(reader)).ShouldBe(ErrorOf(Lack.Time, 8))
-        );
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9);
+        });
     }
 
     /// <summary>The same for a later file, once 7 has come out. The error says so.</summary>
     [Fact]
-    public async Task ReadAsync_ALaterItemPassesOverTheEventWithoutATime_SaysWhatHasComeOut()
+    public async Task ReadAsync_ALaterItemPassesOverTheEventWithoutATime_SaysSo()
     {
         Stage stage = new(["7 | 9"], HubWith(Held(4), Lacking(Lack.Time, 8), Held(9)), Answers((4, 9), (4, 9)));
 
         await stage.PlayAsync(new Start.AtNumber(5), async reader =>
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
-            (await ShouldFailAsync(reader)).ShouldBe(ErrorOf(Lack.Time, 8) with { LastSequenceNumber = 7 });
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9);
         });
     }
 
@@ -316,20 +318,22 @@ public sealed class UnusableFirstEventTests
         await stage.PlayAsync(new Start.AtNumber(5), async reader =>
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
-            await ShouldGiveGapAsync(reader, new Gap(GapReason.FilesContinuityUnproven, Position(7), Position(9)));
+            await ShouldGiveGapAsync(reader, new Gap(GapReason.KnownEventMissing, Position(7), Position(9)));
             await ShouldGiveAsync(reader, ReadOrigin.Files, 9);
         });
     }
 
     /// <summary>The hub has shown 8 without an offset. It is remembered with its time, like an event without a fault.</summary>
     [Fact]
-    public async Task ReadAsync_AFilePassesOverTheEventWithoutAnOffset_EndsWithAnError()
+    public async Task ReadAsync_AFilePassesOverTheEventWithoutAnOffset_SaysSo()
     {
         Stage stage = new(["7 9"], HubWith(Held(4), Lacking(Lack.Offset, 8), Held(9)), Answers((4, 9), (4, 9)));
 
         await stage.PlayAsync(new Start.AtNumber(5), async reader =>
-            (await ShouldFailAsync(reader)).ShouldBe(new PartitionFailure { Missed = Position(8) })
-        );
+        {
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9);
+        });
     }
 
     /// <summary>The first answer names more than the files' last event, so it counts, and nobody asks again. A later one can't take it back.</summary>

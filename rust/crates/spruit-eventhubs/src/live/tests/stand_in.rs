@@ -38,6 +38,8 @@ struct World {
     held: BTreeMap<i64, Vec<u8>>,
     /// The last number that the hub has given to an event. -1 if there never was one.
     last_given: i64,
+    /// No receiver gets an event above this number, although the hub holds it. `None` if all get everything.
+    brings: Option<i64>,
     /// The offset of each event that the hub has had, as far as the test has named it.
     offsets: Vec<(i64, String)>,
     answers_openings: bool,
@@ -109,6 +111,21 @@ impl StandIn {
         world.sends();
     }
 
+    /// It loses this event alone, and keeps older ones. An answer would still name it if it were the newest one.
+    pub(crate) fn loses(&self, number: i64) {
+        let mut world = self.world();
+        assert!(
+            number < world.last_given,
+            "the newest event can't be lost alone"
+        );
+        world.held.remove(&number).unwrap();
+    }
+
+    /// From now on, receivers get only the events up to this number, or all of them.
+    pub(crate) fn brings(&self, up_to: Option<i64>) {
+        self.world().brings = up_to;
+    }
+
     /// It was made again under its name, and never had an event.
     pub(crate) fn begins_anew(&self) {
         let mut world = self.world();
@@ -143,6 +160,7 @@ impl StandIn {
             },
             held: BTreeMap::new(),
             last_given: -1,
+            brings: None,
             offsets: Vec::new(),
             answers_openings: true,
             openings_wait: Vec::new(),
@@ -264,6 +282,9 @@ impl World {
                 let Some((&number, bytes)) = self.held.range(link.next..).next() else {
                     break;
                 };
+                if self.brings.is_some_and(|most| number > most) {
+                    break;
+                }
                 link.next = number + 1;
                 link.allowed -= 1;
                 self.sent += 1;

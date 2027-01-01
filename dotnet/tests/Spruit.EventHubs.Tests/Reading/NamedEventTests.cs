@@ -32,14 +32,14 @@ public sealed class NamedEventTests
 
     /// <summary>The hub has another event for the read than the one that it has named. Both are remembered.</summary>
     [Theory]
-    [InlineData(5, "3 4 6 7", 5L, new long[0])]
-    [InlineData(8, "3 4 5 6 7 | 9", 8L, new long[] { 4, 5, 6, 7 })]
-    [InlineData(8, "3 4 5 6 7 | 8 9", null, new long[] { 4, 5, 6, 7 })]
+    [InlineData(5, "3 4 6 7", new long[] { 4 }, new long[] { 6, 7 })]
+    [InlineData(8, "3 4 5 6 7 | 9", new long[] { 4, 5, 6, 7 }, new long[] { 9 })]
+    [InlineData(8, "3 4 5 6 7 | 8 9", new long[] { 4, 5, 6, 7 }, null)]
     public async Task ReadAsync_TheHubHasNamedOneAndGivesAnother_RemembersBoth(
         long named,
         string sketch,
-        long? missed,
-        long[] before
+        long[] before,
+        long[]? behind
     )
     {
         Stage stage = FromThreeOn(named);
@@ -51,13 +51,10 @@ public sealed class NamedEventTests
             stage.Hub.Current.Break();
 
             await ShouldGoBackAsync(reader, 3);
-            if (before.Length > 0)
+            await ShouldGiveAsync(reader, ReadOrigin.Files, before);
+            if (behind is not null)
             {
-                await ShouldGiveAsync(reader, ReadOrigin.Files, before);
-            }
-            if (missed is { } one)
-            {
-                (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(one));
+                await ShouldTellAsync(reader, ReadOrigin.Files, before[^1], behind);
                 return;
             }
             await ShouldGiveAsync(reader, ReadOrigin.Files, 8, 9);
@@ -82,15 +79,15 @@ public sealed class NamedEventTests
             stage.Hub.Current.Break();
 
             await ShouldGoBackAsync(reader, 7);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(9));
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 10);
         });
     }
 
     /// <summary>Two are ahead when the read goes back. The files have the lower one and lack the higher one, in one block or behind it.</summary>
     [Theory]
-    [InlineData("5 | 6 7 8 | 10", new long[] { 6, 7, 8 })]
-    [InlineData("5 | 6 7 8 10", new long[0])]
-    public async Task ReadAsync_TwoNamedEventsAreAhead_TheFilesMustNotGoPastEither(string sketch, long[] before)
+    [InlineData("5 | 6 7 8 | 10")]
+    [InlineData("5 | 6 7 8 10")]
+    public async Task ReadAsync_TwoNamedEventsAreAhead_TheFilesMustNotGoPastEither(string sketch)
     {
         Stage stage = FromThreeOn(6, later: 9);
         await stage.PlayAsync(async reader =>
@@ -103,11 +100,8 @@ public sealed class NamedEventTests
             stage.Hub.Current.Break();
 
             await ShouldGoBackAsync(reader, 5);
-            if (before.Length > 0)
-            {
-                await ShouldGiveAsync(reader, ReadOrigin.Files, before);
-            }
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(9));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 6, 7, 8);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 8, 10);
         });
     }
 
@@ -148,7 +142,7 @@ public sealed class NamedEventTests
             stage.Hub.Current.Break();
 
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{reader.Failure}");
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(6));
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 5, 7, 8, 9);
         });
     }
 
@@ -157,15 +151,15 @@ public sealed class NamedEventTests
     /// the start.
     /// </summary>
     [Theory]
-    [InlineData(false, 6, "2 4 5 | 7 8", 6L)]
-    [InlineData(true, 6, "2 4 5 | 7 8", 6L)]
-    [InlineData(false, 7, "2 4 5 | 7 8", null)]
-    [InlineData(false, 5, "2 4 5 | 7 8", null)]
+    [InlineData(false, 6, "2 4 5 | 7 8", true)]
+    [InlineData(true, 6, "2 4 5 | 7 8", true)]
+    [InlineData(false, 7, "2 4 5 | 7 8", false)]
+    [InlineData(false, 5, "2 4 5 | 7 8", false)]
     public async Task ReadAsync_TheHubHasNamedAnEventAtTheStart_IsRememberedInTheFiles(
         bool isAtATime,
         long named,
         string sketch,
-        long? missed
+        bool isMissed
     )
     {
         SilenceTests.HeldQuestion question = new(BackToFilesTests.Names(named));
@@ -181,9 +175,9 @@ public sealed class NamedEventTests
         await stage.PlayAsync(async reader =>
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 4, 5);
-            if (missed is { } one)
+            if (isMissed)
             {
-                (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(one));
+                await ShouldTellAsync(reader, ReadOrigin.Files, last: 5, 7, 8);
                 return;
             }
             await ShouldGiveAsync(reader, ReadOrigin.Files, 7, 8);
@@ -218,7 +212,7 @@ public sealed class NamedEventTests
             stage.Hub.Current.Break();
 
             await ShouldGoBackAsync(reader, 7);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(8));
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9, 10, 11);
         });
     }
 
@@ -350,8 +344,9 @@ public sealed class NamedEventTests
                 reader.Events.Count.ShouldBe(3);
                 return;
             }
-            (await asked).ShouldBe(PartitionItem.Failed);
-            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+            (await asked).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
+            reader.Events.Count.ShouldBe(2);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9);
         });
     }
 
@@ -382,7 +377,7 @@ public sealed class NamedEventTests
 
     /// <summary>The read goes live, and the hub jumps over the 8 that it had named. What that means is for the hub's own reader to say, by its item. The read goes on.</summary>
     [Fact]
-    public async Task ReadAsync_TheHubItselfGoesPastTheNamedEvent_SaysSoByItsOwnItem()
+    public async Task ReadAsync_TheReadComesBackToTheHubAndThatGoesPastTheNamedEvent_SaysSo()
     {
         Stage stage = InTheFiles(later: new RangeReply(QuestionWay.Https, QuestionFailure.RightRefused));
         await stage.PlayAsync(async reader =>
@@ -391,8 +386,7 @@ public sealed class NamedEventTests
             stage.Then = HubWith(Held(5), Held(9));
             await ShouldSwitchAsync(reader, 5);
 
-            await ShouldSayAsync(reader, GapReason.LiveContinuityUnproven, last: 5, next: 9);
-            await ShouldGiveAsync(reader, ReadOrigin.Live, 9);
+            await ShouldTellAsync(reader, ReadOrigin.Live, last: 5, 9);
         });
     }
 }

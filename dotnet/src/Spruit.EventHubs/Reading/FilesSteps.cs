@@ -272,6 +272,9 @@ internal sealed class FilesSteps<TError>
     /// </summary>
     public FilesFault<TError>? NextFault { get; private set; }
 
+    /// <summary>The event that has ended the read, since its time or its offset can't be used. Null if something else has, or nothing.</summary>
+    public KnownEvent? Unusable { get; private set; }
+
     /// <summary>The file is open: its header has been read.</summary>
     public void Opened()
     {
@@ -345,7 +348,27 @@ internal sealed class FilesSteps<TError>
         }
         else if ((_number is not null || _time is not null) && events.Count > 0)
         {
-            LastPassed = events[events.Count - 1];
+            PassOver(events, events.Count);
+        }
+    }
+
+    /// <summary>The search has gone past these events, since they come before the start.</summary>
+    /// <param name="events">Those of a block.</param>
+    /// <param name="count">So many of them, from the first one on.</param>
+    private void PassOver<TEvents>(TEvents events, int count)
+        where TEvents : struct, IBlockEvents
+    {
+        LastPassed = events[count - 1];
+        if (_time is null)
+        {
+            return;
+        }
+        for (int at = 0; at < count; at++)
+        {
+            if (events[at].Position is { } one && !(one.SequenceNumber <= GreatestPassed?.SequenceNumber))
+            {
+                GreatestPassed = one;
+            }
         }
     }
 
@@ -372,7 +395,7 @@ internal sealed class FilesSteps<TError>
         Found = _offset is null ? null : found;
         if (_time is not null && stop.Place > 0)
         {
-            LastPassed = events[stop.Place - 1];
+            PassOver(events, stop.Place);
         }
         EndSearch();
         // What the search has passed over is compared with nothing.
@@ -612,6 +635,11 @@ internal sealed class FilesSteps<TError>
     /// number, events right in front of the first one, in its block, aren't looked at.
     /// </summary>
     public EventFields? LastPassed { get; private set; }
+
+    /// <summary>
+    /// At a start at a time: of the events before it that the search has met, the one with the greatest number. If two have that number, the one that came first. Null if there is none (decision 0191, point 2).
+    /// </summary>
+    public EventPosition? GreatestPassed { get; private set; }
 
     /// <summary>The event that the search for an offset has found, also if the read starts behind it. Null before that, and for the other starts.</summary>
     public EventFields? Found { get; private set; }
@@ -863,6 +891,8 @@ internal sealed class FilesSteps<TError>
             if (found.FaultBehind(_last?.SequenceNumber) is EventFault fault)
             {
                 bool beginsAgain = !AlsoUsesHub && place == first && BeginsAgain(before, found);
+                Unusable =
+                    fault is EventFault.SequenceNumberNotRising ? null : new KnownEvent(found.Number, found.Time);
                 EventAtFault atFault = new(block, place, found.Number, fault);
                 Failure = new FilesFault<TError>(File, FailureKind.CannotBeUsed, Error: null, atFault)
                 {

@@ -1,0 +1,19 @@
+{
+  "about": "The read starts at the number 6. The file holds 3, 9, 11, 13 and 40 in one block. The hub comes as far as 40 only much later. The reader asks it ten times. The answers name 7 and 8, then 9 and 10, and so on up to 23 and 24, and the last one names 39 and 40. That makes twenty events, and before the read has begun, the reader keeps sixteen: the lowest and the fifteen highest. So it has forgotten 8 to 11. The read begins in the file with 9. The first answer had named 7 and 8, and those lie between the start and 9. So events of the read have gone there, and a gap item comes before 9, although the reader has forgotten 8 by then. From then on, the reader keeps two of the later ones, 12 and 40. The file goes from 9 to 11, and the reader no longer knows of 10. It goes from 11 to 13, and a gap item comes for 12. Of those between 13 and 40, it no longer knows either. Behind 40, the read goes live.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Gives no gap item before 9, since the file holds an event before the number",
+    "Keeps the lowest sixteen names or the first sixteen, and gives a gap item before 11",
+    "Keeps every name, and gives a gap item before 11",
+    "Keeps two names from the beginning, and goes from 11 to 13 without a gap item",
+    "Goes on keeping sixteen names once the read has begun, and gives a gap item before 40"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 6},
+  "first_checkpoint": {"at_sequence_number": 6},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [7, 8], "last_given": 8},
+  "steps": [{"arrives": 10, "ages_out": 8}, {"arrives": 12, "ages_out": 10}, {"arrives": 14, "ages_out": 12}, {"arrives": 16, "ages_out": 14}, {"arrives": 18, "ages_out": 16}, {"arrives": 20, "ages_out": 18}, {"arrives": 22, "ages_out": 20}, {"arrives": 24, "ages_out": 22}, {"arrives": 40, "ages_out": 24}],
+  "lines_at_rest": [0, 0, 0, 0, 0, 0, 0, 0, 0, 7]
+}

@@ -88,6 +88,9 @@ internal sealed record PartitionRead
     /// <summary>How long a joined read waits at the end of the files. Null for <see cref="StoredPartition.Wait"/>.</summary>
     public WaitTimes? Wait { get; init; }
 
+    /// <summary>How long a joined read waits for the hub. Null for <see cref="StoredPartition.AnswerTime"/>.</summary>
+    public TimeSpan? AnswerTime { get; init; }
+
     /// <summary>For the hub, in a joined read. One try if there is none.</summary>
     public IRetryStrategy? HubStrategy { get; init; }
 
@@ -275,7 +278,7 @@ internal static class StoredPartition
             hub,
             new WaitingLimits(most, long.MaxValue),
             LiveCaseTests.MostEntries,
-            AnswerTime,
+            how.AnswerTime ?? AnswerTime,
             how.Wait ?? Wait,
             how.HubStrategy ?? new CountedTries(),
             how.HubTimeout,

@@ -1210,7 +1210,7 @@ public sealed class StartByQuestionTests
     /// of the last answer.
     /// </summary>
     [Fact]
-    public async Task NamedBehind_AnOldAnswerNamesAnEventInFrontOfTheStart_TheLowestToComeStays()
+    public async Task HandOverNames_AnOldAnswerNamesAnEventInFrontOfTheStart_TheLowestToComeStays()
     {
         HubSays(4, 8);
         HubSays(1, 4);
@@ -1230,8 +1230,13 @@ public sealed class StartByQuestionTests
         }
         (await SoonAsync(asking)).Outcome.ShouldBe(PlaceOutcome.Passed);
 
-        KnownEvents named = reader.NamedBehind(null);
-        (named.Lowest?.SequenceNumber, named.Highest?.SequenceNumber).ShouldBe((8, 10));
+        reader.HandOverNames(last: null);
+        foreach (long named in new long[] { 8, 10 })
+        {
+            reader.Remembered.IsDueBefore(new EventPosition(named, DateTimeOffset.MaxValue)).ShouldBeTrue();
+            reader.Remembered.IsDueBefore(new EventPosition(named - 1, DateTimeOffset.MaxValue)).ShouldBeFalse();
+            reader.Remembered.Heard(named);
+        }
         reader.Close();
     }
 }

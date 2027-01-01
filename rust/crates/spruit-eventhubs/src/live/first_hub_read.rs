@@ -272,7 +272,6 @@ impl From<&JoinedReadError> for FirstHubEnd {
             | JoinedReadError::TwoEventsOneWithoutOffset { .. } => Self::of("two-events"),
             JoinedReadError::TwoHistories { .. } => Self::of("two-histories"),
             JoinedReadError::HubBehindTheFiles { .. } => Self::of("hub-behind-the-files"),
-            JoinedReadError::WouldMiss { .. } => Self::of("would-miss"),
             JoinedReadError::PastUnreadable => Self::of("past-unreadable"),
             JoinedReadError::OffsetNotFound { .. } => Self::of("offset-not-found"),
         }

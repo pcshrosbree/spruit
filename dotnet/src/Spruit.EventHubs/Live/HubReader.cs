@@ -40,12 +40,15 @@ internal sealed class HubReader
 
     /// <summary>The number of the caller's own first event. Null if the caller has named none.</summary>
     private long? _own;
+
+    /// <summary>The number of the caller's first event from the start on. The stream begins with it, unless the hub has one in front of it. Null if there is none.</summary>
+    private long? _ofCaller;
     private readonly RangeQuestion _range;
     private readonly JumpCheck _jumps;
 
     /// <summary>
     /// What has been shown, as it counts before the first event: by the answers, unless a look has refuted one, and at a start at a time, by the events of a look too (decision 0188). At a jump behind the first event, only
-    /// answers count, and all of them. <see cref="_jumps"/> keeps those.
+    /// answers count, again without a refuted one. <see cref="_jumps"/> keeps those.
     /// </summary>
     private ShownNumbers _shown;
 
@@ -64,7 +67,7 @@ internal sealed class HubReader
     /// <summary>
     /// What was known before the hub's last answer after a silence, if that named the number of the newest known event. If it named another event there and a look follows, that look can refute it (decision 0188). Null otherwise.
     /// </summary>
-    private (TimeStart Time, ShownNumbers Shown)? _beforeDoubt;
+    private (TimeStart Time, ShownNumbers Shown, ShownNumbers AtJumps)? _beforeDoubt;
 
     /// <summary>The newest event as the hub has named it at the start. If the read begins behind it and the hub gives it, it has to be the same one. Null if there never was one.</summary>
     private Reference? _newest;
@@ -103,14 +106,11 @@ internal sealed class HubReader
     /// <summary>The number of the last message, readable or not. The next one has to be greater.</summary>
     private long? _lastSeen;
 
-    /// <summary>For <see cref="NamedBehind"/>. The read can have gone past them.</summary>
-    private KnownEvents _named;
-
     /// <summary>
-    /// Guards <see cref="_named"/>: an answer can come when nobody waits for the question any more. <see cref="_lastSeen"/> is written without it. So such an answer can still count as one from just before the
-    /// last event.
+    /// What the answers have named, until <see cref="Remembered"/> gets it. An answer can come when nobody waits for the question any more, and <see cref="_lastSeen"/> is written without a lock. So such an answer
+    /// can still bring one from just before the last event, which <see cref="TakeNames"/> leaves out.
     /// </summary>
-    private readonly Lock _namedGate = new();
+    private readonly NamedInbox _inbox;
 
     /// <summary>What comes next, behind the events in hand: gap items, and then the end.</summary>
     private readonly Queue<Gap> _gaps = new();
@@ -137,6 +137,7 @@ internal sealed class HubReader
         _look = new LiveEventReader(new EventResolver(), maxMapEntries);
         _lastHad = LivePlace.LastHad(start);
         _behind = (start as Start.Resume)?.LastKnown;
+        _inbox = InboxFor(start);
         _range = new RangeQuestion(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition);
         _jumps = new JumpCheck(access, _range, answerTime, NoteNamed);
         _silence = new SilentLink(access, _range, answerTime, Hear, NoteNamed)
@@ -178,12 +179,24 @@ internal sealed class HubReader
         }
     }
 
+    private static NamedInbox InboxFor(Start start) =>
+        start switch
+        {
+            Start.Resume { Event.Position.SequenceNumber: var at, IsDue: var isDue } => new(
+                isDue ? at - 1 : at,
+                hasReference: true
+            ),
+            Start.AtNumber(var at) => new(at - 1, hasReference: false),
+            Start.Earliest or Start.Newest or Start.AtTime => new(past: null, hasReference: false),
+            // At an offset, the event there is found before anybody asks.
+            _ => new(past: null, hasReference: true),
+        };
+
     /// <summary>
-    /// The next event of the read that the caller knows of from elsewhere, and that the program has not had. If the hub goes past it, the caller ends the read, so nobody asks
-    /// about that jump: neither a gap item nor a failure of the question may come before that (ITEM-18). Null if there is none. The caller sets it before each call. For a lost place, the gap
-    /// item comes all the same, and the caller looks at it first.
+    /// The events that the read knows of, and hasn't come to. This reader brings what the hub names. If a gap item for one of them is due in front of the next event, nobody asks about the jump there (ITEM-18). The
+    /// caller says what has come out, and gives that item.
     /// </summary>
-    public EventPosition? KnownAhead { get; set; }
+    public RememberedEvents Remembered { get; init; } = new();
 
     /// <summary>
     /// With a gap item for a place that was lost while the read was live: the number of the hub's next event, also if its time can't be used and the item can't name it. Null if the hub has shown none, and for the
@@ -191,15 +204,31 @@ internal sealed class HubReader
     /// </summary>
     public long? NumberBehindLoss { get; private set; }
 
+    /// <summary>At a start at a time: of the events before it that the hub has given, the one with the greatest number. Null if there is none.</summary>
+    public EventPosition? GreatestBefore => _time?.Greatest;
+
     /// <summary>
-    /// The events that the hub has named as its newest, and that lie behind this one. They count whatever the hub was asked for: at the start, at a jump or in a silence.
+    /// The read leaves the hub. What the hub has named is remembered, whatever it was asked for: at the start, at a jump or in a silence.
     /// </summary>
     /// <param name="last">The number of the last event that has come out, or that a gap item has reported. This reader can have later ones in hand. Null if there is none.</param>
-    public KnownEvents NamedBehind(long? last)
+    public void HandOverNames(long? last) =>
+        // If nothing has come out, the read begins with the caller's own event.
+        Remembered.Named(_inbox.Take(last ?? _ofCaller, keepsLast: false));
+
+    /// <summary>The hub has disagreed with the files, and agrees again. What it has answered before that counts for nothing (decision 0191, point 4).</summary>
+    public void ForgetAnswers()
     {
-        lock (_namedGate)
+        _inbox.Forget();
+        _jumps.TakeBack(default);
+    }
+
+    /// <summary>What the hub has named counts from now on, for the jumps to come. Before the stream's first event is known, it waits for that.</summary>
+    /// <param name="keepsLast">Not what the last answer has named: it has settled a jump in this delivery, and could push out the very event that the jump goes past (decision 0191, point 4).</param>
+    private void TakeNames(bool keepsLast)
+    {
+        if (_inbox.HasReference)
         {
-            return _named.After(last);
+            Remembered.Named(_inbox.Take(_lastSeen, keepsLast));
         }
     }
 
@@ -287,11 +316,14 @@ internal sealed class HubReader
     public long? MissingFrom(long first) =>
         _time is { } start && (start.HasRemovedBefore(first) || HasNamedOneBefore(first)) ? start.Place : null;
 
-    /// <summary>At a start at a time, the caller has files too. To be called before the hub is asked. For the other starts, it does nothing.</summary>
+    /// <summary>The caller has files too. To be called before the hub is asked.</summary>
     /// <param name="before">Their last event before the time. Null if they have none.</param>
-    /// <param name="first">The number of their first event at the time or later. Null if they have none.</param>
-    public void Join(EventFields? before, long? first) =>
+    /// <param name="first">The number of their first event from the start on. Null if they have none.</param>
+    public void Join(EventFields? before, long? first)
+    {
+        _ofCaller = first;
         _time?.Join(before is { Position: { } at, Offset: var offset } ? new Reference(at, offset) : null, first);
+    }
 
     /// <summary>
     /// The greatest numbers that the hub's answers have named, also those from <see cref="Remember"/>. For the next reader of the same read (decision 0163). Not to be used while the hub
@@ -449,6 +481,7 @@ internal sealed class HubReader
             return first.Failure is { } why ? Settle(Failed(isSearch ? why.OfOffset() : why)) : default;
         }
         (_messages, _at) = (messages, 0);
+        TakeNames(keepsLast: false);
         PlaceCheck check = Compare(messages);
         // An event that the program has had already is no sign of a repair (decision 0110, point 3).
         bool hasNew = messages.Count > 1 || !IsPassedOver(check);
@@ -514,19 +547,6 @@ internal sealed class HubReader
         _shown = _shown.With(range);
     }
 
-    /// <summary>Whether an event with this number can be one that the read hasn't come to. Up to the caller's own first event, the rules of the start say what is missing.</summary>
-    private bool CanStillCome(long number) =>
-        _lastSeen is { } last
-            ? number > last
-            : _start switch
-            {
-                Start.Resume { Event.Position.SequenceNumber: var at, IsDue: var isDue } => isDue
-                    ? number >= at
-                    : number > at,
-                Start.AtNumber(var at) when !(_own >= at) => number >= at,
-                _ => !(number <= _own),
-            };
-
     /// <summary>The hub has answered before the first event of a start at a time. That can move the place.</summary>
     private void HearAtTime(TimeStart start, PartitionRange? range)
     {
@@ -537,17 +557,9 @@ internal sealed class HubReader
     /// <summary>An answer has come, also one that is too old for its question. What it has named was there, unless a look refutes it: see <see cref="TakeBackAnswer"/>.</summary>
     private void NoteNamed(PartitionRange? range)
     {
-        // An old answer can name an event that the read has had, or one in front of it. In the lower place, that would push out one that is still to come.
-        if (range is null)
+        if (range is not null)
         {
-            return;
-        }
-        lock (_namedGate)
-        {
-            if (CanStillCome(range.NewestNumber))
-            {
-                _named = _named.After(_lastSeen).With(new EventPosition(range.NewestNumber, range.NewestTime));
-            }
+            _inbox.Hear(range, _lastSeen);
         }
     }
 
@@ -564,7 +576,7 @@ internal sealed class HubReader
     {
         _beforeDoubt =
             _time?.Known is { } known && range?.NewestNumber == known.Position.SequenceNumber
-                ? (_time.Copy(), _shown)
+                ? (_time.Copy(), _shown, _jumps.Shown)
                 : null;
         HearAnswer(range);
         if (_time is not null && _from is not null)
@@ -603,16 +615,11 @@ internal sealed class HubReader
     /// <summary>The look has brought the newest known event as it was. If the last answer had named another one under its number, that was wrong, and nothing of it counts for the start. The silent link still has the old place then. It hears of this one with the hub's next answer, before that is judged.</summary>
     private void TakeBackAnswer()
     {
-        if (_beforeDoubt is var (time, shown))
+        if (_beforeDoubt is var (time, shown, atJumps))
         {
             (_time, _shown, _from) = (time, shown, time.Place);
-            if (time.Known is { } real)
-            {
-                lock (_namedGate)
-                {
-                    _named = _named.Corrected(real.Position);
-                }
-            }
+            _jumps.TakeBack(atJumps);
+            _inbox.TakeBack(time.Known?.Position);
         }
     }
 
@@ -1055,16 +1062,13 @@ internal sealed class HubReader
     private async ValueTask<bool> FindOutAsync(EventPosition next, CancellationToken stop)
     {
         long last = _lastSeen.GetValueOrDefault(); // Without one, there is no jump.
-        if (
-            KnownAhead is { } known
-            && known.SequenceNumber <= next.SequenceNumber
-            && !PartitionReader.IsSame(known, next)
-        )
+        // All before the jump has come out by now.
+        if (Remembered.IsDueWithoutQuestion(last, next))
         {
             _isSettled = true;
             return true;
         }
-        Jump jump = _jumps.Judge(last, next.SequenceNumber);
+        Jump jump = JudgeJump(last, next.SequenceNumber);
         if (jump is Jump.Unknown)
         {
             if (!await _jumps.AskAsync(Reach(next.SequenceNumber), stop).ConfigureAwait(false))
@@ -1072,7 +1076,9 @@ internal sealed class HubReader
                 return false;
             }
             _due = _jumps.Failure is { } why ? First(why) : null;
-            jump = _jumps.Judge(last, next.SequenceNumber);
+            // The answers that were too old for the question count at once. The one that has settled the jump comes in behind this delivery.
+            TakeNames(keepsLast: _jumps.Said is not null);
+            jump = JudgeJump(last, next.SequenceNumber);
         }
         if (jump is Jump.Lost or Jump.Unproven)
         {
@@ -1082,6 +1088,8 @@ internal sealed class HubReader
         _isSettled = true;
         return true;
     }
+
+    private Jump JudgeJump(long last, long next) => _jumps.Judge(last, Remembered.HasNamedBetween(last, next));
 
     /// <summary>
     /// The number that the hub's answer has to reach, so that it is not older than what is in hand: the greatest one there that can be used. That is the last one, unless the
@@ -1152,6 +1160,14 @@ internal sealed class HubReader
     {
         _isSettled = false;
         _silence.Steps.Came();
+        if (!_inbox.HasReference)
+        {
+            // The hub's first event comes out. If the caller's own lies in front of it, the stream begins with that one.
+            // This goes before the line below: a late answer goes by that number, and would drop a name that lies between the two.
+            Remembered.Named(
+                _inbox.Take(Math.Min(position.SequenceNumber, _ofCaller ?? long.MaxValue), keepsLast: false)
+            );
+        }
         _lastSeen = position.SequenceNumber;
         if (reading.Event is { } sound)
         {
@@ -1186,6 +1202,7 @@ internal sealed class HubReader
         {
             _messages = messages;
             _jumps.Begin();
+            TakeNames(keepsLast: false);
             NoteLost(delivery.Lost);
         }
         else if (delivery.Failure is { } why)

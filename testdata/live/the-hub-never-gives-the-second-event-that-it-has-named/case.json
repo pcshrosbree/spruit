@@ -1,0 +1,16 @@
+{
+  "about": "The hub alone. At the step from 1 to 3, the hub names 6 as its newest event, and at the step from 3 to 5 it names 8. Then the receiver brings 6, so the first of the two has come. Then 9 and 10 come, and the hub loses event 8 alone. The receiver goes from 6 to 9. The hub still holds 6, but it has named 8, and never gives it. So the read has lost its place, and a gap item says so.",
+  "rules": ["ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Goes from 6 to 9 without a gap item, since the hub still holds event 6",
+    "Keeps only the lowest event that was named, and forgets 8",
+    "Gives the gap item before event 6"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "hub": {"holds": [1, 1], "last_given": 1},
+  "steps": [{"arrives": 6, "brings": 3}, {"arrives": 8, "brings": 5}, {"arrives": 8, "brings": 6}, {"arrives": 10, "loses": 8}],
+  "lines_at_rest": [1, 2, 3, 4, 7]
+}

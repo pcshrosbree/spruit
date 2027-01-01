@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at the number 3, and the file holds 2, 4 and 5. The reader asks the hub, which names 6 as its newest event. The read begins in the file. Behind 5, a check finds that event in the hub, and the read goes live. The receiver brings nothing more yet. Then 7 comes, and the hub loses event 6 alone. The next event is 7. The hub has named 6 before the read went on in the files. So a gap item says that a known event is missing, and the reader needs no answer for that.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Forgets event 6 when the read goes live",
+    "Goes from 5 to 7 without a gap item, since the hub still holds event 5",
+    "Gives the reason live-position-missing",
+    "Goes back to the files"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 3},
+  "first_checkpoint": {"at_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 6], "last_given": 6, "brings": 5},
+  "steps": [{"arrives": 7, "loses": 6}],
+  "lines_at_rest": [3, 5]
+}

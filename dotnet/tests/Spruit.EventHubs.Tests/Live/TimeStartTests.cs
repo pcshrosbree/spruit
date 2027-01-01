@@ -29,6 +29,35 @@ public sealed class TimeStartTests
     public void Has_AnEventOfExactlyTheTime_IsPartOfTheRead(double second, bool isPart) =>
         _start.Has(s_zero.AddSeconds(second)).ShouldBe(isPart);
 
+    /// <summary>Of the events before the time, the one with the greatest number belongs to the read only if the hub has given it. One that it has named is remembered as such (decision 0191, point 2).</summary>
+    [Fact]
+    public void Greatest_TheHubHasGivenSomeAndNamedAnother_IsTheGreatestOfThoseThatItHasGiven()
+    {
+        _start.Begin(Range(1, 9, 9));
+        _start.Greatest.ShouldBeNull();
+
+        _start.PassOver(Event(4, 5));
+        _start.PassOver(Event(7, 6));
+        _start.PassOver(Event(7, 7));
+        _start.PassOver(Event(6, 8));
+
+        _start.Greatest.ShouldBe(At(7, 6));
+    }
+
+    /// <summary>The files' first event of the read is 7, and a lower one comes behind it: their numbers have gone back. An event of the hub with that very number says nothing of what is missing in front, like a later one.</summary>
+    [Theory]
+    [InlineData(6, 7)]
+    [InlineData(7, 0)]
+    [InlineData(8, 0)]
+    public void Join_TheNumbersGoBackAtTheFirstEvent_OnlyALowerEventOfTheHubTellsThePlace(long named, long place)
+    {
+        _start.Join(Event(10, 9), first: 7);
+
+        _start.Begin(Range(1, named, 9));
+
+        _start.Place.ShouldBe(place);
+    }
+
     [Fact]
     public void Begin_APartitionWithoutAnEvent_IsAtItsBeginning()
     {

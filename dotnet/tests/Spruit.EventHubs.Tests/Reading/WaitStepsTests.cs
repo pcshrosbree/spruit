@@ -12,21 +12,21 @@ public sealed class WaitStepsTests
 
     private static TimeSpan Seconds(double seconds) => TimeSpan.FromSeconds(seconds);
 
-    private static EventPosition At(long number) => new(number, DateTimeOffset.UnixEpoch.AddSeconds(number));
+    private static KnownEvent At(long number) => new(number, DateTimeOffset.UnixEpoch.AddSeconds(number));
 
     /// <summary>The files have run out, and a first listing has brought nothing.</summary>
-    private static WaitSteps AtTheEnd()
+    private static WaitSteps AtTheEnd(RememberedEvents? remembered = null)
     {
-        WaitSteps steps = new(s_times);
+        WaitSteps steps = new(s_times, remembered ?? new RememberedEvents());
         steps.Step.ShouldBe(WaitStep.List);
         steps.NothingNew();
         steps.Step.ShouldBe(WaitStep.Check);
         return steps;
     }
 
-    private static WaitSteps AfterACheckThatFound(long later)
+    private static WaitSteps AfterACheckThatFound(long later, RememberedEvents? remembered = null)
     {
-        WaitSteps steps = AtTheEnd();
+        WaitSteps steps = AtTheEnd(remembered);
         steps.FoundLater(At(later));
         return steps;
     }
@@ -54,7 +54,7 @@ public sealed class WaitStepsTests
     }
 
     [Fact]
-    public void NothingNew_AtTheEndOfTheFiles_IsFollowedByACheckAtOnce() => AtTheEnd().Remembered.ShouldBeNull();
+    public void NothingNew_AtTheEndOfTheFiles_IsFollowedByACheckAtOnce() => AtTheEnd().Step.ShouldBe(WaitStep.Check);
 
     [Fact]
     public void FoundLater_AnEventIsRemembered_ListsAndNeverChecks()
@@ -67,86 +67,89 @@ public sealed class WaitStepsTests
         ShouldWait(steps, 10);
     }
 
-    /// <summary>The read has been live since the first of the two was found, and is back in the files. The lower one is due first (ITEM-18, "A lost place").</summary>
+    /// <summary>At the start, nobody asked the hub for the files' last event. So what it has shown there, or only named, holds back no check, until a check has found a later event itself.</summary>
     [Theory]
-    [InlineData(5, 7)]
-    [InlineData(7, 5)]
-    public void FoundLater_OneIsStillRemembered_KeepsTheLower(long first, long second)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NothingNew_TheHubHasShownALaterEvent_HoldsBackNoCheckUntilOneHasFoundIt(bool isNamed)
     {
-        WaitSteps steps = AfterACheckThatFound(first);
-        steps.WentLive();
-
-        steps.FoundLater(At(second));
-
-        steps.Remembered.ShouldBe(At(5));
-    }
-
-    /// <summary>The search for an offset didn't ask for the files' last event. So what it met holds back no check, until a check has found a later event itself.</summary>
-    [Fact]
-    public void Met_InTheSearchForAnOffset_HoldsBackNoCheckUntilOneHasFoundALaterEvent()
-    {
-        WaitSteps steps = new(s_times);
-        steps.Met(At(5));
+        RememberedEvents remembered = new();
+        WaitSteps steps = new(s_times, remembered);
+        Show(remembered, isNamed);
         steps.NothingNew();
-        (steps.Step, steps.Searched).ShouldBe((WaitStep.Check, At(5)));
+        steps.Step.ShouldBe(WaitStep.Check);
 
         steps.FoundNothing(isAway: false);
         WaitWithListings(steps, 2);
         ShouldWait(steps, 5);
         steps.Passed(Seconds(5), isWaiting: true);
-        (steps.Step, steps.Searched).ShouldBe((WaitStep.Check, At(5)));
+        steps.Step.ShouldBe(WaitStep.Check);
 
         steps.FoundLater(At(5));
         steps.Step.ShouldBe(WaitStep.Wait);
     }
 
-    /// <summary>The search met event 5, and a check found another one. Each of the two is forgotten by itself, once the read has come to it.</summary>
-    [Theory]
-    [InlineData(4)]
-    [InlineData(6)]
-    public void Given_ACheckHasFoundAnotherEventThanTheSearch_ForgetsEachWhenItIsReached(long found)
+    private static void Show(RememberedEvents remembered, bool isNamed)
     {
-        WaitSteps steps = new(s_times);
-        steps.Met(At(5));
-        steps.NothingNew();
-        steps.FoundLater(At(found));
-        (steps.Searched, steps.Remembered).ShouldBe((At(5), At(found)));
-
-        steps.Given(Math.Min(5, found));
-        (steps.Searched, steps.Remembered).ShouldBe(found == 4 ? (At(5), null) : (null, At(6)));
-
-        steps.Given(6);
-        (steps.Searched, steps.Remembered).ShouldBe((null, null));
+        if (isNamed)
+        {
+            remembered.Named(default(KnownEvents).With(At(5)));
+        }
+        else
+        {
+            remembered.Saw(At(5));
+        }
     }
 
-    /// <summary>What the search met shows that the hub is ahead. So the silence of the files counts, also if no check ever gets an answer.</summary>
-    [Fact]
-    public void Passed_OnlyTheSearchHasMetALaterEvent_IsSilence()
+    /// <summary>What the hub has shown or named shows that it is ahead. So the silence of the files counts, also if no check ever gets an answer. An event of the files says nothing of the hub.</summary>
+    [Theory]
+    [InlineData("shown", true)]
+    [InlineData("named", true)]
+    [InlineData("in the files", false)]
+    public void Passed_OnlyOneLaterEventIsKnown_IsSilenceIfTheHubHasIt(string how, bool switches)
     {
-        WaitSteps steps = new(s_times with { Silence = Seconds(14) });
-        steps.Met(At(5));
+        RememberedEvents remembered = new();
+        WaitSteps steps = new(s_times with { Silence = Seconds(14) }, remembered);
+        if (how is "in the files")
+        {
+            remembered.InFiles(At(5));
+        }
+        else
+        {
+            Show(remembered, how is "named");
+        }
         steps.NothingNew();
         steps.FoundNothing(isAway: false);
 
         WaitWithListings(steps, 1);
-        ShouldWait(steps, 4);
+        ShouldWait(steps, switches ? 4 : 10);
         steps.Passed(Seconds(4), isWaiting: true);
-        steps.NothingNew();
+        if (switches)
+        {
+            steps.NothingNew();
+        }
 
-        steps.Step.ShouldBe(WaitStep.Switch);
+        steps.Step.ShouldBe(switches ? WaitStep.Switch : WaitStep.Wait);
     }
 
-    /// <summary>A hub that disagrees doesn't order its events among those of the read, so what the search met there counts no longer.</summary>
+    /// <summary>A hub that disagrees doesn't order its events among those of the read, so what it has shown counts no longer. What the files have shown does.</summary>
     [Fact]
-    public void FoundAnother_AfterTheSearchHasMetAnEvent_ForgetsIt()
+    public void FoundAnother_EventsAreRemembered_ForgetsThoseOfTheHub()
     {
-        WaitSteps steps = new(s_times);
-        steps.Met(At(5));
+        RememberedEvents remembered = new();
+        WaitSteps steps = new(s_times, remembered);
+        remembered.Saw(At(5));
+        steps.BroughtLater(At(6));
+        remembered.InFiles(At(9));
         steps.NothingNew();
 
         steps.FoundAnother();
+        // Nothing of the hub is remembered as long as it disagrees.
+        steps.BroughtLater(At(7));
 
-        steps.Searched.ShouldBeNull();
+        remembered.IsHubAhead.ShouldBeFalse();
+        remembered.IsDueBefore(new EventPosition(8, DateTimeOffset.UnixEpoch)).ShouldBeFalse();
+        remembered.IsDueBefore(new EventPosition(10, DateTimeOffset.UnixEpoch)).ShouldBeTrue();
     }
 
     [Fact]
@@ -182,14 +185,16 @@ public sealed class WaitStepsTests
     [InlineData(6, false)]
     public void Given_EventsOfANewFile_AreCheckedInTheHubOnceTheRememberedOneIsReached(long last, bool isStillAhead)
     {
-        WaitSteps steps = AfterACheckThatFound(5);
+        RememberedEvents remembered = new();
+        WaitSteps steps = AfterACheckThatFound(5, remembered);
         WaitWithListings(steps, 1);
 
+        remembered.Heard(last);
         steps.Given(last);
         steps.RanOut();
         steps.NothingNew();
 
-        steps.Remembered.ShouldBe(isStillAhead ? At(5) : null);
+        remembered.IsHubAhead.ShouldBe(isStillAhead);
         // No interval runs after a check that has found something later.
         steps.Step.ShouldBe(isStillAhead ? WaitStep.Wait : WaitStep.Check);
     }
@@ -229,7 +234,7 @@ public sealed class WaitStepsTests
     [Fact]
     public void Passed_TheSilenceEndsBetweenTwoListings_ListsAtOnce()
     {
-        WaitSteps steps = new(s_times with { Silence = Seconds(14) });
+        WaitSteps steps = new(s_times with { Silence = Seconds(14) }, new RememberedEvents());
         steps.NothingNew();
         steps.FoundLater(At(5));
 
@@ -246,7 +251,7 @@ public sealed class WaitStepsTests
     [Fact]
     public void Passed_DuringAListing_TheSilenceStandsStill()
     {
-        WaitSteps steps = new(s_times with { Silence = Seconds(11) });
+        WaitSteps steps = new(s_times with { Silence = Seconds(11) }, new RememberedEvents());
         steps.NothingNew();
         steps.FoundLater(At(5));
         steps.Passed(Seconds(10), isWaiting: true);
@@ -266,7 +271,7 @@ public sealed class WaitStepsTests
     [Fact]
     public void Passed_DuringACheck_TheSilenceStandsStill()
     {
-        WaitSteps steps = new(s_times with { Silence = Seconds(26) });
+        WaitSteps steps = new(s_times with { Silence = Seconds(26) }, new RememberedEvents());
         steps.NothingNew();
         DisagreeAhead(steps);
         WaitWithListings(steps, 2);
@@ -288,7 +293,7 @@ public sealed class WaitStepsTests
     [Fact]
     public void FoundNothing_BehindASlowCheck_RestsAndThenListsBeforeItChecksAgain()
     {
-        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(4) });
+        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(4) }, new RememberedEvents());
         steps.NothingNew();
         steps.Step.ShouldBe(WaitStep.Check);
         steps.Passed(Seconds(1_000), isWaiting: true);
@@ -406,7 +411,7 @@ public sealed class WaitStepsTests
     [InlineData(false)]
     public void Answered_TheHubDisagreesAndIsNotAhead_NeverSwitches(bool bringsAnother)
     {
-        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(10) });
+        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(10) }, new RememberedEvents());
         steps.NothingNew();
         steps.FoundAnother();
         for (int round = 0; round < 20; round++)
@@ -436,7 +441,7 @@ public sealed class WaitStepsTests
     [InlineData(false)]
     public void FoundNothing_NoFileComesForTheSilenceTime_SwitchesOnlyIfTheHubIsAway(bool isAway)
     {
-        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) });
+        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) }, new RememberedEvents());
         steps.NothingNew();
         steps.FoundNothing(isAway);
 
@@ -451,7 +456,7 @@ public sealed class WaitStepsTests
     [InlineData(false)]
     public void Given_TheHubHasShownALowerNumberSince_CountsUntilTheFilesHaveComeToTheHigherOne(bool byACheck)
     {
-        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) });
+        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) }, new RememberedEvents());
         steps.NothingNew();
         steps.FoundAnother();
         steps.Answered(9);
@@ -479,7 +484,7 @@ public sealed class WaitStepsTests
     [InlineData("live")]
     public void Passed_TheHubWasAwayAndIsBack_TheSilenceDoesNotCount(string then)
     {
-        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) });
+        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) }, new RememberedEvents());
         steps.NothingNew();
         if (then is "a later event, and the files have come to it")
         {
@@ -564,7 +569,7 @@ public sealed class WaitStepsTests
     [InlineData(5, false)]
     public void Given_TheHubDisagreedAndWasAhead_CountsUntilTheFilesHaveComeThatFar(long last, bool switches)
     {
-        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) });
+        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) }, new RememberedEvents());
         steps.NothingNew();
         DisagreeAhead(steps);
         steps.Passed(Seconds(10), isWaiting: true);
@@ -610,7 +615,8 @@ public sealed class WaitStepsTests
     [Fact]
     public void FoundLater_WhileTheHubDisagrees_IsNotRemembered()
     {
-        WaitSteps steps = AtTheEnd();
+        RememberedEvents remembered = new();
+        WaitSteps steps = AtTheEnd(remembered);
         steps.FoundAnother();
         steps.Answered(later: null);
         WaitWithListings(steps, 2);
@@ -619,7 +625,7 @@ public sealed class WaitStepsTests
 
         steps.FoundLater(At(5));
 
-        (steps.Remembered, steps.Disagrees).ShouldBe((null, true));
+        (remembered.IsHubAhead, steps.Disagrees).ShouldBe((false, true));
         ShouldWait(steps, 10);
         steps.Passed(Seconds(10), isWaiting: true);
         steps.NothingNew();
@@ -635,27 +641,11 @@ public sealed class WaitStepsTests
         steps.Step.ShouldBe(WaitStep.Switch);
     }
 
-    /// <summary>Two switches have been given up for a file, and each had brought an event. Both stand beside what the check has found, and each is forgotten once the read has come to it.</summary>
-    [Fact]
-    public void BroughtLater_TwoSwitchesHaveBroughtOne_KeepsBothBesideTheCheck()
-    {
-        WaitSteps steps = AfterACheckThatFound(5);
-
-        steps.BroughtLater(At(7));
-        steps.BroughtLater(At(9));
-
-        (steps.Remembered, steps.Brought.Lowest, steps.Brought.Highest).ShouldBe((At(5), At(7), At(9)));
-        steps.Heard(8);
-        steps.Brought.Lowest.ShouldBe(At(9));
-        steps.Heard(9);
-        steps.Brought.Lowest.ShouldBeNull();
-    }
-
     /// <summary>The hub was opened at the last event and gave a later one. So it no longer has the last one: no check is made, and the silence runs.</summary>
     [Fact]
     public void BroughtLater_TheReadIsAtTheEndAgain_ChecksNothingAndCountsTheSilence()
     {
-        WaitSteps steps = new(s_times);
+        WaitSteps steps = new(s_times, new RememberedEvents());
         steps.BroughtLater(At(7));
 
         steps.NothingNew();
@@ -665,19 +655,5 @@ public sealed class WaitStepsTests
         steps.Passed(Seconds(10), isWaiting: true);
         steps.NothingNew();
         steps.Step.ShouldBe(WaitStep.Switch);
-    }
-
-    /// <summary>A disagreement forgets it, and as long as that lasts, nothing is remembered.</summary>
-    [Fact]
-    public void FoundAnother_ASwitchHasBroughtOne_ForgetsItAndRemembersNoOther()
-    {
-        WaitSteps steps = AtTheEnd();
-        steps.BroughtLater(At(7));
-
-        steps.FoundAnother();
-        steps.Brought.Lowest.ShouldBeNull();
-        steps.BroughtLater(At(8));
-
-        steps.Brought.Lowest.ShouldBeNull();
     }
 }

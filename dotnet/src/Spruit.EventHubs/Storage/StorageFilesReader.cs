@@ -84,6 +84,9 @@ internal sealed class StorageFilesReader(
     /// </summary>
     public EventFields? LastBefore => _steps.LastPassed;
 
+    /// <inheritdoc cref="FilesSteps{TError}.GreatestPassed"/>
+    public EventPosition? GreatestBefore => _steps.GreatestPassed;
+
     /// <summary>How the search for a checkpoint's event has ended, from the first item on, also if that is an error. Null for the other starts.</summary>
     public CheckpointEnd? CheckpointEnd => _steps.CheckpointEnd;
 
@@ -93,6 +96,9 @@ internal sealed class StorageFilesReader(
         _steps.NextFault is { } fault
             ? FilesErrors.Of(fault, error: null, list[fault.File].Name, lastGiven: null)
             : null;
+
+    /// <inheritdoc cref="FilesSteps{TError}.Unusable"/>
+    public KnownEvent? Unusable => _steps.Unusable;
 
     /// <summary>The event at whose offset the read starts, or behind it. Null until it is found, and for the other starts.</summary>
     public EventFields? Found => _steps.Found;

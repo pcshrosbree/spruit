@@ -10,9 +10,10 @@ use tokio::task::unconstrained;
 use tokio::time::Instant;
 
 use super::hub_question::{AfterNoRange, HubQuestion, NoRange};
+use super::names::Names;
 use super::silence::newest_of;
 use super::steps::Known;
-use crate::event::position::EventPosition;
+use crate::partition::known_events::{KnownEvent, LowestAndHighest};
 use crate::question::PartitionRange;
 use crate::retry::clock::passes;
 
@@ -33,6 +34,9 @@ pub(super) struct JumpCheck {
     /// When it last turned out that nothing can be proven. A jump that brings no question doesn't change it.
     unproven_since: Option<Instant>,
     heard: Heard,
+    /// The oldest number and the newest event of the answer that `known` has come from. They count as named only once the messages in hand are through: the answer goes past
+    /// every jump among them, so it could push out the very event that a jump passes over.
+    settled_by: Option<(i64, KnownEvent)>,
     question: Option<RepeatedQuestion>,
 }
 
@@ -43,9 +47,8 @@ pub(crate) struct Heard {
     greatest_newest: Option<i64>,
     /// Only events behind this number are still to come. `None` if all are.
     behind: Option<i64>,
-    /// Of those that an answer has named as the newest one. What lies between the two is forgotten.
-    lowest_to_come: Option<EventPosition>,
-    highest_to_come: Option<EventPosition>,
+    /// Of the events that answers have named, as the newest one or the oldest.
+    to_come: Names,
 }
 
 impl Heard {
@@ -59,55 +62,71 @@ impl Heard {
         self.greatest_newest
     }
 
-    /// The stream goes on behind this number.
-    pub(crate) fn goes_on_behind(&mut self, number: i64) {
-        self.behind = Some(number);
-        let is_ahead = |event: &EventPosition| event.sequence_number > number;
-        self.highest_to_come = self.highest_to_come.filter(is_ahead);
-        self.lowest_to_come = (self.lowest_to_come.filter(is_ahead)).or(self.highest_to_come);
+    /// The hub has said nothing yet that counts for a stream that has begun.
+    pub(crate) fn nothing_since_the_stream_began() -> Self {
+        let mut heard = Self::default();
+        heard.to_come.goes_on_behind(i64::MIN);
+        heard
     }
 
-    /// The lowest and the highest event that are still to come and that the hub has named. They exist, whatever a later answer says.
-    pub(crate) fn still_to_come(self) -> impl Iterator<Item = EventPosition> {
-        [self.lowest_to_come, self.highest_to_come]
-            .into_iter()
-            .flatten()
+    /// Nothing up to this number is to come, and the stream hasn't given an event yet.
+    pub(crate) fn starts_behind(&mut self, number: i64) {
+        self.behind = Some(number);
+        self.to_come.lets_go_up_to(number);
+    }
+
+    /// The stream goes on behind this number: that of the last event that it has given, or of the one from which it goes on.
+    pub(crate) fn goes_on_behind(&mut self, number: i64) {
+        self.behind = Some(number);
+        self.to_come.goes_on_behind(number);
+    }
+
+    /// Whether the stream has given an event, or goes on from one.
+    pub(crate) fn has_begun(&self) -> bool {
+        self.to_come.has_begun()
+    }
+
+    /// The events that are still to come and that the hub has named, the lowest one and the highest. They exist, whatever a later answer says. They count only once the stream
+    /// has begun.
+    pub(crate) fn still_to_come(&self) -> LowestAndHighest {
+        self.to_come.lowest_and_highest()
     }
 
     /// Gives the number of the newest event, if there has been one.
     ///
-    /// This comes before a look can refute the answer (decision 0188, point 2). Only a start at a time has such looks, and it reads the hub alone, so it needs none of the
-    /// events that are to come. In a read that also goes on in files, a refuted one may not stay among them.
+    /// This comes before a look can refute the answer (decision 0188, point 2). Only a start at a time has such looks, and once it is over, only what it has let count
+    /// stays.
     pub(super) fn takes(&mut self, range: &PartitionRange) -> Option<i64> {
-        let PartitionRange::HadEvents { oldest, newest, .. } = range else {
-            return None;
-        };
-        self.has_named(*oldest, *newest);
-        if let Some(named) = newest_of(range)
-            && self.behind.is_none_or(|behind| *newest > behind)
-        {
-            let is_lower = |event: EventPosition| *newest < event.sequence_number;
-            let is_higher = |event: EventPosition| *newest > event.sequence_number;
-            if self.lowest_to_come.is_none_or(is_lower) {
-                self.lowest_to_come = Some(named);
-            }
-            if self.highest_to_come.is_none_or(is_higher) {
-                self.highest_to_come = Some(named);
-            }
-        }
-        Some(*newest)
+        let (oldest, newest) = named_by(range)?;
+        self.has_named(oldest, newest);
+        Some(newest.number())
     }
 
-    /// The numbers alone, for a jump. Without its time, no event is known that a read of files could be held to.
-    pub(super) fn has_named(&mut self, oldest: i64, newest: i64) {
+    /// An answer gives no time of the oldest event. If it names one number as both, that is one event.
+    pub(super) fn has_named(&mut self, oldest: i64, newest: KnownEvent) {
         self.greatest_oldest = self.greatest_oldest.max(Some(oldest));
-        self.greatest_newest = self.greatest_newest.max(Some(newest));
+        self.greatest_newest = self.greatest_newest.max(Some(newest.number()));
+        let oldest = (oldest != newest.number()).then_some(KnownEvent::Number(oldest));
+        for event in oldest.into_iter().chain([newest]) {
+            if self.behind.is_none_or(|behind| event.number() > behind) {
+                self.to_come.adds(event);
+            }
+        }
     }
 
     /// Within one history the oldest number never falls, so a lower one is older.
     pub(super) fn oldest(self) -> Option<i64> {
         self.greatest_oldest
     }
+}
+
+/// The oldest number of an answer, and its newest event. `None` if the partition never had one.
+fn named_by(range: &PartitionRange) -> Option<(i64, KnownEvent)> {
+    let PartitionRange::HadEvents { oldest, newest, .. } = *range else {
+        return None;
+    };
+    let event = newest_of(range).map_or(KnownEvent::Number(newest), KnownEvent::Event);
+    Some((oldest, event))
 }
 
 impl JumpCheck {
@@ -117,6 +136,7 @@ impl JumpCheck {
             known: None,
             unproven_since: None,
             heard: Heard::default(),
+            settled_by: None,
             question: None,
         }
     }
@@ -126,9 +146,17 @@ impl JumpCheck {
         &mut self.heard
     }
 
-    /// More messages are about to come. An answer from before can't show that nothing is missing among them.
+    /// What the hub has named and is still to come. For the messages in hand, an answer that has settled a jump among them doesn't count yet.
+    pub(super) fn named(&self) -> LowestAndHighest {
+        self.heard.still_to_come()
+    }
+
+    /// More messages are about to come. An answer from before can't show that nothing is missing among them. But what it has named can be to come from here on.
     pub(super) fn forgets_the_answer(&mut self) {
         self.known = None;
+        if let Some((oldest, newest)) = self.settled_by.take() {
+            self.heard.has_named(oldest, newest);
+        }
     }
 
     /// Comes back once it is known what the jumps among the messages in hand mean. `greatest` gives the greatest number in hand.
@@ -156,14 +184,14 @@ impl JumpCheck {
             .await;
         self.question = None;
         let known = match outcome? {
-            Ok(Useful {
-                range: PartitionRange::HadEvents { oldest, .. },
-                named_before,
-            }) => Known::Answered {
-                oldest: self.heard.greatest_oldest.unwrap_or(oldest),
-                named_before,
-            },
-            Ok(_) | Err(_) => Known::NotProven,
+            Ok(Useful { range, before }) => named_by(&range).map_or(Known::NotProven, |named| {
+                self.settled_by = Some(named);
+                self.heard.to_come = Names::Begun(before);
+                Known::Answered {
+                    oldest: self.heard.greatest_oldest.unwrap_or(named.0),
+                }
+            }),
+            Err(_) => Known::NotProven,
         };
         if known == Known::NotProven {
             self.unproven_since = Some(Instant::now());
@@ -175,8 +203,8 @@ impl JumpCheck {
 /// An answer that helps.
 pub(crate) struct Useful {
     pub(crate) range: PartitionRange,
-    /// The greatest newest number of the answers before it.
-    named_before: Option<i64>,
+    /// What was still to come before it, of all that the hub had named.
+    before: LowestAndHighest,
 }
 
 /// Why there is no answer that helps.
@@ -287,19 +315,15 @@ impl RepeatedQuestion {
             self.answer = None;
             match answer {
                 Ok(range) => {
-                    // This answer goes past every jump, so it must not cover up what one before it has named inside.
-                    let named_before = heard.greatest_newest;
+                    let (before, greatest) = (heard.still_to_come(), heard.greatest_newest);
                     let newest = heard.takes(&range);
                     each(&range);
                     let helps = self.reach.is_none_or(|reach| {
                         // One that names less than an answer before it is older than that one.
-                        newest.is_some_and(|newest| newest >= reach && Some(newest) >= named_before)
+                        newest.is_some_and(|newest| newest >= reach && Some(newest) >= greatest)
                     });
                     if helps {
-                        return Ok(Ok(Useful {
-                            range,
-                            named_before,
-                        }));
+                        return Ok(Ok(Useful { range, before }));
                     }
                     self.so_far = NotUseful::TooOld;
                 }

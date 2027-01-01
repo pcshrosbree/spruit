@@ -13,8 +13,7 @@ use crate::live::live_read::{
     FirstAtTheOffset, HubMismatch, HubsWord, LiveRead, LiveReadError, OtherEvent,
 };
 use crate::partition::files_error::FilesError;
-use crate::partition::join::Known;
-use crate::partition::resume::{InTheFiles, Later, Reference, Side};
+use crate::partition::resume::{InTheFiles, Reference, Side};
 use crate::partition::{FilesRead, Gap, GapReason, Item};
 
 impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
@@ -59,6 +58,7 @@ where
         let position = event.position;
         match files.begins_where_the_hub_does(event, side) {
             Ok(InTheFiles::TheSame) => {
+                self.begins_behind(position, side);
                 let mut next = files.next();
                 // The offsets differ, so this comes before anything else, whichever source the next event is from.
                 if let Some(Ok(Item::Gap(gap))) = &next
@@ -91,12 +91,9 @@ where
                 self.phase = Phase::InTheHub(Box::new(hub));
             }
             Ok(InTheFiles::Nothing) => self.phase = Phase::InTheHub(Box::new(hub)),
-            Ok(InTheFiles::LaterOne(Later { number, place })) => {
-                // The stream may not go past it without it, also if the hub has skipped its number.
-                if let Ok(place) = place {
-                    hub.remembers(place);
-                }
-                self.is_known_from_the_start(number, place);
+            Ok(InTheFiles::LaterOne(known)) => {
+                // The stream doesn't go past it without a word, also if the hub has skipped its number.
+                hub.remembers(known);
                 self.phase = Phase::InTheHub(Box::new(hub));
             }
             Err(error) => self.fails(error),
@@ -127,6 +124,7 @@ where
                 return;
             }
         };
+        self.begins_behind(event.position, side);
         let next = files.next();
         if let Some(other) = other {
             let in_hand = match &next {
@@ -166,15 +164,11 @@ where
         side: Side,
         in_hand: Option<EventPosition>,
     ) -> Result<(), FilesError> {
-        let OtherEvent {
-            number,
-            place,
-            event,
-        } = other;
-        if number > begins.position.sequence_number {
-            self.is_known_from_the_start(number, place);
+        let OtherEvent { known, event } = other;
+        if known.number() > begins.position.sequence_number {
+            self.known.is_from_the_start(known);
         } else if let Some(found) = event
-            && number == begins.position.sequence_number
+            && known.number() == begins.position.sequence_number
             && found.position != begins.position
         {
             self.disagrees = Some(Box::new(HubMismatch {
@@ -187,16 +181,9 @@ where
         Ok(())
     }
 
-    /// The other source has this event behind the start.
-    fn is_known_from_the_start(
-        &mut self,
-        number: i64,
-        place: Result<EventPosition, impl Into<JoinedReadError>>,
-    ) {
-        match place {
-            Ok(place) => self.known.is_from_the_start(Known::Event(place), None),
-            Err(fault) => (self.known).is_from_the_start(Known::Number(number), Some(fault.into())),
-        }
+    /// The read begins in the files, with this event or right behind it. Behind it, it is the last known one (ITEM-16).
+    fn begins_behind(&mut self, event: EventPosition, side: Side) {
+        self.last_known = matches!(side, Side::After { .. }).then_some(event);
     }
 }
 

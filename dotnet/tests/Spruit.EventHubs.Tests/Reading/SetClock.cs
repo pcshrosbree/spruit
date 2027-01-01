@@ -34,6 +34,18 @@ internal sealed class SetClock : TimeProvider
         }
     }
 
+    /// <summary>So long it is until the last timer runs. Null if none waits.</summary>
+    public TimeSpan? Last
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _timers.Count > 0 ? _timers.Max(static timer => timer.Due) - _now : null;
+            }
+        }
+    }
+
     /// <summary>Whether a timer waits for this moment.</summary>
     public bool WaitsFor(TimeSpan moment) => TimersFor(moment) > 0;
 
@@ -43,6 +55,24 @@ internal sealed class SetClock : TimeProvider
         lock (_gate)
         {
             return _timers.Exists(timer => timer.Due <= moment);
+        }
+    }
+
+    /// <summary>How many timers run at this moment or before it.</summary>
+    public int TimersUntil(TimeSpan moment)
+    {
+        lock (_gate)
+        {
+            return _timers.Count(timer => timer.Due <= moment);
+        }
+    }
+
+    /// <summary>Whether a timer runs at this moment or before it that was made after the first so many.</summary>
+    public bool HasNewUntil(TimeSpan moment, int made)
+    {
+        lock (_gate)
+        {
+            return _timers.Exists(timer => timer.Number > made && timer.Due <= moment);
         }
     }
 
@@ -127,9 +157,10 @@ internal sealed class SetClock : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         bool fails;
+        int number;
         lock (_gate)
         {
-            Made++;
+            number = ++Made;
             Limits.Add(dueTime);
             fails = Made == FailsAt;
         }
@@ -138,7 +169,7 @@ internal sealed class SetClock : TimeProvider
             OnFails?.Invoke();
             throw new InvalidOperationException(NoTimer);
         }
-        SetTimer timer = new(this, () => callback(state));
+        SetTimer timer = new(this, number, () => callback(state));
         timer.Change(dueTime, period);
         return timer;
     }
@@ -179,8 +210,10 @@ internal sealed class SetClock : TimeProvider
         }
     }
 
-    private sealed class SetTimer(SetClock clock, Action run) : ITimer
+    private sealed class SetTimer(SetClock clock, int number, Action run) : ITimer
     {
+        public int Number => number;
+
         public TimeSpan Due { get; private set; }
 
         public void Run() => run();

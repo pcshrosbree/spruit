@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at the number 6. The file holds 3, 7, 9 and 10 in one block. The hub comes as far as 10 only later, so its first two answers count as none, and the reader asks again. They name 7, and then 8. The third answer names 9 and 10, since the hub has removed what was before 9. It has nothing in front of 7, so the read begins in the file. Before the read has begun, the reader keeps each event that the hub has named. So it still knows of 8. The file goes from 7 to 9, and a gap item comes before 9. Behind 10, the read goes live.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Keeps only the lowest and the highest of all the events that the hub has named, and forgets 8 between 7 and 10",
+    "Forgets what an answer has named that counts as none",
+    "Gives start-unavailable, although the file holds an event before the number",
+    "Ends with position-mismatch after the first answer"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 6},
+  "first_checkpoint": {"at_event": {"seq": 7, "offset": "4880", "enqueued": "2026-12-17T09:00:07.049Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [7, 7], "last_given": 7},
+  "steps": [{"arrives": 8}, {"arrives": 10, "ages_out": 8}],
+  "lines_at_rest": [0, 0, 5]
+}

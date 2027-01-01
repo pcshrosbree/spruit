@@ -225,6 +225,7 @@ public sealed class LiveCaseTests
         long newest = question.GetProperty("hub").GetProperty("last_given").GetInt64();
         hub.Partition().Arrive([.. events.Where(one => one.Number <= newest)]);
         hub.Partition().AgeOut(holds.ValueKind is JsonValueKind.Null ? newest : holds[0].GetInt64() - 1);
+        hub.Partition().Brings = NumberIn(question.GetProperty("hub"), "brings");
         ReceiverRequest request = new(
             "example.servicebus.windows.net",
             "hub",
@@ -289,7 +290,7 @@ public sealed class LiveCaseTests
                 }
                 else
                 {
-                    hub.Partition().ArriveAndAgeOut(gone, next);
+                    hub.Partition().Step(gone, NumberIn(step, "loses"), NumberIn(step, "brings"), next);
                     await hasArrived();
                 }
             }
@@ -362,6 +363,10 @@ public sealed class LiveCaseTests
         Task WaitsForAsync(TimeSpan left) =>
             SignInStage.UntilAsync(() => clock.WaitsFor(Now() + left) || reading.IsCompleted);
     }
+
+    /// <summary>A number that a case or a step can have. Null if it doesn't have it.</summary>
+    internal static long? NumberIn(JsonElement from, string name) =>
+        from.TryGetProperty(name, out JsonElement number) ? number.GetInt64() : null;
 
     /// <summary>The step names nothing but events that the hub removes.</summary>
     private static bool IsAgeing(JsonElement step, out long upTo)
@@ -477,6 +482,7 @@ public sealed class LiveCaseTests
             {
                 GapReason.LivePositionMissing => "live-position-missing",
                 GapReason.FilesPositionMissing => "files-position-missing",
+                GapReason.FilesContinuityUnproven => "files-continuity-unproven",
                 GapReason.LiveContinuityUnproven => "live-continuity-unproven",
                 GapReason.EventUnreadable => "event-unreadable",
                 GapReason.PositionUnproven => "position-unproven",

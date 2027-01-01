@@ -109,6 +109,23 @@ public sealed class PartitionReaderTests
         );
     }
 
+    /// <summary>The read is about to go past an event that it knows of. It says so first, and goes on.</summary>
+    /// <param name="reader">The reader.</param>
+    /// <param name="origin">Where the events come from.</param>
+    /// <param name="last">The last event that has come out.</param>
+    /// <param name="behind">What comes out next, behind the gap item.</param>
+    internal static async Task ShouldTellAsync(
+        PartitionReader reader,
+        ReadOrigin origin,
+        long last,
+        params long[] behind
+    )
+    {
+        (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+        reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(last), Position(behind[0])));
+        await ShouldGiveAsync(reader, origin, behind);
+    }
+
     /// <summary>The read ends with a failure, and each further call gives the same one.</summary>
     internal static async Task<PartitionFailure> ShouldFailAsync(PartitionReader reader)
     {
@@ -396,29 +413,30 @@ public sealed class PartitionReaderTests
     /// ends before: nothing of that batch comes out.
     /// </summary>
     [Theory]
-    [InlineData("1 2 | 4 6", 5L)]
-    [InlineData("1 2 | 4 5@1 6", 5L)]
-    [InlineData("1 2 | 4 | 6", 5L)]
-    public async Task ReadAsync_TheFilesGoPastAnEventOfTheHub_EndsWithAnErrorBeforeIt(string sketch, long seen)
+    [InlineData("1 2 | 4 6", new long[] { 6 })]
+    [InlineData("1 2 | 4 5@1 6", new long[] { 5, 6 })]
+    [InlineData("1 2 | 4 | 6", new long[] { 6 })]
+    public async Task ReadAsync_TheFilesGoPastAnEventOfTheHub_SaysSoInFrontOfTheNextOne(string sketch, long[] behind)
     {
-        HubStandIn hub = HubWith(Held(seen), Held(6));
-        List<long> numbers = [];
+        HubStandIn hub = HubWith(Held(5), Held(6));
 
         await JoinAsync(EntriesOf(sketch), hub, async reader =>
         {
-            PartitionItem item;
-            while ((item = await reader.ReadAsync()) is PartitionItem.Events && numbers.Count < 10)
-            {
-                numbers.AddRange(reader.Events.Select(one => one.SequenceNumber));
-            }
-            item.ShouldBe(PartitionItem.Failed);
-            long last = numbers[^1];
-            (await ShouldFailAsync(reader)).ShouldBe(
-                new PartitionFailure { Missed = Position(seen), LastSequenceNumber = last }
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 4);
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+            Gap told = reader.Gap;
+            await ShouldGiveAsync(reader, ReadOrigin.Files, behind);
+            EventHubsEvent next = reader.Events[0];
+            told.ShouldBe(
+                new Gap(
+                    GapReason.KnownEventMissing,
+                    Position(4),
+                    new EventPosition(next.SequenceNumber, next.EnqueuedTime)
+                )
             );
         });
 
-        numbers.ShouldBe(sketch.Count('|') == 2 ? [1, 2, 4] : [1, 2]);
         hub.Openings.Count.ShouldBe(1);
     }
 
@@ -449,7 +467,7 @@ public sealed class PartitionReaderTests
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
             (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
-            reader.Gap.ShouldBe(new Gap(GapReason.FilesContinuityUnproven, Position(2), Position(4)));
+            reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(2), Position(4)));
             await ShouldGiveAsync(reader, ReadOrigin.Files, 4);
             await ShouldSwitchAsync(reader, 4);
             await ShouldGiveAsync(reader, ReadOrigin.Live, 5);
@@ -466,7 +484,8 @@ public sealed class PartitionReaderTests
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
             (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(5));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 4);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 4, 6);
         });
     }
 
@@ -476,7 +495,7 @@ public sealed class PartitionReaderTests
     [InlineData(false, true, true)]
     [InlineData(true, false, false)]
     [InlineData(true, true, false)]
-    public async Task ReadAsync_TheHubGoesPastTheFilesFirstEvent_EndsWithAnErrorBeforeIt(
+    public async Task ReadAsync_TheHubGoesPastTheFilesFirstEvent_SaysSoInFrontOfTheNextOne(
         bool hasIt,
         bool isUnreadable,
         bool isMissed
@@ -498,9 +517,8 @@ public sealed class PartitionReaderTests
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 1);
                 if (isMissed)
                 {
-                    PartitionFailure failure = await ShouldFailAsync(reader);
-                    failure.ShouldBe(new PartitionFailure { Missed = Position(3), LastSequenceNumber = 1 });
-                    return;
+                    (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+                    reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(1), Position(4)));
                 }
                 (await reader.ReadAsync()).ShouldBe(isUnreadable ? PartitionItem.Gap : PartitionItem.Events);
                 reader.Close();
@@ -612,9 +630,9 @@ public sealed class PartitionReaderTests
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 1);
                 if (isMissed)
                 {
-                    (await ShouldFailAsync(reader)).ShouldBe(
-                        new PartitionFailure { Missed = Position(3), LastSequenceNumber = 1 }
-                    );
+                    (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+                    reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(1), Position(number, later)));
+                    await ShouldGiveAsync(reader, ReadOrigin.Live, number);
                     return;
                 }
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 3);

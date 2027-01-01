@@ -1,0 +1,19 @@
+{
+  "about": "The read starts at the number 6. The file holds 10 alone. The hub comes as far as that only later, so its first two answers count as none, and the reader asks again. They name 6 and then 7 as the newest event. Before the third answer, the hub loses event 7 alone, as after compaction. It still holds 5 and 6. So the read begins in the hub with 6, in front of the file's 10. Before that, the reader keeps each event that the hub has named, so it still knows of 7. The next event of the hub is 8. The hub still holds 6, but it has named 7, which lies between the two. So the read has lost its place, and a gap item comes before 8. The file has nothing in front of 8 either, so the read stays live.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Keeps only the lowest and the highest of all the events that the hub has named, and forgets 7 between 6 and 10",
+    "Forgets the named events up to the file's first one too early, and goes from 6 to 8 without a gap item",
+    "Forgets what an answer has named that counts as none",
+    "Goes by the hub's oldest number alone",
+    "Begins with the file's event 10"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 6},
+  "first_checkpoint": {"at_event": {"seq": 6, "offset": "4768", "enqueued": "2026-12-17T09:00:06.042Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 6], "last_given": 6},
+  "steps": [{"arrives": 7}, {"arrives": 10, "loses": 7}],
+  "lines_at_rest": [0, 0, 5]
+}

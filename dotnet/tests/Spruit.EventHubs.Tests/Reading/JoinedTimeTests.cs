@@ -220,8 +220,8 @@ public sealed class JoinedTimeTests
         {
             (await AskedAgainAfterAsync(stage, reader, question, 1)).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
             reader.Gap.ShouldBe(Missing(from: 3, next: 7));
-            (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed);
-            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+            await PartitionReaderTests.ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9, 10);
         });
     }
 
@@ -247,8 +247,8 @@ public sealed class JoinedTimeTests
                 $"{reader.Failure}"
             );
             reader.Gap.ShouldBe(Missing(from, next: 7));
-            (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed);
-            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+            await PartitionReaderTests.ShouldGiveAsync(reader, ReadOrigin.Files, 7);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 7, 9, 10);
         });
     }
 
@@ -344,6 +344,17 @@ public sealed class JoinedTimeTests
 
         await stage.PlayAsync(At(5), async reader =>
         {
+            if (files[0] is "5@4000")
+            {
+                // The files have another event 5, from a second and a half before the read's first one.
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 4);
+                (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+                reader.Gap.ShouldBe(
+                    new Gap(GapReason.KnownEventMissing, Position(4, later: 1_500), Position(5, later: 600))
+                );
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 5, 6, 7);
+                return;
+            }
             await ShouldGiveAsync(reader, ReadOrigin.Live, 4, 5, 6, 7);
         });
     }
@@ -395,6 +406,7 @@ public sealed class JoinedTimeTests
         await stage.PlayAsync(At(5), async reader =>
         {
             await ShouldGiveAsync(reader, ReadOrigin.Live, 4);
+            stage.Hub.Questions.ShouldBe(1, "the files' 3 has told the place, so nothing can be missing in front of 4");
         });
     }
 

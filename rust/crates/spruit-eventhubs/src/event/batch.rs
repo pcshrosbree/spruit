@@ -10,6 +10,8 @@ use super::rows::{DroppedKey, DroppedRow, EventRow, Meaning, PartitionKey, Range
 use super::{DroppedPlace, EventHubsEvent, text, time};
 use crate::Timestamp;
 use crate::capture::PropertyValue;
+#[cfg(feature = "storage")]
+use crate::capture::batch::copied_rows;
 use crate::capture::batch::{Batch, BatchError, Event as StoredEvent, push_row};
 
 pub(crate) const ENQUEUED_TIME: &str = "x-opt-enqueued-time";
@@ -197,10 +199,31 @@ impl EventBatch {
         Ok(())
     }
 
-    /// Leaves only so many of its events, from the first one on.
+    /// Leaves only so many of its events, from the first one on, and gives the others as a batch of their own. Both have all stored values, so this copies them.
+    ///
+    /// # Errors
+    ///
+    /// There is no memory for the others. This batch is cut all the same.
     #[cfg(feature = "storage")]
-    pub(crate) fn cut_to(&mut self, count: usize) {
+    pub(crate) fn split_off(&mut self, count: usize) -> Result<Self, BatchError> {
+        let others = self.copied_from(count);
         self.rows.events.truncate(count);
+        others
+    }
+
+    #[cfg(feature = "storage")]
+    fn copied_from(&self, count: usize) -> Result<Self, BatchError> {
+        let events = self.rows.events.get(count..).unwrap_or_default();
+        Ok(Self {
+            stored: self.stored.copied()?,
+            first: self.first.saturating_add(count),
+            rows: Rows {
+                events: copied_rows(events)?,
+                system: copied_rows(&self.rows.system)?,
+                properties: copied_rows(&self.rows.properties)?,
+                dropped: copied_rows(&self.rows.dropped)?,
+            },
+        })
     }
 
     pub(crate) fn is_empty(&self) -> bool {

@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::time;
 
+use super::joined_number_tests::{another_without_an_offset, without_a_time};
 use super::made_files::FileMaker;
 use super::shelf::Shelf;
 use super::{EventPosition, Files, Timestamp, start_of};
@@ -31,7 +32,7 @@ use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
 use crate::live::tests::strategies::{Call, Noting, asking, at_once, silence, usual};
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::files_error::FilesError;
-use crate::partition::join::{Beginning, Known, Remembered, beginning};
+use crate::partition::join::{Beginning, beginning};
 use crate::partition::joined_read::{
     JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
 };
@@ -39,7 +40,7 @@ use crate::partition::listed_file::ListedFile;
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::Reference;
 use crate::partition::search::Start;
-use crate::partition::{FilesRead, GapReason};
+use crate::partition::{FilesRead, Gap, GapReason};
 
 const BOTH_WAYS: [HandsOver; 2] = [HandsOver::One, HandsOver::All];
 const ANSWER_TIME: Duration = Duration::from_secs(10);
@@ -90,61 +91,6 @@ fn a_read_begins_at_the_lowest_number_that_either_source_holds() {
     }
 }
 
-#[test]
-fn the_stream_does_not_go_past_the_remembered_event_without_it() {
-    let remembered = at(5, 50);
-    for (events, expected) in [
-        (vec![at(4, 40), remembered, at(6, 60)], Ok(())),
-        (vec![at(4, 40), at(6, 60)], Err(Known::Event(remembered))),
-        // Another event under its number is not that event.
-        (vec![at(5, 51)], Err(Known::Event(remembered))),
-        (vec![at(4, 50)], Ok(())),
-    ] {
-        let mut rules = Remembered::of(Known::Event(remembered));
-        let outcome = events.iter().try_for_each(|event| rules.meets(*event));
-        assert_eq!(outcome, expected, "{events:?}");
-    }
-    assert_eq!(Remembered::default().meets(remembered), Ok(()));
-}
-
-/// An item has said that all has gone up to the next event, whichever that is. It says nothing about what lies behind that one.
-#[test]
-fn a_covered_remembered_event_may_be_passed_once() {
-    let remembered = at(5, 50);
-    for (events, expected) in [
-        (vec![at(6, 60)], Ok(())),
-        (vec![at(6, 60), at(7, 70)], Ok(())),
-        (vec![remembered], Ok(())),
-        (vec![at(5, 51)], Err(Known::Event(remembered))),
-        (vec![at(4, 40), at(6, 60)], Err(Known::Event(remembered))),
-    ] {
-        let mut rules = Remembered::of(Known::Event(remembered));
-        rules.is_covered();
-        let outcome = events.iter().try_for_each(|event| rules.meets(*event));
-        assert_eq!(outcome, expected, "{events:?}");
-    }
-}
-
-/// Without a usable time, any event under the number counts as that one.
-#[test]
-fn an_event_can_be_remembered_by_its_number_alone() {
-    let missed = Err(Known::Number(5));
-    for (is_covered, events, expected) in [
-        (false, vec![at(4, 40), at(5, 51), at(6, 60)], Ok(())),
-        (false, vec![at(4, 40), at(6, 60)], missed),
-        (true, vec![at(6, 60)], Ok(())),
-        (true, vec![at(4, 40), at(6, 60)], missed),
-    ] {
-        let mut rules = Remembered::of(Known::Number(5));
-        assert_eq!(rules.event(), None);
-        if is_covered {
-            rules.is_covered();
-        }
-        let outcome = events.iter().try_for_each(|event| rules.meets(*event));
-        assert_eq!(outcome, expected, "{events:?}");
-    }
-}
-
 /// The look at the hub has the answer time, and a silence that is over before that asks nothing (decision 0067, point 2).
 #[tokio::test(start_paused = true)]
 async fn no_silence_counts_while_the_read_only_looks_at_the_hub() {
@@ -175,7 +121,7 @@ async fn no_silence_counts_while_the_read_only_looks_at_the_hub() {
 /// The hub begins with 1 and the files with 3, so the read remembers 3. Then the hub removes all up to 5, and nothing follows for a while.
 #[tokio::test(start_paused = true)]
 async fn the_item_behind_a_silence_covers_the_remembered_event() {
-    for (next, expected) in [(6, "6l "), (3, "")] {
+    for (next, expected) in [(6, "6l "), (3, "known-event-missing 3l ")] {
         let hub = hub_with(HandsOver::All, [1]);
         let files = files_with(&[&[3]]);
         let listed = files.listed();
@@ -208,16 +154,15 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
                 None
             )
         );
-        // Another event under the remembered one's number has not gone. It is a different one.
+        // The item doesn't cover the remembered one if another event comes under its number.
         hub.gets(next, message_with(next, time_of(next) + 1, "another"));
         let (words, error) = all(&mut read);
-        assert_eq!((&*words, error.is_some()), (expected, next == 3));
+        assert_eq!((&*words, error.is_some()), (expected, false));
     }
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 30] = [
-    ("a-file-comes-behind-the-remembered-event", KNOWN_EVENT),
+const LEFT_OUT: [(&str, &str); 33] = [
     (
         "at-a-time-ahead-and-the-hub-has-another-newest-event",
         START,
@@ -227,6 +172,10 @@ const LEFT_OUT: [(&str, &str); 30] = [
     ("at-a-time-and-the-hub-begins-lower-and-later", START),
     (
         "at-a-time-and-the-hub-has-another-event-under-the-last-number",
+        START,
+    ),
+    (
+        "at-a-time-and-the-hub-lacks-an-event-from-just-before-it",
         START,
     ),
     ("at-a-time-and-the-hubs-clock-went-back", START),
@@ -244,24 +193,39 @@ const LEFT_OUT: [(&str, &str); 30] = [
     ("at-a-time-that-only-the-hub-reaches", START),
     ("at-a-time-that-only-the-hub-still-holds", START),
     ("at-a-time-when-the-hub-ends-inside-the-files-block", START),
-    ("at-an-offset-and-a-check-finds-another-event", KNOWN_EVENT),
     (
-        "at-an-offset-and-the-file-lacks-the-hubs-other-event",
-        KNOWN_EVENT,
+        "events-go-behind-the-files-and-a-file-holds-them",
+        LIVE_FIRST,
+    ),
+    (
+        "events-go-behind-the-files-and-the-next-file-lacks-them-too",
+        LIVE_FIRST,
     ),
     ("live-first-and-both-hold-the-start", LIVE_FIRST),
     ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
     ("newest-when-the-files-hold-events-too", START),
     (
+        "the-files-end-before-an-event-that-the-hub-never-gives",
+        LIVE_FIRST,
+    ),
+    (
+        "the-files-hold-an-event-that-the-hub-never-gives",
+        LIVE_FIRST,
+    ),
+    (
+        "the-hub-has-another-event-under-the-files-first-number",
+        WAY_BACK,
+    ),
+    (
         "the-link-breaks-and-the-files-are-of-an-older-hub",
         WAY_BACK,
     ),
     ("the-link-breaks-and-the-files-go-on-first", WAY_BACK),
-    ("the-link-breaks-and-the-files-have-begun-again", WAY_BACK),
     (
         "the-link-breaks-and-the-files-have-another-offset",
         WAY_BACK,
     ),
+    ("the-link-breaks-and-the-files-have-begun-again", WAY_BACK),
     (
         "the-link-breaks-and-the-files-hold-the-last-event",
         WAY_BACK,
@@ -273,7 +237,6 @@ const LEFT_OUT: [(&str, &str); 30] = [
     ),
 ];
 const START: &str = "it begins at no time, and not at the newest event";
-const KNOWN_EVENT: &str = "it ends with an error where the item known-event-missing is due";
 const LIVE_FIRST: &str = "it knows no read that is live first";
 const WAY_BACK: &str = "a live read doesn't go back to the files";
 
@@ -307,8 +270,7 @@ fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
         | JoinedReadError::NoAnswer { .. }
         | JoinedReadError::TwoEventsOneWithoutOffset { .. }
         | JoinedReadError::TwoHistories { .. }
-        | JoinedReadError::PastUnreadable
-        | JoinedReadError::WouldMiss { .. } => panic!("no case has this: {error}"),
+        | JoinedReadError::PastUnreadable => panic!("no case has this: {error}"),
     }
 }
 
@@ -489,7 +451,13 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
                 time::advance(ANSWER_TIME).await;
             }
             None if comes(step, folder, &shelf).await => {}
-            None => hub.does(step),
+            None => {
+                hub.does(step);
+                // Before the hub is opened, a start at a number asks how far it goes, once a second.
+                if step.get("arrives").is_some() && hub.stand_in.openings() == 0 {
+                    time::advance(Duration::from_secs(1)).await;
+                }
+            }
         }
         rests = takes(&mut read, asked, &mut lines);
     }
@@ -524,7 +492,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 56, "{played}");
+    assert!(played >= 59, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
@@ -809,30 +777,23 @@ async fn a_read_that_begins_in_the_hub_can_begin_with_an_event_that_cannot_be_re
     assert!(error.is_none());
 }
 
-fn misses(error: Option<&JoinedReadError>, number: i64, last: Option<i64>) -> bool {
-    matches!(error, Some(JoinedReadError::WouldMiss { missing, last_sequence_number })
-        if *missing == at(number, time_of(number)) && *last_sequence_number == last)
-}
-
-/// The events before the missing one come out, also those of the same block.
+/// The item stands right before the event that comes in place of the missing one, also in the middle of a block.
 #[tokio::test(start_paused = true)]
 async fn the_files_do_not_go_past_an_event_that_the_hub_has_shown() {
     let hub = hub_with(HandsOver::All, 4..8);
     for blocks in [&[&[1, 2, 3, 5, 6][..]][..], &[&[1, 2, 3], &[5, 6]]] {
         let (words, error) = with(&files_with(blocks), &hub, all);
-        let gap = if blocks.len() > 1 {
-            "files-continuity-unproven "
-        } else {
-            ""
-        };
-        assert_eq!(words, format!("1f 2f 3f {gap}"));
-        assert!(misses(error.as_ref(), 4, Some(3)));
+        // Between two files, one item stands for both matters.
+        let expected = "1f 2f 3f known-event-missing 5f 6f caught-up-at-6 7l ";
+        assert_eq!(words, expected);
+        assert!(error.is_none());
     }
     let another = json!([[3, time_of(3), "3"], [4, time_of(9), "4"]]);
     let files = made([json!({ "blocks": [another], "fault": null })]);
     let (words, error) = with(&files, &hub, all);
-    assert_eq!(words, "3f ");
-    assert!(misses(error.as_ref(), 4, Some(3)));
+    // Behind the files, the hub's event 4 is another one than theirs. So the check finds two histories.
+    assert_eq!(words, "3f known-event-missing 4f position-mismatch ");
+    assert!(error.is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -840,15 +801,14 @@ async fn the_hub_does_not_go_past_the_first_event_of_the_files() {
     for hands_over in BOTH_WAYS {
         let hub = hub_with(hands_over, [3, 4, 6]);
         let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
-        assert_eq!(words, "3l 4l ");
-        assert!(misses(error.as_ref(), 5, Some(4)));
-        assert_eq!(hub.still_open(), 0);
+        assert_eq!(words, "3l 4l known-event-missing 6l ");
+        assert!(error.is_none());
 
         let hub = hub_with(hands_over, [3]);
         hub.gets(6, unreadable(6));
         let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
-        assert_eq!(words, "3l ");
-        assert!(misses(error.as_ref(), 5, Some(3)));
+        assert_eq!(words, "3l known-event-missing event-unreadable ");
+        assert!(error.is_none());
     }
 }
 
@@ -870,6 +830,54 @@ async fn a_hub_that_lacks_the_last_event_is_read_once_the_files_have_been_silent
         assert_eq!(all(&mut read).0, "live-position-missing 6l ");
         // The first look, the check, and the switch.
         assert_eq!((hub.openings(), hub.still_open()), (3, 1));
+    }
+}
+
+/// The hub's first event can't be used, and the files hold the same one or an earlier one. The read begins there, and the hub's event is remembered. If it comes before the files'
+/// first one, or is another one under its number, its error ends the read.
+#[tokio::test(start_paused = true)]
+async fn the_files_are_enough_if_the_hubs_first_event_cannot_be_used() {
+    const MISSED: &str = "2f known-event-missing 4f caught-up-at-4 5l ";
+    for hands_over in BOTH_WAYS {
+        for (number, message, files, expected) in [
+            (
+                3,
+                without_an_offset(3),
+                vec![2, 3, 4],
+                "2f 3f 4f caught-up-at-4 5l ",
+            ),
+            (
+                3,
+                without_a_time(3),
+                vec![2, 3, 4],
+                "2f 3f 4f caught-up-at-4 5l ",
+            ),
+            (
+                3,
+                without_an_offset(3),
+                vec![3, 4],
+                "3f 4f caught-up-at-4 5l ",
+            ),
+            (3, without_a_time(3), vec![3, 4], "3f 4f caught-up-at-4 5l "),
+            // The files lack it.
+            (3, without_an_offset(3), vec![2, 4], MISSED),
+            (3, without_a_time(3), vec![2, 4], MISSED),
+            // Its error stands.
+            (2, without_an_offset(2), vec![3, 4], ""),
+            (2, without_a_time(2), vec![3, 4], ""),
+            (3, another_without_an_offset(3), vec![3, 4], ""),
+        ] {
+            let hub = hub_with(hands_over, []);
+            hub.gets(number, message);
+            gets(&hub, number + 1..6);
+            let (words, error) = with(&files_with(&[&files]), &hub, all);
+            assert_eq!(words, expected, "{number}, {files:?}");
+            let is_its_own = matches!(error, Some(JoinedReadError::Hub(LiveReadError::Message(_))));
+            assert_eq!(
+                (is_its_own, error.is_some()),
+                (words.is_empty(), words.is_empty())
+            );
+        }
     }
 }
 
@@ -1119,9 +1127,9 @@ async fn a_break_behind_the_switch_leaves_no_sign() {
     }
 }
 
-/// The stream ends with what it would miss, and no gap item comes before that, as at a jump.
+/// The item for the lost place covers the remembered event, and the read goes on.
 #[tokio::test(start_paused = true)]
-async fn a_lost_place_does_not_hide_the_remembered_event() {
+async fn the_item_for_a_lost_place_covers_the_remembered_event() {
     let hub = hub_with(HandsOver::All, [3, 4]);
     with(&files_with(&[&[5, 6]]), &hub, |read| {
         assert_eq!(all(read).0, "3l 4l ");
@@ -1129,9 +1137,24 @@ async fn a_lost_place_does_not_hide_the_remembered_event() {
         gets(&hub, [6]);
         hub.removes_up_to(4);
         let (words, error) = all(read);
-        assert_eq!(words, "");
-        assert!(misses(error.as_ref(), 5, Some(4)));
+        assert_eq!(words, "live-position-missing 6l ");
+        assert!(error.is_none());
     });
+}
+
+/// The hub has another event under the number of the files' first one. The item says that the files' event is missing, and the hub's comes behind it. So begins the shared
+/// case `the-hub-has-another-event-under-the-files-first-number`, which then needs the way back to the files.
+#[tokio::test(start_paused = true)]
+async fn another_event_of_the_hub_under_the_files_first_number_comes_behind_an_item() {
+    for hands_over in BOTH_WAYS {
+        let hub = hub_with(hands_over, 3..6);
+        hub.gets(6, message_with(6, time_of(6) + 1, "another"));
+        gets(&hub, [7]);
+        with(&files_with(&[&[6]]), &hub, |read| {
+            assert_eq!(all(read).0, "3l 4l 5l known-event-missing 6l 7l ");
+        });
+        assert_eq!(hub.questions(), 0);
+    }
 }
 
 /// The remembered event is back, so the stream doesn't go past it. But its offset can't be used, and what was before it has gone.
@@ -1164,17 +1187,17 @@ fn the_count_of_the_files_says_whether_the_list_had_any() {
     }
 }
 
-/// The stream ends at such a jump anyway. If the hub were asked, the failure of the question could come in place of what is missing.
+/// The item for the remembered event covers the jump. If the hub were asked, the failure of the question could come in its place.
 #[tokio::test(start_paused = true)]
 async fn no_question_goes_out_at_a_jump_over_the_remembered_event() {
     for hands_over in BOTH_WAYS {
-        for bytes in [message(6), unreadable(6)] {
+        for (bytes, last) in [(message(6), "6l"), (unreadable(6), "event-unreadable")] {
             let hub = hub_with(hands_over, [3, 4]);
             hub.gets(6, bytes);
             hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
             let (words, error) = with(&files_with(&[&[5, 6]]), &hub, all);
-            assert_eq!(words, "3l 4l ");
-            assert!(misses(error.as_ref(), 5, Some(4)));
+            assert_eq!(words, format!("3l 4l known-event-missing {last} "));
+            assert!(error.is_none());
             assert_eq!(hub.questions(), 0);
         }
     }
@@ -1304,9 +1327,21 @@ async fn no_question_goes_out_behind_the_files_either_at_a_jump_over_the_remembe
             TIMES,
             usual(),
         );
-        let (words, error) = all(&mut read);
-        assert_eq!(words, "1f 2f caught-up-at-2 ");
-        assert!(misses(error.as_ref(), 4, Some(2)));
+        let mut gaps = Vec::new();
+        loop {
+            match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
+                Poll::Ready(Some(Ok(JoinedItem::Gap(gap)))) => gaps.push(gap),
+                Poll::Ready(Some(Ok(_))) => {}
+                Poll::Ready(end) => panic!("{end:?}"),
+                Poll::Pending => break,
+            }
+        }
+        let expected = Gap {
+            reason: GapReason::KnownEventMissing,
+            last_known: Some(at(2, time_of(2))),
+            next_found: Some(at(6, time_of(6))),
+        };
+        assert_eq!(gaps, [expected]);
         assert_eq!(hub.then.questions(), 0);
     }
 }

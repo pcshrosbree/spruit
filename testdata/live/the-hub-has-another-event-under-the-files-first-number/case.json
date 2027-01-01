@@ -1,0 +1,20 @@
+{
+  "about": "The read starts at the earliest event. The hub's first one is 3, and that of the files is 6. So the read begins in the hub. The hub's event 6 has another time than the files' one. A gap item says that the files' event is missing, and its next event has the same number. Then the hub's event 6 comes, and the read goes on. Then the link breaks, 7 to 9 come, and the hub removes everything up to 8. It no longer has event 6, so the reader looks into the files. They have another event under that number. So neither source can carry the stream on, and the read ends. Both gap items are true: an event was missing, and the two sources differ.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22", "ITEM-25"],
+  "wrong_reader": [
+    "Takes the hub's event 6 for the files' one",
+    "Ends the read already at the hub's event 6",
+    "Goes on with event 9 behind a gap item",
+    "Gives a mode change before the end",
+    "Takes the files for ones that hold the last event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 6], "last_given": 6},
+  "steps": [{"link_breaks": 9, "ages_out": 8}],
+  "lines_at_rest": [5],
+  "other_event": {"seq": 6, "offset": "4768", "enqueued": "2026-12-17T09:00:06.042Z"}
+}

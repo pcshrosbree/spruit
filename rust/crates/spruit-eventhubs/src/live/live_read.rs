@@ -43,6 +43,7 @@ use super::try_failure::{failure_of, notes_what_worked};
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::position::EventPosition;
 use crate::partition::Item;
+use crate::partition::known_events::{KnownEvent, KnownEvents};
 use crate::partition::resume::{Reference, Side};
 use crate::retry::RetryFailure;
 use crate::retry::clock::passes;
@@ -333,7 +334,7 @@ pub(crate) struct LiveRead<P: HubPartition> {
     state: ReadState,
     /// The hub's first event in a read from the earliest one or from a number, until it is taken.
     first: Option<Reference>,
-    /// What follows from the last message and has not been given: two items, or one and an error, at most.
+    /// What follows from the last message and has not been given: three items, or two and an error, at most.
     ready: VecDeque<Result<Item, LiveReadError>>,
 }
 
@@ -361,7 +362,11 @@ where
         let mut state = ReadState::default();
         let mut kept = Kept::default();
         let mut lack = None;
+        let mut jumps = JumpCheck::new(answer_time);
         if let LiveStart::Event { event, side } = &start {
+            // What is up to it isn't to come, and takes no place of what is.
+            let behind = event.position.sequence_number;
+            jumps.heard().goes_on_behind(behind);
             match copy_of(event) {
                 Ok(event) => kept.named = Some(event),
                 Err(error) => lack = Some(error),
@@ -396,7 +401,7 @@ where
             first_at_the_offset: None,
             number: None,
             first_event: None,
-            jumps: JumpCheck::new(answer_time),
+            jumps,
             reader: LiveEventReader::new(max_map_entries),
             state,
             first: None,
@@ -408,20 +413,38 @@ where
         read
     }
 
-    /// Whoever takes the items ends the stream if it would go past this event without it. So the hub isn't asked about a jump over it. To be called before the event
-    /// behind such a jump is looked at, and once for each such event.
-    pub(crate) fn remembers(&mut self, event: EventPosition) {
+    /// The files have this event, or the hub had it at the start. If the stream goes past it without it, a gap item says so, and the hub isn't asked about the jump. To
+    /// be called before the event behind such a jump is looked at.
+    pub(crate) fn remembers(&mut self, event: KnownEvent) {
         self.steps.remembers(event);
     }
 
     /// What the hub has said before this read of it. It can still show a loss, at any later jump.
-    pub(crate) fn has_heard(&mut self, heard: Heard) {
-        *self.jumps.heard() = heard;
+    pub(crate) fn has_heard(&mut self, heard: &Heard) {
+        *self.jumps.heard() = *heard;
     }
 
     /// All that the hub has said by now, to this read of it and before.
     pub(crate) fn what_the_hub_said(&mut self) -> Heard {
         *self.jumps.heard()
+    }
+
+    /// The hub has shown that it has the read's history again, with the first event of this read of it. What it had said before that was of another one (decision 0191,
+    /// point 4).
+    pub(crate) fn forgets_what_was_said(&mut self) {
+        *self.jumps.heard() = Heard::nothing_since_the_stream_began();
+    }
+
+    /// Whoever has this read opened knows of these events.
+    pub(crate) fn remembers_all(&mut self, known: KnownEvents) {
+        self.steps.remembers_all(known);
+    }
+
+    /// What the hub has named up to the last event isn't to come any more. Behind a jump, this waits until that is settled.
+    fn catches_up(&mut self) {
+        if let Some(last) = self.steps.last_number() {
+            self.jumps.heard().goes_on_behind(last);
+        }
     }
 
     /// The next item. It waits for as long as the hub has none. An error is the last thing that comes, and `None` follows.
@@ -573,6 +596,7 @@ where
 
     /// Waits for the receiver that is open, and does what follows.
     async fn waits_for_messages(&mut self) {
+        self.catches_up();
         let looks = self.is_looking();
         let counts = self.counts_the_silence();
         let can_be_repaired = !self.runs_out_while_open();
@@ -627,7 +651,7 @@ where
                 () = ends(silent) => Came::Nothing,
             }
         };
-        self.counts_what_ran_out(since, looks);
+        self.counts_what_ran_out(since);
         // The program may have been away as the repair fell due. Then that comes first, and what has come after it.
         let is_repaired = can_be_repaired && since.elapsed() >= REPAIRED_AFTER;
         let told = if is_repaired {
@@ -687,12 +711,6 @@ where
     /// The question has failed in a way that ends the read. The number is that of the last event that came out.
     fn is_not_told(&mut self, why: NoRange, last_sequence_number: Option<i64>) {
         self.fails(not_told(why, last_sequence_number));
-    }
-
-    /// The failure of a question that waits until what came beside it has been worked off. Whoever takes the items and ends the stream before that has to end it with
-    /// this (decision 0183). The error names no last event: only who takes the items knows that. `None` if no question has failed, or if one is still out.
-    pub(crate) fn take_failure(&mut self) -> Option<LiveReadError> {
-        self.failed_question.take().map(|why| not_told(why, None))
     }
 
     /// The event against which the hub's newest one is held.
@@ -963,8 +981,10 @@ where
         // If a question of a silence has failed before this one, the read ends with that.
         match known.map_err(|why| self.failed_question.take().unwrap_or(why)) {
             Ok(known) => {
-                let gap = held.jump.gap(known);
-                self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
+                let named = self.jumps.named();
+                let gaps = [held.jump.gap(known, named), held.jump.known_missing(named)];
+                let gaps = gaps.into_iter().flatten();
+                self.ready.extend(gaps.map(|gap| Ok(Item::Gap(gap))));
                 self.ready.push_back(Ok(held.item));
             }
             // Neither the item nor the event comes out before it.
@@ -1041,6 +1061,7 @@ where
 
     /// Works out what follows from a message.
     fn look_at(&mut self, message: Message) -> Result<(), LiveReadError> {
+        self.catches_up();
         self.finds_the_offset(message.bytes())?;
         // Each event has memory of its own, since the program can keep it.
         let mut batch = EventBatch::new();
@@ -1064,15 +1085,9 @@ where
         if self.number.is_some() && !self.comes_to_the_start(arrival)? {
             return Ok(());
         }
-        if !is_compared && !self.steps.has_met_an_event() {
-            self.first = Some(Reference {
-                position: arrival.position,
-                offset: copied(arrival.offset)?,
-            });
-        } else {
-            self.first = None;
-        }
-        let outcome = self.steps.comes(arrival);
+        let is_the_first = !is_compared && !self.steps.has_met_an_event();
+        self.first = is_the_first.then(|| whole(arrival)).transpose()?;
+        let outcome = self.steps.comes(arrival, self.jumps.named());
         if outcome.then != Then::PassOver {
             self.has_answered()?;
             self.silence.an_event_came();
@@ -1120,6 +1135,8 @@ where
                 item: Ok(item),
             });
         } else {
+            self.ready
+                .extend(outcome.known_missing.map(|gap| Ok(Item::Gap(gap))));
             self.gives(item, outcome.jump, last_sequence_number);
         }
         Ok(())
@@ -1157,15 +1174,19 @@ fn copy_of(event: &Reference) -> Result<Reference, LiveError> {
     })
 }
 
+/// The event that has come, with its own copy of the offset.
+fn whole(arrival: Arrival<'_>) -> Result<Reference, LiveError> {
+    Ok(Reference {
+        position: arrival.position,
+        offset: copied(arrival.offset)?,
+    })
+}
+
 /// The error of an event that ends the read.
 fn why_it_ends(then: Then, arrival: Arrival<'_>) -> LiveReadError {
     match then {
-        Then::Mismatch(expected) => match copied(arrival.offset) {
-            Ok(offset) => {
-                let position = arrival.position;
-                let found = Reference { position, offset };
-                Box::new(HubMismatch { expected, found }).into()
-            }
+        Then::Mismatch(expected) => match whole(arrival) {
+            Ok(found) => Box::new(HubMismatch { expected, found }).into(),
             Err(error) => error.into(),
         },
         Then::NotTheSame(awaited) => LiveReadError::NotTheSame {
