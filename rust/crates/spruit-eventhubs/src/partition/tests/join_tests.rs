@@ -162,7 +162,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 33] = [
+const LEFT_OUT: [(&str, &str); 36] = [
     (
         "at-a-time-ahead-and-the-hub-has-another-newest-event",
         START,
@@ -230,11 +230,20 @@ const LEFT_OUT: [(&str, &str); 33] = [
         "the-link-breaks-and-the-files-hold-the-last-event",
         WAY_BACK,
     ),
+    (
+        "the-link-breaks-and-the-files-lack-the-hubs-next-event",
+        WAY_BACK,
+    ),
+    (
+        "the-link-breaks-and-the-files-lack-the-hubs-next-event-and-have-another-behind-it",
+        WAY_BACK,
+    ),
     ("the-link-breaks-and-the-hub-goes-on-first", WAY_BACK),
     (
         "the-link-breaks-and-the-hub-goes-on-lower-and-later",
         WAY_BACK,
     ),
+    ("the-link-breaks-and-the-hub-was-made-again", WAY_BACK),
 ];
 const START: &str = "it begins at no time, and not at the newest event";
 const LIVE_FIRST: &str = "it knows no read that is live first";

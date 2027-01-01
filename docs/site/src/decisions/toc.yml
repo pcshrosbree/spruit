@@ -356,3 +356,5 @@
   href: ../../../decisions/0190-a-mismatch-at-a-start-after-an-offset-names-no-next-event.md
 - name: "0191. More events are remembered"
   href: ../../../decisions/0191-more-events-are-remembered.md
+- name: "0194. The hub's next event can come before the one in the files"
+  href: ../../../decisions/0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md

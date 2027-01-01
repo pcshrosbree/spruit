@@ -898,6 +898,10 @@ class Model:
             self.back_to_the_files(known)
             self.gap, self.remembered, self.stays = None, first, True
             return True
+        if own and first["seq"] < ahead[0]["seq"] and not self.much_later(first, ahead[0]):
+            # The files lack an event that the hub still has, so the read stays there (decision 0194).
+            self.remembered = ahead[0]
+            return False
         if own:
             # What stands behind it comes next, whatever its time is. If only the offset differs, an item says so.
             self.back_to_the_files(known)

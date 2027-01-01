@@ -530,9 +530,11 @@ public sealed class SwitchCaseTests
     {
         await SignInStage.UntilAsync(() => RestsAtSwitch(hub, clock));
         TimeSpan step = TimeSpan.FromSeconds(0.25);
-        // The later of the two timers is the receiver's own. So it doesn't matter when this has seen the switch.
-        clock.Last.ShouldNotBeNull().ShouldBeGreaterThan(StoredPartition.AnswerTime / 2);
-        while (clock.Last > step)
+        // The later of the two timers is the receiver's own. So it doesn't matter when this has seen the switch. Near its end, the next listing can be the later one.
+        TimeSpan left = clock.Last.ShouldNotBeNull();
+        left.ShouldBeGreaterThan(StoredPartition.AnswerTime / 2);
+        TimeSpan end = clock.GetElapsedTime(0) + left;
+        while (end - clock.GetElapsedTime(0) > step)
         {
             await PassAtSwitchAsync(hub, clock, isOver, step);
             beforeTheEnd();

@@ -1,0 +1,48 @@
+{
+  "about": "The read is live, and event 3 is its last one. A file is there by then with 3 and 6, which lacks 4 and 5. The link breaks. When the reader connects again, events 4 to 6 have come, and the hub has removed everything up to 4. The hub now begins with 5. The files hold 3, but go on with 6, so a read that goes there passes over 5, although the hub still has it. So the read stays live. A gap item says that events may be missing between 3 and 5, and then 5 comes. Event 6 comes from the hub, and it is the one that the files hold. So it has come, and no other gap item follows.",
+  "rules": [
+    "ITEM-12",
+    "ITEM-16",
+    "ITEM-18"
+  ],
+  "wrong_reader": [
+    "Goes to the files, since they hold event 3, and never gives event 5",
+    "Goes on with event 5 without a gap item",
+    "Gives event 6 from the files too",
+    "Gives a gap item for the files' event 6"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {
+    "at_event": {
+      "seq": 1,
+      "offset": "4208",
+      "enqueued": "2026-12-17T09:00:01.007Z"
+    }
+  },
+  "files": [
+    "blobs/1.avro"
+  ],
+  "hub": {
+    "holds": [
+      2,
+      3
+    ],
+    "last_given": 3
+  },
+  "steps": [
+    {
+      "file_comes": "blobs/2.avro"
+    },
+    {
+      "link_breaks": 6,
+      "ages_out": 4
+    }
+  ],
+  "lines_at_rest": [
+    4,
+    4,
+    7
+  ]
+}

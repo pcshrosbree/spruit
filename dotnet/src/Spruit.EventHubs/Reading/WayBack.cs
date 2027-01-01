@@ -35,19 +35,27 @@ internal static class WayBack
     /// <param name="inHub">That event. Null also if its time can't be used.</param>
     /// <param name="end">How the search for the last event in the files has ended.</param>
     /// <param name="behind">If the files hold the last event: the one behind it. Null if there is none yet, or if it can't be read.</param>
+    /// <param name="canFollow">The hub's event can be used, its offset too. So the hub can carry the read on.</param>
     public static WayBackStep Choose(
         EventPosition last,
         long? number,
         EventPosition? inHub,
         in CheckpointEnd end,
-        EventPosition? behind
+        EventPosition? behind,
+        bool canFollow
     )
     {
         switch (end.Step)
         {
             case CheckpointStep.AtCheckpoint:
-                // If the files went on, they would go past the hub's event, and the hub has that one in hand.
-                return behind is { } following && following.SequenceNumber > number
+                // If the files went on, they would go past the hub's event, and the hub has that one in hand. But one that is much later can be of a hub that was made again, and one that can't be used ends the read. Then
+                // the files go on, and say so if they go past it.
+                return
+                    canFollow
+                    && inHub is { } live
+                    && behind is { } following
+                    && following.SequenceNumber > live.SequenceNumber
+                    && !IsOlder(following, live)
                     ? WayBackStep.StayLiveAndRemember
                     : WayBackStep.ToFiles;
             case CheckpointStep.Mismatch or CheckpointStep.OtherHistory:

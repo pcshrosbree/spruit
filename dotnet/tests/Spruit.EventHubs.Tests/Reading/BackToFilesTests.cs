@@ -194,6 +194,149 @@ public sealed class BackToFilesTests
             });
     }
 
+    /// <summary>
+    /// The files hold the last event, 3, and go on with 6. The hub goes on with 5. By its number, that one comes first, and the read stays live. But if it is more than ten seconds later than the files' 6, the hub can have
+    /// been made again. Then the read goes on in the files, and a gap item tells of the 5.
+    /// </summary>
+    [Theory]
+    [InlineData(11_000, false)]
+    [InlineData(11_001, true)]
+    public async Task ReadAsync_TheFilesHoldTheLastEventAndTheHubsNextOneIsMuchLater_GoesOnInTheFiles(
+        long later,
+        bool goesBack
+    )
+    {
+        Stage stage = new();
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes("3 6");
+            stage.Loses(gone: 4, Held(4), Held(5, later));
+
+            if (goesBack)
+            {
+                await ShouldGoBackAsync(reader, 3);
+                await ShouldTellAsync(reader, ReadOrigin.Files, last: 3, 6);
+                return;
+            }
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+            reader.Gap.ShouldBe(
+                new Gap(
+                    GapReason.LivePositionMissing,
+                    Position(3),
+                    new EventPosition(5, FileSketch.Moment.AddMilliseconds(5_000 + later))
+                )
+            );
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 5);
+        });
+    }
+
+    /// <summary>The same, and the time or the offset of the hub's 5 can't be used. So the hub can't carry the read on, and the files can. The 5 is known by its number. If the files have it, nothing is missing.</summary>
+    [Theory]
+    [InlineData(UnusableFirstEventTests.Lack.Time, "3 6", true)]
+    [InlineData(UnusableFirstEventTests.Lack.Offset, "3 6", true)]
+    [InlineData(UnusableFirstEventTests.Lack.Time, "3 5", false)]
+    [InlineData(UnusableFirstEventTests.Lack.Offset, "3 5", false)]
+    public async Task ReadAsync_TheFilesHoldTheLastEventAndTheHubsNextOneCannotBeUsed_GoesOnInTheFiles(
+        UnusableFirstEventTests.Lack lack,
+        string sketch,
+        bool isMissed
+    )
+    {
+        Stage stage = new();
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes(sketch);
+            stage.Loses(gone: 4, Held(4), UnusableFirstEventTests.Lacking(lack, 5));
+
+            await ShouldGoBackAsync(reader, 3);
+            if (isMissed)
+            {
+                await ShouldTellAsync(reader, ReadOrigin.Files, last: 3, 6);
+                return;
+            }
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 5);
+        });
+    }
+
+    /// <summary>
+    /// The read has given a live event. The files hold it, and the next file begins behind a hole, with an event whose time or offset can't be used. So the files can't carry the read on, and it stays live. The hub's gap
+    /// item covers that event if it lies in front of the hub's next one. Otherwise the read has to come to it.
+    /// </summary>
+    [Theory]
+    [InlineData("6-t", false)]
+    [InlineData("6-o", false)]
+    [InlineData("9-t", true)]
+    [InlineData("9-o", true)]
+    public async Task ReadAsync_TheNextFileBeginsWithAnEventThatCannotBeUsed_StaysLive(string next, bool isMissed)
+    {
+        Stage stage = new();
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes("3");
+            stage.Comes(next);
+            stage.Loses(gone: 7, Held(4), Held(7), Held(8), Held(10));
+
+            await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 3, next: 8);
+            if (isMissed)
+            {
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
+                await ShouldTellAsync(reader, ReadOrigin.Live, last: 8, 10);
+                return;
+            }
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 8);
+            await ShouldGiveAsync(reader, ReadOrigin.Live, 10);
+        });
+    }
+
+    /// <summary>The same, and the files hold nothing behind the last event, or a sound one in front of the hub's. Then the read goes back to them.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("6")]
+    public async Task ReadAsync_TheFilesHoldTheLastEventAndCanCarryTheReadOn_GoesBack(string? next)
+    {
+        Stage stage = new();
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes("3");
+            if (next is not null)
+            {
+                stage.Comes(next);
+            }
+            stage.Loses(gone: 7, Held(4), Held(7), Held(8), Held(10));
+
+            await ShouldGoBackAsync(reader, 3);
+            if (next is not null)
+            {
+                await ShouldSayAsync(reader, GapReason.FilesContinuityUnproven, last: 3, next: 6);
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 6);
+            }
+        });
+    }
+
+    /// <summary>The same, but the hub's event has no number that can be used. Nobody could remember that one, and the files could go past it without a sign. So nobody looks there, and it ends the read.</summary>
+    [Fact]
+    public async Task ReadAsync_TheHubsNextEventHasNoNumber_EndsWithoutALook()
+    {
+        byte[] annotations = AmqpBytes.Section(
+            0x72,
+            AmqpBytes.LongMap([AmqpBytes.Symbol("x-opt-offset"), AmqpBytes.Text("5")])
+        );
+        HeldEvent without = Held(5) with
+        {
+            Message = (byte[])[.. annotations, .. AmqpBytes.Section(0x75, AmqpBytes.Binary(1, 2, 3))],
+        };
+        Stage stage = new();
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            int listings = stage.Listings;
+            stage.Comes("3 6");
+            stage.Loses(gone: 4, Held(4), without);
+
+            (await ShouldFailAsync(reader)).Hub?.Error?.Fault.ShouldBe(LiveFault.SequenceNumberUnusable);
+            stage.Listings.ShouldBe(listings);
+        });
+    }
+
     internal static EventPosition Position(long number) => new(number, FileSketch.Moment.AddSeconds(number));
 
     internal static async Task ShouldGoBackAsync(PartitionReader reader, long reference)
@@ -888,8 +1031,8 @@ public sealed class BackToFilesTests
     }
 
     /// <summary>
-    /// The hub's next event has no time that can be used, so only its number is known, and its error would end the read. The files go on. If they have that event, all is well. If they go past it, the read ends
-    /// with the error of the hub's one.
+    /// The hub's next event has no time that can be used, so only its number is known, and its error would end the read. The files go on. If they have that event, all is well. If they go past it, a gap item
+    /// tells of it.
     /// </summary>
     [Theory]
     [InlineData("3 4 | 6 7", true)]
@@ -2007,6 +2150,8 @@ public sealed class BackToFilesTests
     [InlineData("4 5", false, false)]
     [InlineData("4@4001", true, true)]
     [InlineData("7@7001", true, true)]
+    // The files have another event under the number of the hub's next one, without an offset that can be used. Their error would end the read.
+    [InlineData("7@7001-o", false, true)]
     public async Task ReadAsync_AQuestionFailsDuringTheLook_EndsWithThatInsteadOfLeavingTheHub(
         string sketch,
         bool isMismatch,
