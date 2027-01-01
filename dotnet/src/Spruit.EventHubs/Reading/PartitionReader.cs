@@ -868,7 +868,7 @@ internal sealed class PartitionReader
     }
 
     /// <summary>
-    /// The hub no longer has the last event. Looks for it in the files, and goes back to them if they hold it, or if their next event is the earlier one (ITEM-18, "A lost place"). The
+    /// The hub no longer has the last event. Looks for it in the files, and goes back to them if they can carry the read on, and the hub's next event isn't the earlier one (ITEM-18, "A lost place"). The
     /// hub's reader stays open meanwhile, with its next event in hand.
     /// </summary>
     /// <param name="hub">It has given its item for the lost place, and that one hasn't come out.</param>
@@ -933,13 +933,12 @@ internal sealed class PartitionReader
                 ? bad
                 : null;
         if (
-            (behind is null || unusable is not null)
+            (unusable is not null || (behind is null && !_hasGivenLive))
             && end.Step is CheckpointStep.AtCheckpoint
-            && !_hasGivenLive
             && !loss.IsRefused
         )
         {
-            // The read has just come from there, and nothing new is there.
+            // They can't carry the read on. Or it has just come from there, and nothing new is there.
             if (unusable is { } known)
             {
                 _remembered.InFiles(known);
@@ -976,7 +975,14 @@ internal sealed class PartitionReader
     {
         StorageFilesReader files = look.Files;
         CheckpointEnd end = look.End;
-        WayBackStep step = WayBack.Choose(look.From.Event.Position, loss.Number, loss.Next, end, look.Behind);
+        WayBackStep step = WayBack.Choose(
+            look.From.Event.Position,
+            loss.Number,
+            loss.Next,
+            end,
+            look.Behind,
+            canFollow: hub.NextInHand is not null
+        );
         // If the read stays live, the hub's reader says so itself, behind the events that are still good.
         PartitionFailure? waiting = WaitingIn(hub);
         switch (step)

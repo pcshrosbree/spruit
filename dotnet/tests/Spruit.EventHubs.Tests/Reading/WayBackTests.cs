@@ -17,7 +17,8 @@ public sealed class WayBackTests
             EventOf(inHub)?.Number,
             EventOf(inHub)?.Position,
             new CheckpointEnd(step, File: 0, EventOf(next), IsPastUnreadable: false),
-            EventOf(behind)?.Position
+            EventOf(behind)?.Position,
+            canFollow: EventOf(inHub)?.FaultBehind(last: null) is null
         );
 
     [Theory]
@@ -26,6 +27,14 @@ public sealed class WayBackTests
     [InlineData(null, "25", WayBackStep.ToFiles)]
     [InlineData("21", null, WayBackStep.ToFiles)]
     [InlineData("26", "25", WayBackStep.StayLiveAndRemember)]
+    // The hub's event is ten seconds later than the files' next one, and a millisecond more. Then the hub can have been made again.
+    [InlineData("26@15000", "25", WayBackStep.StayLiveAndRemember)]
+    [InlineData("26@14999", "25", WayBackStep.ToFiles)]
+    // It can be as much earlier as it likes.
+    [InlineData("26@50000", "25", WayBackStep.StayLiveAndRemember)]
+    // It can't be used.
+    [InlineData("26", "25-t", WayBackStep.ToFiles)]
+    [InlineData("26", "25-o", WayBackStep.ToFiles)]
     // What stands behind the last event in the files comes next, whatever its time is.
     [InlineData("21@0", "25", WayBackStep.ToFiles)]
     internal void Choose_TheFilesHoldTheLastEvent_GoesThereUnlessTheyGoPastTheHubsEvent(

@@ -1,0 +1,82 @@
+{
+  "events": [
+    {
+      "note": "an ordinary event",
+      "seq": 1,
+      "offset": "4208",
+      "enqueued": "2026-12-17T09:00:01.007Z",
+      "properties": {
+        "kind": "sample"
+      },
+      "body": "6576656e742031"
+    },
+    {
+      "note": "an ordinary event",
+      "seq": 2,
+      "offset": "4320",
+      "enqueued": "2026-12-17T09:00:02.014Z",
+      "properties": {},
+      "body": "6576656e742032"
+    },
+    {
+      "note": "an ordinary event",
+      "seq": 3,
+      "offset": "4432",
+      "enqueued": "2026-12-17T09:00:03.021Z",
+      "properties": {
+        "kind": "sample"
+      },
+      "body": "6576656e742033"
+    },
+    {
+      "note": "an ordinary event",
+      "seq": 4,
+      "offset": "4544",
+      "enqueued": "2026-12-17T09:00:04.028Z",
+      "properties": {},
+      "body": "6576656e742034"
+    },
+    {
+      "note": "an ordinary event",
+      "seq": 5,
+      "offset": "4656",
+      "enqueued": "2026-12-17T09:00:45.035Z",
+      "properties": {
+        "kind": "sample"
+      },
+      "body": "6576656e742035"
+    },
+    {
+      "note": "an ordinary event",
+      "seq": 6,
+      "offset": "4768",
+      "enqueued": "2026-12-17T09:00:06.042Z",
+      "properties": {},
+      "body": "6576656e742036"
+    }
+  ],
+  "other_events": [
+    {
+      "note": "another event under the number 6",
+      "seq": 6,
+      "offset": "4776",
+      "enqueued": "2026-12-17T09:00:46.042Z",
+      "properties": {},
+      "body": "616e6f74686572206576656e742036"
+    }
+  ],
+  "files": {
+    "blobs/1.avro": [
+      [
+        1,
+        2
+      ]
+    ],
+    "blobs/2.avro": [
+      [
+        3,
+        6
+      ]
+    ]
+  }
+}

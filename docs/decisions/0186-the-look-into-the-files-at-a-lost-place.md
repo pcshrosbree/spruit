@@ -2,7 +2,7 @@
 
 > *A live read has lost its place, because the hub no longer holds its last event. The reader then looks for that event in Capture's files. This record says what holds if the files and the hub seem to come from different hubs, if only the offset of the event differs, and if the look fails. If the two sources contradict each other, the read ends with an error. A hub that works doesn't have to wait for storage that doesn't.*
 
-- **Status:** Superseded in part by [0191](0191-more-events-are-remembered.md)
+- **Status:** Superseded in part by [0191](0191-more-events-are-remembered.md) and [0194](0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md)
 - **Date:** 2026-12-31
 - **Deciders:** Peter Shrosbree; points 1 to 4 by delegation
 - **Supersedes in part,** for this look alone:
