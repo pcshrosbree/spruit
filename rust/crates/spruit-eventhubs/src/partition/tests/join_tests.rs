@@ -268,15 +268,16 @@ fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
 }
 
 /// What came until the read rests, or until its end. Whether it rests.
-fn takes(read: &mut Read<'_>, asked: &Value, lines: &mut Vec<Value>) -> bool {
+fn takes(read: &mut Read<'_>, hub: &mut Hub, asked: &Value, lines: &mut Vec<Value>) -> bool {
     let next = call(read);
-    goes_on_with(next, read, asked, lines)
+    goes_on_with(next, read, hub, asked, lines)
 }
 
 /// The same behind what has come already.
 fn goes_on_with(
     mut next: Option<Option<Result<JoinedItem, JoinedReadError>>>,
     read: &mut Read<'_>,
+    hub: &mut Hub,
     asked: &Value,
     lines: &mut Vec<Value>,
 ) -> bool {
@@ -300,13 +301,14 @@ fn goes_on_with(
                     });
                     lines.push(line);
                 }
+                hub.sees_an_event_come_out();
             }
             Some(Err(error)) => {
-                let (name, hub) = named(&error);
+                let (name, found) = named(&error);
                 let other = asked
                     .get("other_event")
                     .map(crate::canonical_form::reference);
-                assert_eq!(hub, other.as_ref());
+                assert_eq!(found, other.as_ref());
                 if let JoinedReadError::OffsetNotFound { files, .. } = &error {
                     assert_eq!(asked["unread"], json!([]), "no case has such files here");
                     let FilesError::OffsetNotFound {
@@ -335,6 +337,12 @@ fn rests_behind_the_files(lines: &[Value]) -> bool {
         .is_some_and(|line| line["event"]["origin"] == "files")
 }
 
+/// Of the last event that came.
+fn last_number(lines: &[Value]) -> i64 {
+    let mut numbers = lines.iter().rev().map(|line| &line["event"]["seq"]);
+    numbers.find_map(Value::as_i64).unwrap()
+}
+
 /// If a file comes in this step, it is there now, and the time goes on up to the next listing. No other time runs out meanwhile.
 async fn comes(step: &Value, folder: &Path, shelf: &Shelf) -> bool {
     let Some(file) = step.get("file_comes") else {
@@ -346,21 +354,43 @@ async fn comes(step: &Value, folder: &Path, shelf: &Shelf) -> bool {
 }
 
 /// Waits until the silence of the files is over, and gives what comes then. If the read waits for the hub, that is nothing yet. The silence counts only while the program
-/// waits, and stands still during a check, so nobody can say beforehand how long it takes.
+/// waits, and stands still during a check, so nobody can say beforehand how long it takes. It never ends if the hub has had no event
+/// behind the `last` one. Then nothing has come after a time that is long enough for any silence. Otherwise it takes its whole time from here on: what has passed before
+/// was no silence, or it has begun anew since.
 async fn after_the_silence(
     read: &mut Read<'_>,
+    hub: &Hub,
+    last: i64,
     name: &str,
 ) -> Option<Option<Result<JoinedItem, JoinedReadError>>> {
     let begun = time::Instant::now();
     while begun.elapsed() < TIMES.waits.silence * 5 {
         if let Ok(next) = time::timeout(TIMES.waits.listing_interval / 10, read.next()).await {
+            is_due(hub, last, begun, name);
             return Some(next);
         }
         if read.decides_a_switch() {
+            is_due(hub, last, begun, name);
             return None;
         }
     }
-    panic!("{name}: the silence does not end");
+    assert!(
+        !hub.has_been_ahead_of(last),
+        "{name}: the silence does not end"
+    );
+    None
+}
+
+/// The silence that began at this moment or later has ended, and may have.
+fn is_due(hub: &Hub, last: i64, begun: time::Instant, name: &str) {
+    assert!(
+        hub.has_been_ahead_of(last),
+        "{name}: the silence has ended, and the hub had no later event"
+    );
+    assert!(
+        begun.elapsed() >= TIMES.waits.silence,
+        "{name}: the silence was too short"
+    );
 }
 
 /// The read of a case, by its start.
@@ -425,7 +455,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let mut read = begun(&listed, &shelf, &hub, asked);
     let (mut lines, mut at_rest) = (Vec::new(), Vec::new());
-    let mut rests = takes(&mut read, asked, &mut lines);
+    let mut rests = takes(&mut read, &mut hub, asked, &mut lines);
     let mut steps = asked["steps"].as_array().unwrap().iter();
     while rests {
         at_rest.push(lines.len());
@@ -434,8 +464,8 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
         };
         match step.get("time_runs_out") {
             Some(time) if time == "silence-of-the-files" => {
-                let next = after_the_silence(&mut read, &name).await;
-                rests = goes_on_with(next, &mut read, asked, &mut lines);
+                let next = after_the_silence(&mut read, &hub, last_number(&lines), &name).await;
+                rests = goes_on_with(next, &mut read, &mut hub, asked, &mut lines);
                 continue;
             }
             Some(time) => {
@@ -451,7 +481,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
                 }
             }
         }
-        rests = takes(&mut read, asked, &mut lines);
+        rests = takes(&mut read, &mut hub, asked, &mut lines);
     }
     assert!(steps.next().is_none(), "{name}: the read ended too early");
     let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();

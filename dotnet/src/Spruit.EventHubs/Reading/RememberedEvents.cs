@@ -37,6 +37,9 @@ internal sealed class RememberedEvents
     public bool IsHubAhead =>
         !_isGapOpen && (_seen.Lowest ?? _found.Lowest ?? _brought.Lowest ?? _named.Lowest) is not null;
 
+    /// <summary>The highest number of an event that makes the hub count as ahead (<see cref="IsHubAhead"/>). Null if there is none.</summary>
+    public long? HighestOfHub => _isGapOpen ? null : _seen.With(_found).With(_brought).With(_named).Highest?.Number;
+
     /// <summary>The hub was asked for the last event of the read, and has shown a later one in its place. So no other check is due before the read has come to that.</summary>
     public bool HoldsBackCheck => (_found.Lowest ?? _brought.Lowest) is not null;
 

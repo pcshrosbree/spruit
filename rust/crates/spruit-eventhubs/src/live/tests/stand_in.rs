@@ -143,6 +143,11 @@ impl StandIn {
         self.world().offsets.push((number, offset.to_owned()));
     }
 
+    /// The last number that the hub has given to an event, as its answers have it.
+    pub(crate) fn last_given(&self) -> i64 {
+        self.world().last_given
+    }
+
     /// Where each receiver was to begin.
     pub(crate) fn places(&self) -> Vec<Place> {
         self.world().places.clone()

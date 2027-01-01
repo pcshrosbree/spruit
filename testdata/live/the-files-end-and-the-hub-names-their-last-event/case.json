@@ -1,0 +1,18 @@
+{
+  "about": "The read goes on behind event 2. The file holds 1 to 3, and the hub has removed all of them. Behind 3, the files have run out. A check opens the hub at 3, and nothing comes. Once the answer time is over, the reader asks the hub, and that names 3 as its newest event. So nothing has come behind the files, and the partition is quiet. The silence time of the files goes by, and nothing follows. Then event 4 comes, and Capture doesn't write it. The next check finds it, and only now the silence counts. Once it is over, the read goes live. The hub no longer has 3, so a gap item comes before 4.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Takes any answer of the hub for a sign that Capture has stalled",
+    "Goes live, or gives a gap item, on the quiet partition",
+    "Counts the time before event 4 came as silence, and goes live as soon as it finds that event",
+    "Gives event 4 without a gap item"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "merge_time": "2026-12-17T09:00:02.014Z"}},
+  "first_checkpoint": {"after_event": {"seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:02.014Z", "merge_time": "2026-12-17T09:00:02.014Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": null, "last_given": 3},
+  "steps": [{"time_runs_out": "answer-time"}, {"time_runs_out": "silence-of-the-files"}, {"arrives": 4}, {"time_runs_out": "silence-of-the-files"}],
+  "lines_at_rest": [1, 1, 1, 1, 4]
+}

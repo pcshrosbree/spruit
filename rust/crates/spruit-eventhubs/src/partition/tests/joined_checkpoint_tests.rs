@@ -58,13 +58,17 @@ pub(super) fn hidden() -> Value {
 }
 
 pub(super) fn checkpoint(side: Side) -> Resume {
+    names(5, side)
+}
+
+fn names(number: i64, side: Side) -> Resume {
     Resume {
         event: Reference {
             position: EventPosition {
-                sequence_number: 5,
-                enqueued_time: Timestamp::new(time_of(5)),
+                sequence_number: number,
+                enqueued_time: Timestamp::new(time_of(number)),
             },
-            offset: "5".to_owned(),
+            offset: number.to_string(),
         },
         side,
         past_unreadable: false,
@@ -81,6 +85,15 @@ fn from(resume: Resume, files: impl IntoIterator<Item = Value>, hub: [i64; 2]) -
 
 pub(super) fn reads(side: Side, files: impl IntoIterator<Item = Value>, hub: [i64; 2]) -> Stage {
     from(checkpoint(side), files, hub)
+}
+
+/// The same behind a checkpoint that names another event than 5.
+pub(super) fn reads_behind(
+    number: i64,
+    files: impl IntoIterator<Item = Value>,
+    hub: [i64; 2],
+) -> Stage {
+    from(names(number, AFTER), files, hub)
 }
 
 /// It holds nothing, so it gives nothing until something comes.

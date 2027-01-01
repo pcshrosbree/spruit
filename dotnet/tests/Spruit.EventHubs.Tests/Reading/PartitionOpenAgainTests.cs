@@ -502,17 +502,17 @@ public sealed class PartitionOpenAgainTests
         _clock.GetElapsedTime(0).ShouldBeGreaterThanOrEqualTo(StoredPartition.Wait.Silence);
     }
 
-    /// <summary>The hub can be reached, and has removed the last event. So each check brings nothing, as on a quiet partition. That is no sign of a stall, and the read goes on listing the files.</summary>
+    /// <summary>The hub can be reached, and has removed the last event. So each check brings nothing, as on a quiet partition, and the hub still names that event as its newest one (decision 0192). That is no sign of a stall, and the read goes on listing the files.</summary>
     [Fact]
     public async Task ReadAsync_TheHubIsThereAndHasNothing_NeverSwitches()
     {
         HubStandIn hub = HubWith(Held(1), Held(2));
-        SilenceTests.HeldQuestion question = new();
+        Door door = new(hub);
         using CancellationTokenSource program = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
 
         await JoinAsync(
             Files("1 2"),
-            new Door(hub),
+            door,
             async reader =>
             {
                 (await NextAsync(reader)).ShouldBe("Files 1 2");
@@ -522,13 +522,14 @@ public sealed class PartitionOpenAgainTests
                     _clock.GetElapsedTime(0) > StoredPartition.Wait.Silence * 4 || reading.IsCompleted
                 );
                 reading.IsCompleted.ShouldBeFalse($"{reader.Failure}");
-                // Only a switch asks how far the partition goes.
-                question.Asked.ShouldBe(0);
+                // One question for each check. The first opening was the look before the read's first event, and the last check can still be under way.
+                hub.Questions.ShouldBeGreaterThan(2);
+                hub.Questions.ShouldBeInRange(door.Openings - 2, door.Openings - 1);
                 await program.CancelAsync();
                 await Should.ThrowAsync<OperationCanceledException>(() => SignInStage.SoonAsync(reading));
             },
             stop: program.Token,
-            question: question
+            question: hub
         );
     }
 

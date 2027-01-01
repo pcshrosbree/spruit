@@ -150,6 +150,18 @@ impl KnownEvents {
         self.has_found_one() || self.from_the_start.is_some() || self.named.lowest.is_some()
     }
 
+    /// The highest number of them all.
+    #[cfg(feature = "storage")]
+    pub(super) fn highest(&self) -> Option<i64> {
+        let several = self.brought.events().chain(self.named.events());
+        [self.from_the_start, self.found]
+            .into_iter()
+            .flatten()
+            .chain(several)
+            .map(KnownEvent::number)
+            .max()
+    }
+
     /// Whether one of them has a lower number than this.
     #[cfg(feature = "storage")]
     pub(super) fn has_one_before(&self, number: i64) -> bool {

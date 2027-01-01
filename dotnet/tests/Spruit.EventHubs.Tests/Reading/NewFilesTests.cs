@@ -293,6 +293,7 @@ public sealed class NewFilesTests
     {
         HubStandIn hub = HubWith(Held(1), Held(2));
         using Stage stage = new(["1 2"], hub);
+        stage.HubNames(2, 2);
 
         await stage.PlayAsync(async () =>
         {
@@ -352,11 +353,12 @@ public sealed class NewFilesTests
         });
     }
 
-    /// <summary>The interval runs from the end of the check.</summary>
+    /// <summary>The interval runs from the end of the check. The hub answers the question behind that at once.</summary>
     [Fact]
     public async Task ReadAsync_TheCheckIntervalIsNotOver_DoesNotAskTheHub()
     {
         using Stage stage = new(["1 2"], HubWith(Held(1), Held(2)), EmptyHub(Held(1), Held(2)));
+        stage.HubNames(2, 2);
 
         await stage.PlayAsync(async () =>
         {
@@ -1148,6 +1150,7 @@ public sealed class NewFilesTests
     public async Task ReadAsync_TheLastFileHasChanged_IsNotReadAgain()
     {
         using Stage stage = new(["1 2"], HubWith(Held(2)), EmptyHub(Held(2), Held(3)));
+        stage.HubNames(3, 3);
 
         await stage.PlayAsync(async () =>
         {
@@ -1672,7 +1675,7 @@ public sealed class NewFilesTests
     public async Task ReadAsync_TheHubDisagreesAndIsNotAhead_WaitsForTheFiles(string answer)
     {
         using Stage stage = new(["1 2"], HubWith(Held(1), Held(2, later: 5)));
-        for (int i = 0; i < 40; i++)
+        for (int i = 0; i < 80; i++)
         {
             if (answer is "the last one")
             {
@@ -1695,11 +1698,108 @@ public sealed class NewFilesTests
             Task<PartitionItem> asked = await stage.AskAsync();
             stage.Question.Asked.ShouldBe(1);
             await stage.PassAsync(asked, Wait.Silence * 3);
-            // Behind each check, and never without one. The first opening was the look before the read's first event.
-            stage.Question.Asked.ShouldBe(stage.Openings - 1);
+            // Behind each check, and never without one. The first opening was the look before the read's first event. An answer without an event can be old, so the hub is asked again each second of the answer time (decision 0192, point 3).
+            int checks = stage.Openings - 1;
+            int most = answer is "nothing" ? 8 : 1;
+            stage.Question.Asked.ShouldBeInRange(answer is "nothing" ? checks * 7 : checks, checks * most);
             stage.Comes(1, "3");
             await stage.ShouldBringAsync(asked, PartitionItem.Events);
             stage.ShouldHave(ReadOrigin.Files, 3);
+        });
+    }
+
+    /// <summary>Plays the read until it ends or a time long after the silence is over, and gives what has come. Each step of the clock is a small one.</summary>
+    private static async Task<List<string>> PlayToTheEndAsync(Stage stage)
+    {
+        List<string> come = [];
+        await stage.PlayAsync(async () =>
+        {
+            while (stage.Clock.GetElapsedTime(0) < Wait.Silence * 5)
+            {
+                Task<PartitionItem> asked = await stage.AskAsync();
+                while (!asked.IsCompleted && stage.Clock.GetElapsedTime(0) < Wait.Silence * 5)
+                {
+                    await stage.PassAsync(asked, s_step);
+                }
+                if (!asked.IsCompleted)
+                {
+                    come.Add("waits");
+                    return;
+                }
+                PartitionItem item = await asked;
+                come.Add(
+                    item switch
+                    {
+                        PartitionItem.Events => string.Join(
+                            ' ',
+                            stage.Reader.Events.Select(static one => one.SequenceNumber)
+                        ),
+                        PartitionItem.Gap =>
+                            $"{stage.Reader.Gap.Reason} at {stage.Reader.Gap.LastKnown?.SequenceNumber}",
+                        PartitionItem.Failed =>
+                            $"mismatch of {stage.Reader.Failure?.Hub?.Mismatch?.Expected.Position.SequenceNumber}",
+                        _ => $"{item}",
+                    }
+                );
+                if (item is PartitionItem.Failed)
+                {
+                    return;
+                }
+            }
+        });
+        return come;
+    }
+
+    /// <summary>The files end with 3, and the hub has named 9. Then a check finds another 3, which the hub names as its newest event from then on. The 9 is forgotten, but not that the hub was ahead. The retained number 9 makes the reader attempt a switch after the files' silence time (decision 0192, point 4). The switch in this test returns the other 3 again, so the read ends with the mismatch error. If the hub has never named a later event, the read waits on.</summary>
+    [Theory]
+    [InlineData(9, "mismatch of 3")]
+    [InlineData(3, "waits")]
+    public async Task ReadAsync_TheHubNamedALaterEventBeforeItDisagreed_StillCountsAsAhead(long named, string end)
+    {
+        using Stage stage = new(["3"], HubWith(Held(3)), EmptyHub(Held(3)), HubWith(Held(3, later: 5)));
+        stage.HubNames(named, named);
+        stage.HubNames(3, 3, times: 40);
+
+        List<string> come = await PlayToTheEndAsync(stage);
+
+        come.ShouldBe(["3", "PositionMismatch at 3", end], string.Join(" | ", come));
+        // One question behind each check, whatever the hub names.
+        stage.Question.Asked.ShouldBeLessThan(stage.Openings);
+    }
+
+    /// <summary>The same with a hub that has only shown the 9, at the start of the read, and has never named it.</summary>
+    [Theory]
+    [InlineData(true, "mismatch of 3")]
+    [InlineData(false, "waits")]
+    public async Task ReadAsync_TheHubShowedALaterEventBeforeItDisagreed_StillCountsAsAhead(bool hasShown, string end)
+    {
+        using Stage stage = new(["3"], HubWith(Held(hasShown ? 9 : 3)), HubWith(Held(3, later: 5)));
+        stage.HubNames(3, 3, times: 40);
+
+        List<string> come = await PlayToTheEndAsync(stage);
+
+        come.ShouldBe(["3", "PositionMismatch at 3", end], string.Join(" | ", come));
+    }
+
+    /// <summary>The hub disagrees and has named 9. Behind the next check it names only 4. As long as it disagrees, an answer isn't compared with those behind earlier checks, so the reader doesn't retry that question (decision 0192, point 3).</summary>
+    [Fact]
+    public async Task ReadAsync_TheHubDisagreesAndNamesLessThanBefore_IsNotAskedAgain()
+    {
+        HubStandIn disagrees = HubWith(Held(1), Held(2, later: 5));
+        using Stage stage = new(["1 2"], disagrees, disagrees, EmptyHub(Held(2)));
+        stage.HubNames(1, 9);
+        stage.HubNames(1, 4, times: 9);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Question.Asked.ShouldBe(1);
+            await stage.PassAsync(asked, Wait.BetweenChecks + StoredPartition.AnswerTime + Wait.BetweenLists);
+            stage.Openings.ShouldBe(3);
+            await stage.PassAsync(asked, TimeSpan.FromSeconds(4));
+            stage.Question.Asked.ShouldBe(2);
         });
     }
 

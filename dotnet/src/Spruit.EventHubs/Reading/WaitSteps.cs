@@ -12,7 +12,7 @@ internal enum WaitStep
     /// <summary>Look in the hub for the last event.</summary>
     Check,
 
-    /// <summary>Ask the hub for its newest event, since it disagrees (decision 0187, point 12).</summary>
+    /// <summary>Ask the hub for its newest event, since a check has brought nothing (decision 0192), or since the hub disagrees (decision 0187, point 12).</summary>
     Ask,
 
     /// <summary>Nothing, until <see cref="WaitSteps.Left"/> has gone by.</summary>
@@ -24,7 +24,7 @@ internal enum WaitStep
 
 /// <summary>How long a read waits at the end of the files.</summary>
 /// <param name="BetweenLists">From the end of one listing to the next.</param>
-/// <param name="BetweenChecks">The check interval: from the end of a check that has found nothing later to the next (decision 0067).</param>
+/// <param name="BetweenChecks">The check interval: from the end of a check that has found nothing later, or of the question behind it, to the next (decisions 0067 and 0192).</param>
 /// <param name="Silence">The silence time of the files: so long the hub may be ahead without a new file (decision 0067).</param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct WaitTimes(TimeSpan BetweenLists, TimeSpan BetweenChecks, TimeSpan Silence);
@@ -49,11 +49,11 @@ internal sealed class WaitSteps(WaitTimes times, RememberedEvents remembered)
     /// <summary>Since the end of the last listing, in ticks like the other two.</summary>
     private long _sinceList;
 
-    /// <summary>Since the end of the last check. Null if the next one need not wait for the interval.</summary>
+    /// <summary>Since the end of the last check, or of the question behind it. Null if the next check need not wait for the interval.</summary>
     private long? _sinceCheck;
 
     /// <summary>
-    /// Since the end of the last check, as long as neither a listing nor another check may follow it. Without this rest, slow checks could shut out the silence, which stands still meanwhile (decision 0187,
+    /// Since the end of the last check, or of the question behind it, as long as neither a listing nor another check may follow it. Without this rest, slow checks could shut out the silence, which stands still meanwhile (decision 0187,
     /// point 9). Null if there is none.
     /// </summary>
     private long? _rested;
@@ -70,11 +70,12 @@ internal sealed class WaitSteps(WaitTimes times, RememberedEvents remembered)
     /// <summary>The hub has another event under the number of the last one, and no check has found the last one there since (ITEM-18, "A mismatch").</summary>
     public bool Disagrees { get; private set; }
 
-    /// <summary>A check has ended while the hub disagrees, and has shown nothing later. The question for the newest event belongs to it, and is still due.</summary>
+    /// <summary>A check has brought nothing, or has ended while the hub disagrees and has shown nothing later. The question for the newest event belongs to it, and is still due.</summary>
     private bool _isUnasked;
 
     /// <summary>
-    /// The highest number that the hub has shown behind the last event while it disagrees. It says nothing of the order, so it is no event to come. But the hub is ahead until the files have come that far.
+    /// The highest number that the hub has shown or named behind the last event, before it disagreed or since. It says nothing of the order, so it is no event to come. But the hub is ahead until the files have come that
+    /// far.
     /// </summary>
     private long? _ahead;
 
@@ -169,17 +170,26 @@ internal sealed class WaitSteps(WaitTimes times, RememberedEvents remembered)
     public void FoundNothing(bool isAway)
     {
         _isAway = isAway;
-        _isUnasked = Disagrees;
+        // No question follows if the hub is away, also if it disagreed before (decision 0192, points 1 and 2).
+        _isUnasked = !isAway;
         _sinceCheck = 0;
         Rest();
     }
 
     /// <summary>The question for the hub's newest event is over, and the check behind which it was due is over with it.</summary>
-    /// <param name="later">The number of that event, if it is later than the last one of the read. Null for any other answer, or none: that shows nothing.</param>
-    public void Answered(long? later)
+    /// <param name="named">What the hub has named behind the last event of the read, also in an answer after which it was asked again. Nothing for any other answer, or none: that shows nothing.</param>
+    public void Answered(KnownEvents named)
     {
         _isUnasked = false;
-        _ahead = later is { } number ? Math.Max(number, _ahead ?? number) : _ahead;
+        if (!Disagrees)
+        {
+            // The read is in the files, and goes on there.
+            remembered.Named(named.SinceFiles());
+        }
+        else if (named.Highest is { Number: var number })
+        {
+            _ahead = Math.Max(number, _ahead ?? number);
+        }
         _sinceCheck = 0;
         Rest();
     }
@@ -197,6 +207,11 @@ internal sealed class WaitSteps(WaitTimes times, RememberedEvents remembered)
     public void FoundAnother()
     {
         (Disagrees, _isUnasked, _isAway) = (true, true, false);
+        if (remembered.HighestOfHub is { } known)
+        {
+            // The events are forgotten, but not that the hub was ahead: that can be the only sign of a loss (decision 0192, point 4).
+            _ahead = Math.Max(known, _ahead ?? known);
+        }
         remembered.ForgetHub();
         _sinceCheck = 0;
         Rest();

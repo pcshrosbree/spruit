@@ -262,6 +262,22 @@ internal sealed class StandInPartition(HubStandIn hub)
                 _events[^1].Time
             );
 
+    /// <summary>From now on it is as if these events alone had ever been there, and the hub had removed all of them up to a number. So its answers can name less than before.</summary>
+    public void BecomeAnother(long gone, params ReadOnlySpan<HeldEvent> events)
+    {
+        lock (hub.Sync)
+        {
+            if (Receivers.Count > 0)
+            {
+                throw new InvalidOperationException("The stand-in doesn't know what an open receiver gives then.");
+            }
+            _events.Clear();
+            _lost.Clear();
+            _oldest = 0;
+            Arrive(gone, events);
+        }
+    }
+
     /// <summary>Events come to the hub.</summary>
     public void Arrive(params ReadOnlySpan<HeldEvent> events) => Arrive(gone: -1, events);
 

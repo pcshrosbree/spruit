@@ -186,7 +186,7 @@ public sealed class RememberedEventsTests
 
         remembered.Told(new Gap(GapReason.LivePositionMissing, At(5), NextFound: null));
 
-        (remembered.IsGapOpen, remembered.IsHubAhead).ShouldBe((true, false));
+        (remembered.IsGapOpen, remembered.IsHubAhead, remembered.HighestOfHub).ShouldBe((true, false, null));
         remembered.IsDueBefore(At(next, later)).ShouldBe(isDue);
         remembered.Heard(next);
         (remembered.IsGapOpen, remembered.IsHubAhead).ShouldBe((false, isAhead));
@@ -204,8 +204,10 @@ public sealed class RememberedEventsTests
         RememberedEvents remembered = With(kind, Known(6));
 
         (remembered.IsHubAhead, remembered.HoldsBackCheck).ShouldBe((isAhead, holdsBack));
+        remembered.HighestOfHub.ShouldBe(isAhead ? 6 : null);
 
         remembered.ForgetHub();
+        remembered.HighestOfHub.ShouldBeNull();
         (remembered.IsHubAhead, remembered.HoldsBackCheck).ShouldBe((false, false));
         remembered.IsDueBefore(At(7)).ShouldBe(!isAhead, "what the files have shown stays");
     }

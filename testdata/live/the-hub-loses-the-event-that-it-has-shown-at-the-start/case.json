@@ -1,0 +1,17 @@
+{
+  "about": "The read starts at the earliest event. The hub's first one is 8, and the files begin with 5. So the read begins in the files, and the reader has seen event 8. By the time that event 5 has come out, the hub has lost 8, and its answers are old: they name 6. Behind 6, the files have run out. A check brings nothing, and the hub names 6. That shows nothing, but the reader knows of event 8 since the start. So the silence time of the files counts, and runs out. The reader opens the hub at 6, and nothing comes. Then event 9 comes. The read goes live, and one gap item covers everything between 6 and 9.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Goes only by the hub's last answer, and never notices that Capture has stalled",
+    "Forgets what it has seen at the start",
+    "Gives one gap item for event 8 and another one for the lost place"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"at_first": {"holds": [8, 8], "last_given": 8}, "holds": null, "last_given": 6},
+  "steps": [{"time_runs_out": "answer-time"}, {"time_runs_out": "silence-of-the-files"}, {"arrives": 9, "ages_out": 8}],
+  "lines_at_rest": [2, 2, 2, 5]
+}

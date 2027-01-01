@@ -36,7 +36,18 @@ public sealed class WaitStepsTests
     {
         steps.FoundAnother();
         steps.Step.ShouldBe(WaitStep.Ask);
-        steps.Answered(5);
+        steps.Answered(Named(5));
+    }
+
+    private static KnownEvents Named(params long[] numbers) =>
+        numbers.Aggregate(default(KnownEvents), static (all, one) => all.With(At(one)));
+
+    /// <summary>A check finds nothing, and neither does the question behind it.</summary>
+    private static void FindNothing(WaitSteps steps)
+    {
+        steps.FoundNothing(isAway: false);
+        steps.Step.ShouldBe(WaitStep.Ask);
+        steps.Answered(default);
     }
 
     private static void ShouldWait(WaitSteps steps, double seconds) =>
@@ -79,7 +90,7 @@ public sealed class WaitStepsTests
         steps.NothingNew();
         steps.Step.ShouldBe(WaitStep.Check);
 
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
         WaitWithListings(steps, 2);
         ShouldWait(steps, 5);
         steps.Passed(Seconds(5), isWaiting: true);
@@ -119,7 +130,7 @@ public sealed class WaitStepsTests
             Show(remembered, how is "named");
         }
         steps.NothingNew();
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
 
         WaitWithListings(steps, 1);
         ShouldWait(steps, switches ? 4 : 10);
@@ -156,12 +167,61 @@ public sealed class WaitStepsTests
     public void FoundNothing_TheHubWasSilent_IsAskedAgainAfterTheInterval()
     {
         WaitSteps steps = AtTheEnd();
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
 
         WaitWithListings(steps, 2);
         ShouldWait(steps, 5);
         steps.Passed(Seconds(5), isWaiting: true);
         steps.Step.ShouldBe(WaitStep.Check);
+    }
+
+    /// <summary>The check has brought nothing, and the hub names two later events then. So it is ahead: both are remembered, no check is held back, and the silence of the files counts (decision 0192, point 4).</summary>
+    [Fact]
+    public void Answered_TheHubNamesLaterEvents_IsAheadAndIsCheckedAgain()
+    {
+        RememberedEvents remembered = new();
+        WaitSteps steps = AtTheEnd(remembered);
+        steps.FoundNothing(isAway: false);
+        remembered.IsHubAhead.ShouldBeFalse();
+
+        steps.Answered(Named(5, 7));
+
+        remembered.IsHubAhead.ShouldBeTrue();
+        WaitWithListings(steps, 2);
+        ShouldWait(steps, 5);
+        steps.Passed(Seconds(5), isWaiting: true);
+        steps.Step.ShouldBe(WaitStep.Check);
+        // An answer that shows nothing takes back nothing.
+        FindNothing(steps);
+        steps.Passed(Seconds(35), isWaiting: true);
+        steps.NothingNew();
+        steps.Step.ShouldBe(WaitStep.Switch);
+        remembered.IsDueBefore(new EventPosition(6, DateTimeOffset.UnixEpoch)).ShouldBeTrue("5 is known");
+        remembered.Heard(6);
+        remembered.IsDueBefore(new EventPosition(8, DateTimeOffset.UnixEpoch)).ShouldBeTrue("7 is known");
+    }
+
+    /// <summary>The check interval and the rest behind the check begin once the question is over, and its time is no silence of the files (decision 0192, point 6).</summary>
+    [Fact]
+    public void Passed_DuringTheQuestion_NothingElseIsDueAndTheSilenceStandsStill()
+    {
+        RememberedEvents remembered = new();
+        remembered.Saw(At(5));
+        WaitSteps steps = new(s_times with { Silence = Seconds(26) }, remembered);
+        steps.NothingNew();
+        steps.FoundNothing(isAway: false);
+
+        steps.Passed(Seconds(1_000), isWaiting: true);
+        steps.Step.ShouldBe(WaitStep.Ask);
+        steps.Answered(default);
+
+        ShouldWait(steps, 10);
+        WaitWithListings(steps, 2);
+        ShouldWait(steps, 5);
+        steps.Passed(Seconds(5), isWaiting: true);
+        steps.Step.ShouldBe(WaitStep.Check);
+        FindNothing(steps);
+        ShouldWait(steps, 1);
     }
 
     /// <summary>Nobody knows of a later event, so nothing says that Capture has stalled. The read waits for as long as the program does.</summary>
@@ -172,7 +232,7 @@ public sealed class WaitStepsTests
 
         for (int i = 0; i < 100; i++)
         {
-            steps.FoundNothing(isAway: false);
+            FindNothing(steps);
             WaitWithListings(steps, 2);
             steps.Passed(Seconds(5), isWaiting: true);
             steps.Step.ShouldBe(WaitStep.Check);
@@ -204,7 +264,7 @@ public sealed class WaitStepsTests
     public void Given_AfterASilentHub_DoesNotShortenTheInterval()
     {
         WaitSteps steps = AtTheEnd();
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
         steps.Passed(Seconds(7), isWaiting: true);
 
         steps.Given(9);
@@ -282,7 +342,7 @@ public sealed class WaitStepsTests
         steps.FoundAnother();
         // The question belongs to the check.
         steps.Passed(Seconds(1_000), isWaiting: true);
-        steps.Answered(5);
+        steps.Answered(Named(5));
 
         ShouldWait(steps, 1);
         steps.Passed(Seconds(1), isWaiting: true);
@@ -298,7 +358,7 @@ public sealed class WaitStepsTests
         steps.Step.ShouldBe(WaitStep.Check);
         steps.Passed(Seconds(1_000), isWaiting: true);
 
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
 
         ShouldWait(steps, 4);
         steps.Passed(Seconds(4), isWaiting: true);
@@ -313,7 +373,7 @@ public sealed class WaitStepsTests
     {
         WaitSteps steps = AtTheEnd();
         steps.Passed(Seconds(1_000), isWaiting: true);
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
 
         steps.Passed(Seconds(10), isWaiting: false);
 
@@ -398,7 +458,7 @@ public sealed class WaitStepsTests
         steps.Step.ShouldBe(WaitStep.Check);
         steps.FoundAnother();
         // An answer that shows nothing takes back nothing.
-        steps.Answered(later: null);
+        steps.Answered(default);
         steps.Passed(Seconds(35), isWaiting: true);
         steps.NothingNew();
 
@@ -417,7 +477,7 @@ public sealed class WaitStepsTests
         for (int round = 0; round < 20; round++)
         {
             steps.Step.ShouldBe(WaitStep.Ask);
-            steps.Answered(later: null);
+            steps.Answered(default);
             ShouldWait(steps, 10);
             WaitWithListings(steps, 1);
             steps.Step.ShouldBe(WaitStep.Check);
@@ -444,6 +504,11 @@ public sealed class WaitStepsTests
         WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) }, new RememberedEvents());
         steps.NothingNew();
         steps.FoundNothing(isAway);
+        steps.Step.ShouldBe(isAway ? WaitStep.Wait : WaitStep.Ask, "nobody can answer if the hub is away");
+        if (!isAway)
+        {
+            steps.Answered(default);
+        }
 
         WaitWithListings(steps, 6);
 
@@ -459,14 +524,14 @@ public sealed class WaitStepsTests
         WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) }, new RememberedEvents());
         steps.NothingNew();
         steps.FoundAnother();
-        steps.Answered(9);
+        steps.Answered(Named(9));
         if (byACheck)
         {
             steps.FoundLater(At(4));
         }
         else
         {
-            steps.Answered(4);
+            steps.Answered(Named(4));
         }
         steps.Given(4);
         steps.RanOut();
@@ -475,6 +540,43 @@ public sealed class WaitStepsTests
         WaitWithListings(steps, 6);
 
         steps.Step.ShouldBe(WaitStep.Switch);
+    }
+
+    /// <summary>The hub has named 5 and a check has brought 9 before it disagrees. Both events are forgotten, but the hub stays ahead until the files have come to 9 (decision 0192, point 4).</summary>
+    [Theory]
+    [InlineData(8, true)]
+    [InlineData(9, false)]
+    public void FoundAnother_TheHubWasAheadBefore_CountsUntilTheFilesHaveComeThatFar(long last, bool switches)
+    {
+        RememberedEvents remembered = new();
+        WaitSteps steps = new(s_times with { BetweenChecks = Seconds(1_000) }, remembered);
+        steps.NothingNew();
+        remembered.Named(Named(5));
+        steps.FoundLater(At(9));
+
+        steps.FoundAnother();
+
+        remembered.IsHubAhead.ShouldBeFalse();
+        steps.Answered(default);
+        steps.Given(last);
+        steps.RanOut();
+        steps.NothingNew();
+        WaitWithListings(steps, 6);
+        steps.Step.ShouldBe(switches ? WaitStep.Switch : WaitStep.Wait);
+    }
+
+    /// <summary>The hub disagreed, and then it can't be reached. So nobody could answer, and no question follows. A check that brings nothing while a receiver is open has one (decision 0192, points 1 and 2).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FoundNothing_TheHubDisagreed_AsksOnlyIfItIsThere(bool isAway)
+    {
+        WaitSteps steps = AtTheEnd();
+        DisagreeAhead(steps);
+
+        steps.FoundNothing(isAway);
+
+        (steps.Disagrees, steps.Step).ShouldBe((true, isAway ? WaitStep.Wait : WaitStep.Ask));
     }
 
     /// <summary>The hub was away, and then it was there. No other check follows that could say so. The files are quiet after that, and nobody knows of a later event.</summary>
@@ -489,20 +591,19 @@ public sealed class WaitStepsTests
         if (then is "a later event, and the files have come to it")
         {
             steps.FoundAnother();
-            steps.Answered(null);
+            steps.Answered(default);
         }
         steps.FoundNothing(isAway: true);
         switch (then)
         {
             case "another event":
                 steps.FoundAnother();
-                steps.Answered(null);
+                steps.Answered(default);
                 break;
             case "live":
                 steps.WentLive();
                 break;
             default:
-                steps.Answered(null);
                 steps.FoundLater(At(5));
                 steps.Given(5);
                 break;
@@ -531,11 +632,11 @@ public sealed class WaitStepsTests
         switch (then)
         {
             case "nothing":
-                steps.FoundNothing(isAway: false);
+                FindNothing(steps);
                 break;
             case "another event":
                 steps.FoundAnother();
-                steps.Answered(later: null);
+                steps.Answered(default);
                 break;
             default:
                 steps.WentLive();
@@ -557,7 +658,7 @@ public sealed class WaitStepsTests
             }
             if (steps.Step is WaitStep.Ask)
             {
-                steps.Answered(later: null);
+                steps.Answered(default);
             }
             steps.Step.ShouldBe(WaitStep.Wait, $"after {second} seconds");
         }
@@ -592,7 +693,7 @@ public sealed class WaitStepsTests
         steps.FoundAnother();
         if (wasAnswered)
         {
-            steps.Answered(5);
+            steps.Answered(Named(5));
         }
 
         steps.WentLive();
@@ -602,11 +703,11 @@ public sealed class WaitStepsTests
         WaitWithListings(steps, 2);
         steps.Passed(Seconds(5), isWaiting: true);
         steps.Step.ShouldBe(WaitStep.Check);
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
         WaitWithListings(steps, 2);
         ShouldWait(steps, 5);
         steps.Passed(Seconds(5), isWaiting: true);
-        steps.FoundNothing(isAway: false);
+        FindNothing(steps);
         WaitWithListings(steps, 1);
         steps.Step.ShouldBe(WaitStep.Wait);
     }
@@ -618,7 +719,7 @@ public sealed class WaitStepsTests
         RememberedEvents remembered = new();
         WaitSteps steps = AtTheEnd(remembered);
         steps.FoundAnother();
-        steps.Answered(later: null);
+        steps.Answered(default);
         WaitWithListings(steps, 2);
         steps.Passed(Seconds(5), isWaiting: true);
         steps.Step.ShouldBe(WaitStep.Check);
