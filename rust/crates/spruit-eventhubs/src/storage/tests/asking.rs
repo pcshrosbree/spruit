@@ -34,13 +34,27 @@ pub(super) type Answer = Result<ListPage, AnswerError>;
 pub(super) struct Tries {
     most: u64,
     heard: Mutex<Vec<(TryResult, Option<RetryFailure>)>>,
+    holds_the_clock: bool,
+    still: Mutex<Option<StillClock>>,
 }
 
 impl Tries {
     pub(super) fn at_most(most: u64) -> Arc<Self> {
+        Self::with(most, false)
+    }
+
+    /// The same, and a paused clock stands still from the moment when the first request goes out. Until then it goes on by itself, for example
+    /// to the end of a credential's wait. Without this, it can reach the limit of a try while the answer is on its way.
+    pub(super) fn at_most_on_a_still_clock(most: u64) -> Arc<Self> {
+        Self::with(most, true)
+    }
+
+    fn with(most: u64, holds_the_clock: bool) -> Arc<Self> {
         Arc::new(Self {
             most,
             heard: Mutex::default(),
+            holds_the_clock,
+            still: Mutex::default(),
         })
     }
 
@@ -68,6 +82,14 @@ impl Tries {
 impl RetryStrategy for Tries {
     fn wait_before(&self, next: &RetryContext) -> Option<Duration> {
         (next.failed_tries < self.most).then_some(Duration::ZERO)
+    }
+
+    fn may_send(&self, _next: &RetryContext) -> bool {
+        if self.holds_the_clock {
+            let mut still = self.still.lock().unwrap();
+            still.get_or_insert_with(StillClock::new);
+        }
+        true
     }
 
     fn ended(&self, what: &RetryContext, result: TryResult) {
@@ -173,6 +195,7 @@ pub(super) fn page_with_one_file() -> ListPage {
 /// nothing runs.
 ///
 /// After a real minute it goes by itself again. So a test in which something is missing fails and does not hang.
+#[derive(Debug)]
 pub(super) struct StillClock {
     _until_dropped: mpsc::SyncSender<()>,
     holds: JoinHandle<bool>,
