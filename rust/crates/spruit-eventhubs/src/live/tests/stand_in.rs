@@ -40,6 +40,10 @@ struct World {
     last_given: i64,
     /// No receiver gets an event above this number, although the hub holds it. `None` if all get everything.
     brings: Option<i64>,
+    /// A receiver for a time begins so many numbers too early.
+    early: i64,
+    /// Or with this one.
+    early_with: Option<i64>,
     /// The offset of each event that the hub has had, as far as the test has named it.
     offsets: Vec<(i64, String)>,
     answers_openings: bool,
@@ -126,6 +130,16 @@ impl StandIn {
         self.world().brings = up_to;
     }
 
+    /// From now on, a receiver for a time begins so many numbers in front of the first event behind that time.
+    pub(crate) fn begins_early(&self, by: i64) {
+        self.world().early = by;
+    }
+
+    /// The same, by the number of the event that comes first. Once the clock has gone back, it can be greater than that of the first event behind that time. `None`: it goes by [`Self::begins_early`].
+    pub(crate) fn begins_early_with(&self, number: Option<i64>) {
+        self.world().early_with = number;
+    }
+
     /// It was made again under its name, and never had an event.
     pub(crate) fn begins_anew(&self) {
         let mut world = self.world();
@@ -166,6 +180,8 @@ impl StandIn {
             held: BTreeMap::new(),
             last_given: -1,
             brings: None,
+            early: 0,
+            early_with: None,
             offsets: Vec::new(),
             answers_openings: true,
             openings_wait: Vec::new(),
@@ -334,7 +350,9 @@ impl World {
                 let is_later = |message: &[u8]| time_of(message).is_none_or(|its| its > time);
                 let mut held = self.held.iter();
                 let first = held.find_map(|(&number, message)| is_later(message).then_some(number));
-                Some(first.unwrap_or(self.last_given.saturating_add(1)))
+                let first = first.unwrap_or(self.last_given.saturating_add(1));
+                let early = first.saturating_sub(self.early);
+                Some(self.early_with.unwrap_or(early))
             }
         }
     }

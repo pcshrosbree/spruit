@@ -74,7 +74,19 @@ impl fmt::Debug for LastInTheFiles {
 #[cfg(feature = "storage")]
 impl LastInTheFiles {
     fn of(event: StoredEvent<'_>) -> Result<Self, FilesError> {
-        let mut offset = String::new();
+        Self::with(event, String::new())
+    }
+
+    /// Takes this event in place of the one before, and uses the memory of that one.
+    fn replaces(last: &mut Option<Self>, event: StoredEvent<'_>) -> Result<(), FilesError> {
+        let offset = last.take().map_or_else(String::new, |last| last.offset);
+        *last = Some(Self::with(event, offset)?);
+        Ok(())
+    }
+
+    /// With the offset in this memory.
+    fn with(event: StoredEvent<'_>, mut offset: String) -> Result<Self, FilesError> {
+        offset.clear();
         offset
             .try_reserve(event.offset().len())
             .map_err(|_| ReadError::OutOfMemory)?;
@@ -83,6 +95,21 @@ impl LastInTheFiles {
             sequence_number: event.sequence_number(),
             enqueued_time: enqueued_time(event),
             offset,
+        })
+    }
+
+    pub(super) fn position(&self) -> Option<EventPosition> {
+        Some(EventPosition {
+            sequence_number: self.sequence_number,
+            enqueued_time: self.enqueued_time?,
+        })
+    }
+
+    /// `None` if its time can't be used.
+    fn into_reference(self) -> Option<Reference> {
+        Some(Reference {
+            position: self.position()?,
+            offset: self.offset,
         })
     }
 }
@@ -142,7 +169,8 @@ impl<'f> FilesRead<'f> {
         let Some(from) = from else {
             return Ok(Ready::default());
         };
-        let Some(place) = self.go_to(from, |event| Ok(event.sequence_number() >= number))? else {
+        let is_due = |event: StoredEvent<'_>| Ok(event.sequence_number() >= number);
+        let Some(place) = self.go_to(from, is_due, |_| Ok(()))? else {
             return Ok(Ready::default());
         };
         let next_found = place.position();
@@ -162,11 +190,48 @@ impl<'f> FilesRead<'f> {
         let Some(from) = self.open_next()? else {
             return Ok(Ready::default());
         };
-        let place = self.go_to(from, |event| {
+        let is_due = |event: StoredEvent<'_>| {
             let time = enqueued_time(event).ok_or(EventFault::EnqueuedTimeUnusable)?;
             Ok(time.unix_milliseconds() >= unix_milliseconds)
-        })?;
+        };
+        #[cfg(not(feature = "storage"))]
+        let place = self.go_to(from, is_due, |_| Ok(()))?;
+        #[cfg(feature = "storage")]
+        let place = {
+            let (mut last, mut greatest) = (None, None::<EventPosition>);
+            let place = self.go_to(from, is_due, |event| {
+                LastInTheFiles::replaces(&mut last, event)?;
+                let position = last.as_ref().and_then(LastInTheFiles::position);
+                // Of two under one number, the first one stays.
+                if greatest
+                    .is_none_or(|greatest| event.sequence_number() > greatest.sequence_number)
+                {
+                    greatest = position;
+                }
+                Ok(())
+            })?;
+            self.meets(last, greatest, place.as_ref());
+            place
+        };
         place.map_or_else(|| Ok(Ready::default()), |place| self.begin_at(place))
+    }
+
+    /// Notes what the search for a time has passed over: the last event of that, in the order of the files, and the one with the greatest number.
+    #[cfg(feature = "storage")]
+    fn meets(
+        &mut self,
+        last: Option<LastInTheFiles>,
+        greatest: Option<EventPosition>,
+        first: Option<&Place<'f>>,
+    ) {
+        let first = (first.and_then(Place::event)).map(|event| event.sequence_number());
+        self.met.first = first;
+        self.met.greatest = greatest;
+        self.met.begins_with_a_step_back = first
+            .is_some_and(|first| (last.as_ref()).is_some_and(|last| last.sequence_number >= first));
+        if !self.met.begins_with_a_step_back {
+            self.met.last = last.and_then(LastInTheFiles::into_reference);
+        }
     }
 
     /// Looks for the last event that can be read, and for faults behind it. No file before the one with that event is needed.
@@ -349,14 +414,15 @@ impl<'f> FilesRead<'f> {
     }
 
     /// Goes forward from `place` to the first event that is due, in this file or in a later one. In each file, the numbers
-    /// have to rise.
+    /// have to rise. So of the events that it passes over in a block, `passes` gets the last one, which has the greatest number of them.
     fn go_to(
         &mut self,
         mut place: Place<'f>,
         is_due: impl Fn(StoredEvent<'_>) -> Result<bool, EventFault>,
+        mut passes: impl FnMut(StoredEvent<'_>) -> Result<(), FilesError>,
     ) -> Result<Option<Place<'f>>, FilesError> {
         loop {
-            if place.go_to(&is_due)? {
+            if place.go_to(&is_due, &mut passes)? {
                 return Ok(Some(place));
             }
             let Some(next) = self.open_next()? else {
@@ -447,10 +513,19 @@ impl Place<'_> {
     fn go_to(
         &mut self,
         is_due: &impl Fn(StoredEvent<'_>) -> Result<bool, EventFault>,
-    ) -> Result<bool, ReadError> {
+        passes: &mut impl FnMut(StoredEvent<'_>) -> Result<(), FilesError>,
+    ) -> Result<bool, FilesError> {
         let mut last = None;
         loop {
-            if let Some(event) = self.first_due(&mut last, is_due)? {
+            let due = self.first_due(&mut last, is_due)?;
+            let passed = match due {
+                Some(due) => due
+                    .checked_sub(1)
+                    .and_then(|place| self.stored().events().nth(place)),
+                None => self.stored().events().last(),
+            };
+            passed.map(&mut *passes).transpose()?;
+            if let Some(event) = due {
                 self.event = event;
                 return Ok(true);
             }

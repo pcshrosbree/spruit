@@ -173,6 +173,11 @@ impl Hub {
         self.to_come = self.messages.iter().cloned().collect();
         self.stand_in
             .brings(state.get("brings").and_then(Value::as_i64));
+        if let Some(lost) = state["lacks"].as_array() {
+            (self.to_come).retain(|(number, _)| !lost.iter().any(|lost| *lost == json!(number)));
+        }
+        self.stand_in
+            .begins_early_with(state.get("begins_early").and_then(Value::as_i64));
         if let Some(held) = state["holds"].as_array() {
             let [oldest, newest] = [&held[0], &held[1]].map(|number| number.as_i64().unwrap());
             self.to_come.retain(|(number, _)| *number >= oldest);

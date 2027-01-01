@@ -1,8 +1,10 @@
-//! What the read does at a start at a sequence number, until its first event has come out (decision 0164).
+//! What the read does at a start at a sequence number or at a time, until its first event has come out (decisions 0164 and 0165).
 //!
-//! If the files hold that number, the read begins there and asks nothing. Otherwise the hub first has to have come as far as the files. Then it can turn out
-//! that it holds an earlier event than they do, or that it had one and has removed it. `join.rs` and `live/number_start.rs` have the rules.
+//! If the files hold that number, the read begins there and asks nothing. At a time, it does so if they hold the event right before their first one. Otherwise the hub first has to have come as far as the files. Then it can turn out
+//! that it holds an earlier event than they do, or that it had one and has removed it. `join.rs`, `live/number_start.rs` and
+//! `live/time_start.rs` have the rules.
 
+use std::mem;
 use std::time::Duration;
 
 use super::{
@@ -12,9 +14,11 @@ use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::{AfterNoRange, HubQuestion, NoRange};
+use crate::live::hub_start::{HubStart, SoughtHubStart};
 use crate::live::jump_check::{Heard, NotUseful, RepeatedQuestion, Useful};
 use crate::live::live_read::{LiveRead, LiveReadError};
-use crate::live::number_start::{NumberStart, SoughtStart, Wanted, reference_of};
+use crate::live::number_start::{Wanted, reference_of};
+use crate::live::time_start::MetInTheFiles;
 use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, Look, beginning, look};
 use crate::partition::known_events::KnownEvent;
@@ -23,7 +27,7 @@ use crate::partition::search::LastInTheFiles;
 use crate::partition::{FilesRead, Gap, GapReason, Item};
 use crate::question::PartitionRange;
 
-/// The files' first event from the number on, and its block.
+/// The files' first event from the start on, and its block.
 pub(super) struct FirstOfTheFiles<'f> {
     event: Reference,
     block: EventBatch,
@@ -33,9 +37,9 @@ pub(super) struct FirstOfTheFiles<'f> {
 
 /// What the files hold, before the hub has been asked.
 pub(super) struct FoundInTheFiles<'f> {
-    /// `None` if they hold no event from the number on.
+    /// `None` if they hold no event from the start on.
     first: Option<FirstOfTheFiles<'f>>,
-    /// Whether they hold nothing below the number either. That counts only once the hub has been looked at.
+    /// At a number, whether they hold nothing below it either. That counts only once the hub has been looked at.
     is_before_them: bool,
     /// The last event that is in hand, or the last one of the files. The hub has to have come as far.
     last: LastInTheFiles,
@@ -50,7 +54,7 @@ pub(super) enum Purpose {
     ForEarlierOnes,
 }
 
-/// The first event that the hub has given, from the number on.
+/// The first event that the hub has given, from the start on.
 pub(super) struct FirstOfTheHub {
     number: i64,
     /// `None` if its time can't be used.
@@ -63,9 +67,11 @@ pub(super) struct FirstOfTheHub {
 
 /// How far does the partition go? The answer has to reach an event. If the future of [`Self::is_told`] is dropped, the question goes on.
 pub(super) struct HowFar {
-    start: SoughtStart,
+    start: SoughtHubStart,
+    /// What the files have, until the first answer has come.
+    met: MetInTheFiles,
     /// `None` until an answer has come.
-    number: Option<NumberStart>,
+    number: Option<HubStart>,
     heard: Heard,
     question: RepeatedQuestion,
     /// The last answer, also if it was too old.
@@ -76,13 +82,15 @@ pub(super) struct HowFar {
 impl HowFar {
     fn asks(
         hub: &impl HubQuestion,
-        start: SoughtStart,
-        number: Option<NumberStart>,
+        start: SoughtHubStart,
+        met: MetInTheFiles,
+        number: Option<HubStart>,
         heard: &Heard,
         reach: i64,
     ) -> Self {
         Self {
             start,
+            met,
             number,
             heard: *heard,
             question: RepeatedQuestion::begins(hub, Some(reach)),
@@ -95,6 +103,7 @@ impl HowFar {
     pub(super) async fn is_told(&mut self, hub: &impl HubQuestion, answer_time: Duration) {
         let Self {
             start,
+            met,
             number,
             heard,
             question,
@@ -103,8 +112,8 @@ impl HowFar {
         } = self;
         let each = |range: &PartitionRange| {
             match number {
-                Some(number) => number.hears(range),
-                None => *number = start.found(range.clone()),
+                Some(number) => number.hears_unopened(range),
+                None => *number = start.found_beside(mem::take(met), range.clone()),
             }
             *last_answer = Some(range.clone());
         };
@@ -117,7 +126,11 @@ where
     P::Receiver: 'static,
 {
     /// The files are looked at first, and the hub isn't asked for it.
-    pub(super) fn begins_at_a_number(&mut self, mut files: Box<FilesRead<'f>>, start: SoughtStart) {
+    pub(super) fn begins_at_a_number(
+        &mut self,
+        mut files: Box<FilesRead<'f>>,
+        start: SoughtHubStart,
+    ) {
         if let Wanted::Number(number) = start.wanted() {
             self.heard.starts_behind(number.saturating_sub(1));
         }
@@ -134,15 +147,18 @@ where
                 None => break None,
             }
         };
+        let met = files.take_what_it_has_met();
         let (first, last) = if let Some((event, last, block)) = found {
             let files = Box::new(FilesPart::FromAPlace(*files));
-            let is_the_one = start.wanted() == Wanted::Number(event.position.sequence_number);
+            let is_the_one = shows_the_start(start, &met, event.position.sequence_number);
             let first = FirstOfTheFiles {
                 event,
                 block,
                 files,
             };
             if is_the_one {
+                let place = first.event.position;
+                self.known.are_passed_over(met.passed_over_behind(place));
                 return self.begins_in_the_files(first, None);
             }
             (Some(first), last.into())
@@ -151,7 +167,7 @@ where
                 Ok(Some(last)) => (None, last),
                 Ok(None) => {
                     // The files have no event, so there is nothing to compare with.
-                    let hub = LiveRead::at_a_number(
+                    let hub = LiveRead::at_a_sought_start(
                         self.partition.clone(),
                         start,
                         self.max_map_entries,
@@ -169,6 +185,7 @@ where
             question: Box::new(HowFar::asks(
                 &self.partition,
                 start,
+                met,
                 None,
                 &self.heard,
                 reach,
@@ -233,8 +250,16 @@ where
         };
         let place = first.event.position;
         let gap = number.gap_by_the_files(place, found.is_before_them);
-        let purpose = match look(place.sequence_number, number.oldest()) {
-            Look::No => return self.begins_in_the_files(first, gap),
+        let look = match (&number, look(place.sequence_number, number.oldest())) {
+            // At a time, nothing of the hub is compared with the files' first event if it holds nothing in front of it.
+            (HubStart::Time(_), Look::ToCompare) => Look::No,
+            (_, look) => look,
+        };
+        let purpose = match look {
+            Look::No => {
+                (self.known).are_passed_over(number.passed_over_behind(place));
+                return self.begins_in_the_files(first, gap);
+            }
             Look::ToCompare => Purpose::ToCompare(gap),
             Look::ForEarlierOnes => Purpose::ForEarlierOnes,
         };
@@ -256,7 +281,7 @@ where
         &mut self,
         has_answered: bool,
         first: FirstOfTheFiles<'f>,
-        (start, number): (SoughtStart, NumberStart),
+        (start, mut number): (SoughtHubStart, HubStart),
         purpose: Purpose,
         mut hub: LiveRead<P>,
     ) {
@@ -296,6 +321,11 @@ where
             return;
         }
         let fault = hub.take_first_fault();
+        let first_number = of_the_files.sequence_number;
+        // At a time, what the hub has shown since counts for what is missing before the event.
+        if let Some(time) = hub.gives_back_the_time() {
+            number = time;
+        }
         // The files' event is the first one. The receiver closes before anything comes out.
         drop(hub);
         let of_the_hub = FirstOfTheHub {
@@ -306,11 +336,18 @@ where
         };
         match purpose {
             Purpose::ToCompare(gap) => self.begins_with_the_files_event(first, gap, of_the_hub),
+            // At a time, the files and the hub can show that nothing lies before it. Then nobody has to be asked.
+            Purpose::ForEarlierOnes if !number.needs_the_hubs_word(first_number) => {
+                let gap = number.gap(first_number, Some(of_the_files));
+                (self.known).are_passed_over(number.passed_over_behind(of_the_files));
+                self.begins_with_the_files_event(first, gap, of_the_hub);
+            }
             // The hub had held something before it. It can have removed that since it was asked.
             Purpose::ForEarlierOnes => {
                 let question = HowFar::asks(
                     &self.partition,
                     start,
+                    MetInTheFiles::default(),
                     Some(number),
                     &self.heard,
                     sequence_number,
@@ -331,12 +368,16 @@ where
         first: FirstOfTheFiles<'f>,
         of_the_hub: FirstOfTheHub,
     ) {
-        self.hears(&question.heard);
         let place = first.event.position;
         let (start, found) = (question.start, place.sequence_number);
+        let number = question.number;
+        self.hears(&question.heard);
         match question.outcome {
             Ok(Ok(_)) => {
-                let gap = (question.number).and_then(|number| number.gap(found, Some(place)));
+                let gap = (number.as_ref()).and_then(|number| number.gap(found, Some(place)));
+                if let Some(number) = &number {
+                    (self.known).are_passed_over(number.passed_over_behind(place));
+                }
                 self.begins_with_the_files_event(first, gap, of_the_hub);
             }
             Ok(Err(why)) => self.fails(not_started(start, Some(found), why)),
@@ -403,8 +444,8 @@ where
         self.gives(Origin::Files, Item::Events(first.block));
     }
 
-    fn goes_on_in_the_hub(&self, number: NumberStart) -> LiveRead<P> {
-        let mut read = LiveRead::at_a_found_number(
+    fn goes_on_in_the_hub(&self, number: HubStart) -> LiveRead<P> {
+        let mut read = LiveRead::at_a_found_start(
             self.partition.clone(),
             number,
             self.max_map_entries,
@@ -421,6 +462,15 @@ where
     }
 }
 
+/// Whether the files alone show that the read begins with their first event, which has this number.
+fn shows_the_start(start: SoughtHubStart, met: &MetInTheFiles, first: i64) -> bool {
+    match start {
+        SoughtHubStart::Number(start) => start.wanted() == Wanted::Number(first),
+        SoughtHubStart::Time(_) => (met.last.as_ref())
+            .is_some_and(|last| last.position.sequence_number.checked_add(1) == Some(first)),
+    }
+}
+
 /// The first event of a block and its last one.
 fn ends_of(block: &EventBatch) -> Result<Option<(Reference, Reference)>, FilesError> {
     let (first, last) = (block.events().next(), block.events().last());
@@ -432,15 +482,6 @@ fn ends_of(block: &EventBatch) -> Result<Option<(Reference, Reference)>, FilesEr
             ))
         })
         .transpose()
-}
-
-impl LastInTheFiles {
-    fn position(&self) -> Option<EventPosition> {
-        Some(EventPosition {
-            sequence_number: self.sequence_number,
-            enqueued_time: self.enqueued_time?,
-        })
-    }
 }
 
 impl From<Reference> for LastInTheFiles {
@@ -459,7 +500,7 @@ fn is_another(one: EventPosition, other: EventPosition) -> bool {
 }
 
 /// The hub hasn't said what the start needs. `first_found` is the number of the first event, if there is one.
-fn not_started(start: SoughtStart, first_found: Option<i64>, why: NotUseful) -> LiveReadError {
+fn not_started(start: SoughtHubStart, first_found: Option<i64>, why: NotUseful) -> LiveReadError {
     if let NotUseful::Failed(NoRange::StrategyPanicked(panic)) = why {
         return LiveReadError::StrategyPanicked(panic);
     }

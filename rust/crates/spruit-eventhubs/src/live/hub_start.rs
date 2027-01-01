@@ -7,10 +7,11 @@ use super::jump_check::Heard;
 use super::number_start::{Comes, NumberStart, SoughtStart, Unusable, Wanted};
 use super::reader::LiveError;
 use super::silence::Newest;
-use super::time_start::TimeStart;
+use super::time_start::{MetInTheFiles, TimeStart};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::partition::Gap;
+use crate::partition::known_events::PassedOver;
 use crate::partition::resume::Reference;
 use crate::question::PartitionRange;
 
@@ -37,10 +38,22 @@ impl SoughtHubStart {
             Self::Time(time) => Some(HubStart::Time(TimeStart::found(time, &range))),
         }
     }
+
+    /// The same for a read that has looked into the files. At a number, what they hold changes nothing here.
+    pub(crate) fn found_beside(
+        self,
+        files: MetInTheFiles,
+        range: PartitionRange,
+    ) -> Option<HubStart> {
+        match self {
+            Self::Number(_) => self.found(range),
+            Self::Time(time) => Some(HubStart::Time(TimeStart::beside(files, time, &range))),
+        }
+    }
 }
 
 /// See the module, and for each call the two machines.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[expect(
     clippy::large_enum_variant,
     reason = "a read has one at most, so its size costs less than an allocation"
@@ -73,6 +86,51 @@ impl HubStart {
         }
     }
 
+    /// The same before the hub is opened for the first time. No look can refute the answer then, so it counts at once.
+    pub(crate) fn hears_unopened(&mut self, range: &PartitionRange) {
+        match self {
+            Self::Number(start) => start.hears(range),
+            Self::Time(start) => start.hears_unopened(range),
+        }
+    }
+
+    /// The hub has come as far as the files, by this answer. It was told to [`Self::hears_unopened`] already.
+    pub(crate) fn goes_by(&mut self, range: PartitionRange) {
+        match self {
+            Self::Number(start) => start.goes_by(range),
+            Self::Time(start) => start.goes_by(&range),
+        }
+    }
+
+    /// The gap item before the first event of the files, if the hub isn't opened in front of it. `is_before_them` says whether the files hold nothing below the number of
+    /// the start.
+    pub(crate) fn gap_by_the_files(
+        &self,
+        first: EventPosition,
+        is_before_them: bool,
+    ) -> Option<Gap> {
+        match self {
+            Self::Number(start) => start.gap_by_the_files(first, is_before_them),
+            Self::Time(start) => start.gap_by_the_files(first),
+        }
+    }
+
+    /// The greatest oldest number that the hub has named.
+    pub(crate) fn oldest(&self) -> Option<i64> {
+        match self {
+            Self::Number(start) => start.oldest(),
+            Self::Time(start) => start.oldest(),
+        }
+    }
+
+    /// Whether the hub has to say what it has removed in front of the files' first event. At a number, that one always lies behind the start.
+    pub(crate) fn needs_the_hubs_word(&self, first: i64) -> bool {
+        match self {
+            Self::Number(_) => true,
+            Self::Time(start) => start.needs_the_hubs_word(first),
+        }
+    }
+
     /// What the answers have named, as far as it counts for the first event. At a number, that is `all`.
     pub(super) fn heard(&self, all: &Heard) -> Heard {
         match self {
@@ -81,10 +139,10 @@ impl HubStart {
         }
     }
 
-    /// An event that the hub has given and that still belongs to the read, although it is no first event. At a number, there is none.
-    pub(super) fn passed_over_behind(&self, first: EventPosition) -> Option<EventPosition> {
+    /// The events that were passed over and still belong to the read. At a number, there are none.
+    pub(crate) fn passed_over_behind(&self, first: EventPosition) -> PassedOver {
         match self {
-            Self::Number(_) => None,
+            Self::Number(_) => PassedOver::default(),
             Self::Time(start) => start.passed_over_behind(first),
         }
     }

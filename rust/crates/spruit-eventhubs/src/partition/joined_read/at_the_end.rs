@@ -24,7 +24,7 @@ use crate::partition::behind_the_files::{Ahead, BehindTheFiles, Checked, Due, Re
 use crate::partition::fetched_files::{FetchedFiles, FilesNext};
 use crate::partition::file_source::{self, FileList, FileSource};
 use crate::partition::files_error::FilesError;
-use crate::partition::known_events::{KnownEvent, KnownEvents};
+use crate::partition::known_events::KnownEvent;
 use crate::partition::listed_file::Unavailable;
 use crate::partition::listed_read::Behind;
 use crate::partition::new_files::{KnownFiles, NoNewFiles};
@@ -172,7 +172,7 @@ where
     fn stands_to(&self, number: i64) -> Ahead {
         if self.known.has_found_one() {
             Ahead::HasLostTheLast
-        } else if self.known.has_any()
+        } else if self.known.has_one_of_the_hub()
             || self.heard.has_named_more_than(number)
             || self.named_as_it_disagreed > Some(number)
         {
@@ -440,7 +440,7 @@ where
                     self.ready.push_back(Ok(JoinedItem::Gap(gap)));
                 }
                 self.named_as_it_disagreed = (self.named_as_it_disagreed).max(self.known.highest());
-                self.known = KnownEvents::default();
+                self.known.forgets_the_hub();
                 // Only a later number shows that Capture may have stalled (decision 0062, point 4): one that the hub names now, or the highest one from before.
                 self.asks_what_came_behind(last);
             }

@@ -35,6 +35,8 @@ use crate::capture_file::{BlockEvents, FileEvents};
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::judge::Head;
 use crate::event::position::EventPosition;
+#[cfg(feature = "storage")]
+use crate::live::time_start::MetInTheFiles;
 use files_error::FilesError;
 use listed_file::ListedFile;
 use search::{Start, events_of};
@@ -113,6 +115,9 @@ pub(crate) struct FilesRead<'f> {
     /// The place in the list of the file with the last event that came out, or with the checkpoint's, as long as none has.
     #[cfg(feature = "storage")]
     last_event_in: Option<usize>,
+    /// What the search has met, at a start at a time.
+    #[cfg(feature = "storage")]
+    met: MetInTheFiles,
     /// Until the read has begun.
     start: Option<Start>,
     open: Option<OpenFile<'f>>,
@@ -148,6 +153,8 @@ impl<'f> FilesRead<'f> {
             next: 0,
             #[cfg(feature = "storage")]
             last_event_in: None,
+            #[cfg(feature = "storage")]
+            met: MetInTheFiles::default(),
             start: Some(start),
             open: None,
             limits,
@@ -168,6 +175,12 @@ impl<'f> FilesRead<'f> {
     #[cfg(feature = "storage")]
     fn last_event_in(&self) -> Option<usize> {
         self.last_event_in
+    }
+
+    /// See the field. To be taken once the first item has come, or none has.
+    #[cfg(feature = "storage")]
+    fn take_what_it_has_met(&mut self) -> MetInTheFiles {
+        std::mem::take(&mut self.met)
     }
 
     /// Reads up to the next block with events, in this file or in a later one. Nothing is ready at the end of the list.

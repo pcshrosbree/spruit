@@ -16,7 +16,7 @@ use tokio::time;
 use super::joined_number_tests::{another_without_an_offset, without_a_time};
 use super::made_files::FileMaker;
 use super::shelf::Shelf;
-use super::{EventPosition, Files, Timestamp, start_of};
+use super::{EventPosition, Files, Timestamp, moment, start_of};
 use crate::canonical_form::{cases, json_of, written, written_gap};
 use crate::capture::limits::Limits;
 use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step};
@@ -30,6 +30,7 @@ use crate::live::tests::messages::{message, message_with, time_of, unreadable, w
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
 use crate::live::tests::strategies::{Call, Noting, asking, at_once, silence, usual};
+use crate::live::time_start::first_millisecond;
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, beginning};
@@ -146,72 +147,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 47] = [
-    (
-        "at-a-time-ahead-and-the-hub-has-another-newest-event",
-        START,
-    ),
-    ("at-a-time-ahead-when-the-hub-ends-before-the-files", START),
-    (
-        "at-a-time-and-an-event-from-before-the-files-begin-again",
-        START,
-    ),
-    (
-        "at-a-time-and-an-old-event-in-the-files-hides-none-of-the-hub",
-        START,
-    ),
-    ("at-a-time-and-both-hold-the-first-event", START),
-    (
-        "at-a-time-and-each-source-has-an-event-from-just-before-it",
-        START,
-    ),
-    (
-        "at-a-time-and-the-events-from-just-before-it-go-one-by-one",
-        START,
-    ),
-    ("at-a-time-and-the-hub-begins-lower-and-later", START),
-    (
-        "at-a-time-and-the-hub-has-another-event-under-the-last-number",
-        START,
-    ),
-    (
-        "at-a-time-and-the-hub-lacks-an-event-from-just-before-it",
-        START,
-    ),
-    ("at-a-time-and-the-hubs-clock-went-back", START),
-    ("at-a-time-before-files-and-hub", START),
-    ("at-a-time-behind-files-and-hub", START),
-    ("at-a-time-behind-files-and-hub-and-events-go", START),
-    ("at-a-time-behind-files-that-begin-again", START),
-    (
-        "at-a-time-behind-files-that-begin-again-and-events-go",
-        START,
-    ),
-    ("at-a-time-beside-a-hub-that-never-had-an-event", START),
-    ("at-a-time-between-the-files-and-the-hub", START),
-    ("at-a-time-in-a-hole-of-the-files", START),
-    (
-        "at-a-time-in-files-that-begin-again-and-the-hub-begins-lower",
-        START,
-    ),
-    ("at-a-time-in-files-that-begin-again-before-it", START),
-    ("at-a-time-in-the-files", START),
-    (
-        "at-a-time-in-the-files-when-the-hub-has-not-come-so-far",
-        START,
-    ),
-    ("at-a-time-that-only-the-hub-reaches", START),
-    ("at-a-time-that-only-the-hub-still-holds", START),
-    ("at-a-time-when-the-hub-ends-inside-the-files-block", START),
-    ("at-a-time-where-the-files-begin-again-and-events-go", START),
-    (
-        "at-a-time-where-the-files-begin-again-and-nothing-goes",
-        START,
-    ),
-    (
-        "at-a-time-where-the-files-begin-again-with-a-new-hub",
-        START,
-    ),
+const LEFT_OUT: [(&str, &str); 18] = [
     (
         "events-go-behind-the-files-and-a-file-holds-them",
         LIVE_FIRST,
@@ -264,7 +200,7 @@ const LEFT_OUT: [(&str, &str); 47] = [
     ),
     ("the-link-breaks-and-the-hub-was-made-again", WAY_BACK),
 ];
-const START: &str = "it begins at no time, and not at the newest event";
+const START: &str = "it doesn't begin at the newest event";
 const LIVE_FIRST: &str = "it knows no read that is live first";
 const WAY_BACK: &str = "a live read doesn't go back to the files";
 
@@ -477,6 +413,11 @@ fn begun<'f>(listed: &'f [ListedFile<'f>], shelf: &Shelf, hub: &Hub, asked: &Val
             TIMES,
             at_once(),
         )
+    } else if let Some(time) = start["at_time"].as_str().map(moment) {
+        let files = FilesRead::new(listed, Start::AtTime(time), limits);
+        let time = first_millisecond(time).unwrap();
+        let later = shelf.later();
+        JoinedRead::at_a_time(files, later, time, stand_in, entries, TIMES, at_once())
     } else {
         JoinedRead::new(shelf.read_by(limits), stand_in, entries, TIMES, at_once())
     }
@@ -549,7 +490,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 59, "{played}");
+    assert!(played >= 103, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].

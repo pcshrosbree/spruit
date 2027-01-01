@@ -8,11 +8,12 @@ use std::time::{Duration, SystemTime};
 use super::super::hub::Place;
 use super::super::number_start::{Comes, Unusable};
 use super::super::silence::Newest;
-use super::super::time_start::{TimeStart, first_millisecond};
+use super::super::time_start::{MetInTheFiles, TimeStart, first_millisecond};
 use super::at_a_number_tests::without;
 use super::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
+use crate::partition::known_events::{KnownEvent, PassedOver};
 use crate::partition::resume::Reference;
 use crate::partition::{Gap, GapReason};
 use crate::question::PartitionRange;
@@ -122,6 +123,216 @@ fn a_time_before_the_year_1_is_its_beginning() {
         let distance = Duration::from_millis(before);
         let time = SystemTime::UNIX_EPOCH.checked_sub(distance).unwrap();
         assert_eq!(first_millisecond(time), Some(Timestamp::new(first)));
+    }
+}
+
+// A read that has looked into the files.
+
+/// The files hold `before`, and then `first` at the time or later.
+fn beside(before: Option<EventPosition>, first: Option<i64>, range: &PartitionRange) -> TimeStart {
+    let is_a_step_back =
+        |last: &EventPosition| first.is_some_and(|first| last.sequence_number >= first);
+    let files = MetInTheFiles {
+        last: before.filter(|last| !is_a_step_back(last)).map(known),
+        begins_with_a_step_back: before.as_ref().is_some_and(is_a_step_back),
+        greatest: before,
+        first,
+    };
+    let mut start = TimeStart::beside(files, Timestamp::new(START), range);
+    start.is_opened();
+    start
+}
+
+/// In front of the files' first event, the hub can hold some that they lack. So its newest event, from before the time, is no place to begin.
+#[test]
+fn beside_a_first_event_of_the_files_the_hub_is_opened_at_the_time() {
+    let at_the_time = Place::BehindTime(Timestamp::new(START - 1));
+    let newest_44 = holds(40, 44);
+    assert_eq!(beside(None, Some(46), &newest_44).place(), at_the_time);
+    let without_a_first = beside(Some(event(43)), None, &newest_44);
+    assert_eq!(without_a_first.place(), Place::AtNumber(44));
+}
+
+#[test]
+fn the_files_event_from_before_the_time_moves_the_place() {
+    for (first, range, without) in [
+        (None, holds(30, 60), 30),
+        (Some(50), holds(30, 60), 30),
+        (None, NEVER, 0),
+    ] {
+        assert_eq!(place_of(beside(Some(event(43)), first, &range)), 44);
+        assert_eq!(place_of(beside(None, first, &range)), without);
+    }
+    // The hub's own one can be higher, or lower.
+    for [files, hub] in [[41, 44], [44, 41]] {
+        let start = beside(Some(event(files)), None, &holds(30, hub));
+        assert_eq!(place_of(start), 45);
+    }
+}
+
+/// The hub's clock went back: 59 is from before the time, and the files' first event is 57. What the hub held in front of that, 59 says nothing about.
+#[test]
+fn an_event_behind_the_files_first_one_does_not_move_the_place() {
+    let first = at(57, START);
+    let mut start = beside(None, Some(57), &names(55, 59, START - 1));
+    assert_eq!(comes(&mut start, first), Comes::FirstOnceTheHubIsAsked);
+    assert!(start.needs_the_hubs_word(57));
+    // The hub had held 55 and 56, and holds them no longer.
+    start.hears(&names(57, 59, START - 1));
+    assert_eq!(start.gap(first), Some(unavailable(55, Some(first))));
+    // The same for an event that the hub gives, and for one of the files themselves.
+    let mut start = beside(None, Some(57), &holds(50, 70));
+    assert_eq!(comes(&mut start, at(58, START - 1)), Comes::PassOver);
+    assert_eq!(place_of(start), 50);
+    let start = beside(Some(at(58, START - 1)), Some(57), &holds(50, 70));
+    assert_eq!(place_of(start), 0);
+}
+
+/// And it shows no other history: 56 comes long after 59, as it seems, but 59 isn't in front of the files' first event.
+#[test]
+fn an_event_behind_the_files_first_one_contradicts_nothing() {
+    let range = names(50, 59, START - 1);
+    let mut start = beside(None, Some(57), &range);
+    let late = at(56, START + 20_000);
+    assert_eq!(comes(&mut start, late), Comes::FirstOnceTheHubIsAsked);
+    // One of the files in front of it does.
+    let range = names(40, 59, START - 1);
+    let mut start = beside(Some(event(44)), Some(57), &range);
+    let another = comes(&mut start, at(43, START + 20_000));
+    assert_eq!(another, Comes::AnotherHistory(known(event(44))));
+}
+
+/// The files' first event is 57, and 59 is right in front of it. So the place is 0, whatever the hub's oldest number is, unless the hub has an event from before the time.
+#[test]
+fn behind_a_step_back_the_place_is_0_without_an_event_of_the_hubs() {
+    let begins = |range: &PartitionRange| beside(Some(at(59, START - 1)), Some(57), range);
+    for oldest in [0, 50, 57] {
+        let mut start = begins(&holds(oldest, 60));
+        // Also after a break.
+        start.is_opened();
+        assert_eq!(place_of(start), 0);
+    }
+    // An event 0 has nothing in front of it, so nobody is asked.
+    let first = comes(&mut begins(&holds(0, 60)), at(0, START));
+    assert_eq!(first, Comes::First(None));
+    for of_the_hub in [41, 54] {
+        let after = of_the_hub + 1;
+        let named = begins(&names(40, of_the_hub, START - 1));
+        assert_eq!(place_of(named), after);
+        let mut given = begins(&holds(40, 60));
+        let event = at(of_the_hub, START - 1);
+        assert_eq!(comes(&mut given, event), Comes::PassOver);
+        given.is_opened();
+        assert_eq!(place_of(given), after);
+    }
+}
+
+/// What the files hold says nothing of what the hub has. So a silence is judged by the hub's events alone. And one behind the files' first event counts there.
+#[test]
+fn a_silence_is_judged_by_what_the_hub_has_shown() {
+    let start = beside(Some(event(44)), None, &holds(30, 41));
+    assert_eq!(start.judges(&holds(30, 41)), Newest::Known);
+    assert_eq!(start.judges(&holds(30, 40)), Newest::Unclear);
+    assert_eq!(start.place(), Place::AtNumber(41));
+    let start = beside(None, Some(57), &names(50, 59, START - 1));
+    assert_eq!(start.judges(&names(50, 59, START - 1)), Newest::Known);
+    assert_eq!(start.judges(&holds(50, 58)), Newest::Unclear);
+}
+
+/// Nobody but the read of files and hub can say which of the two comes out. So the event waits, also if it can't be used, and if nothing can be missing before it.
+#[test]
+fn an_event_that_is_not_in_front_of_the_files_first_one_waits() {
+    // The hub has named 44, from before the time. So nothing can be missing in front of 45.
+    for (number, first, waits) in [(45, 46, false), (45, 45, true), (46, 45, true)] {
+        let begins = || beside(Some(event(43)), Some(first), &holds(40, 44));
+        let event = at(number, START);
+        let came = comes(&mut begins(), event);
+        assert_eq!(came == Comes::FirstOnceTheHubIsAsked, waits, "{number}");
+        let came = without_offset(&mut begins(), event);
+        assert_eq!(came == Unusable::EndsOnceTheHubIsAsked, waits, "{number}");
+    }
+}
+
+/// The hub holds nothing in front of the files' first event. That alone is no loss: its oldest events may have gone long ago.
+#[test]
+fn only_what_the_hub_still_had_is_missing_before_the_files_first_event() {
+    let first = at(48, START);
+    let begins = |before, oldest| beside(before, Some(48), &holds(oldest, 60));
+    let mut start = begins(Some(event(44)), 50);
+    assert_eq!(start.gap_by_the_files(first), None);
+    // An answer that comes behind a later one.
+    start.hears(&holds(46, 60));
+    assert_eq!(
+        start.gap_by_the_files(first),
+        Some(unavailable(45, Some(first)))
+    );
+    // The hub has named the event right before it, from before the time.
+    let mut start = beside(Some(event(44)), Some(48), &names(46, 47, START - 1));
+    start.hears(&holds(50, 60));
+    assert_eq!(start.gap_by_the_files(first), None);
+    // The same. But it has named one of the read in front of it too, and holds it no longer.
+    let mut start = beside(Some(event(44)), Some(50), &names(40, 49, START - 1));
+    start.hears(&names(40, 46, START));
+    start.hears(&holds(52, 60));
+    let first = at(50, START);
+    assert_eq!(
+        start.gap_by_the_files(first),
+        Some(unavailable(50, Some(first)))
+    );
+}
+
+/// The files end with 43, so the first answer was too old. The place comes from a later one, and an answer that nobody looks into counts.
+#[test]
+fn the_last_answer_says_where_the_hub_is_opened() {
+    let unopened = |range: &PartitionRange| {
+        let files = MetInTheFiles {
+            last: Some(known(event(43))),
+            greatest: Some(event(43)),
+            ..MetInTheFiles::default()
+        };
+        TimeStart::beside(files, Timestamp::new(START), range)
+    };
+    let mut start = unopened(&holds(30, 41));
+    for (range, place) in [
+        (holds(31, 44), Place::AtNumber(44)),
+        (holds(31, 46), Place::BehindTime(Timestamp::new(START - 1))),
+    ] {
+        start.hears_unopened(&range);
+        start.goes_by(&range);
+        assert_eq!(start.place(), place);
+    }
+    // Another event under the number of the newest one.
+    let mut start = unopened(&holds(30, 44));
+    start.hears_unopened(&names(35, 44, 441));
+    assert_eq!(start.oldest(), Some(35));
+}
+
+/// It belongs to the read if it lies behind the first event, whichever source has given it. Each source has one of its own.
+#[test]
+fn an_event_of_the_files_from_before_the_time_can_belong_to_the_read() {
+    let of_the_files = at(46, START - 1);
+    let begins = || beside(Some(of_the_files), None, &holds(30, 60));
+    let alone = PassedOver {
+        in_the_hub: None,
+        in_the_files: Some(KnownEvent::Event(of_the_files)),
+    };
+    for (first, expected) in [
+        (at(45, START), alone),
+        (at(46, START), PassedOver::default()),
+        (at(45, START + 9_999), alone),
+        (at(45, START + 10_000), PassedOver::default()),
+    ] {
+        assert_eq!(begins().passed_over_behind(first), expected, "{first:?}");
+    }
+    for (number, counts) in [(43, false), (44, true), (46, true), (47, true)] {
+        let mut start = begins();
+        let of_the_hub = at(number, START - 1);
+        assert_eq!(comes(&mut start, of_the_hub), Comes::PassOver);
+        let expected = PassedOver {
+            in_the_hub: counts.then_some(KnownEvent::Event(of_the_hub)),
+            ..alone
+        };
+        assert_eq!(start.passed_over_behind(at(43, START)), expected);
     }
 }
 
