@@ -463,6 +463,11 @@ public sealed class PartitionOpenAgainTests
             steps.ShouldBeLessThan(1_000, "it never comes");
             TimeSpan? next = null;
             await SignInStage.UntilAsync(() => hasCome() || (next = clock.Next) <= StoredPartition.AnswerTime);
+            if (hasCome())
+            {
+                // The time that was read belongs to what was there before.
+                return;
+            }
             clock.Advance(next.GetValueOrDefault());
         }
     }

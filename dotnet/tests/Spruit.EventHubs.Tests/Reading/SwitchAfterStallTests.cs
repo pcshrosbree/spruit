@@ -54,10 +54,15 @@ public sealed class SwitchAfterStallTests
             for (int steps = 0; stage.Hub.OpenCalls == 0; steps++)
             {
                 steps.ShouldBeLessThan(200, "the read never goes to the hub");
+                // The silence ends between two listings, so the last wait in the files is cut short. Behind it, the switch sets the time of its next listing before it opens its receiver. That looks like one more wait in
+                // the files, and a clock that moves then takes time away from the receiver.
+                bool isLast =
+                    stage.Clock.Next <= s_step
+                    && stage.Clock.Limits[^1] < (stage.Times ?? StoredPartition.Wait).BetweenLists;
                 stage.Clock.Advance(s_step);
                 // The switch waits as long as the files do. So from its opening on, the clock stands still until it rests.
                 await SignInStage.UntilAsync(() =>
-                    (SwitchCaseTests.WaitsInTheFiles(stage.Clock) && stage.Hub.Openings.Count == before)
+                    (!isLast && SwitchCaseTests.WaitsInTheFiles(stage.Clock) && stage.Hub.Openings.Count == before)
                     || stage.Hub.OpenCalls == 1
                     || asked.IsCompleted
                 );
