@@ -358,3 +358,5 @@
   href: ../../../decisions/0191-more-events-are-remembered.md
 - name: "0194. The hub's next event can come before the one in the files"
   href: ../../../decisions/0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md
+- name: "0195. A writer in Rust sends with Spruit's own AMQP code"
+  href: ../../../decisions/0195-a-writer-in-rust-sends-with-spruits-own-amqp-code.md

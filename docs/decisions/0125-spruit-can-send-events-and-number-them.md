@@ -2,7 +2,7 @@
 
 > *The hub's own numbers can't tell a reader for sure which events are missing or repeated. Spruit gets an optional writer that numbers its events, in the form of CloudEvents. A reader can use these numbers to recognise repeats and to report losses, but only for events that were sent this way, and it can't bring an event back. Nothing of this is built.*
 
-- **Status:** Superseded in part by [0136](0136-only-the-same-event-is-left-out-as-a-repeat.md), [0140](0140-envelopes-counts-the-events-that-it-writes.md) and [0150](0150-the-number-of-an-event-has-a-name-of-spruits-own.md)
+- **Status:** Superseded in part by [0136](0136-only-the-same-event-is-left-out-as-a-repeat.md), [0140](0140-envelopes-counts-the-events-that-it-writes.md), [0150](0150-the-number-of-an-event-has-a-name-of-spruits-own.md) and [0195](0195-a-writer-in-rust-sends-with-spruits-own-amqp-code.md)
 - **Date:** 2026-12-28
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0027](0027-core-packages-take-only-needed-dependencies.md) (three optional packages) and [0118](0118-where-faults-enter-and-what-an-incident-is.md) (a fifth place where faults enter)
