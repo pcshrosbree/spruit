@@ -18,6 +18,7 @@ use super::silence::{Newest, newest_of};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::event::time::{FIRST, in_range, rounded_up};
+use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::Reference;
 use crate::partition::{Gap, GapReason};
 use crate::question::PartitionRange;
@@ -41,6 +42,8 @@ pub(crate) struct TimeStart {
     /// The event with the greatest number among those before the time that the hub has named, or that were passed over. Its offset is empty if it can't be
     /// used.
     before: Option<Reference>,
+    /// The event with the greatest number among those that were passed over.
+    passed_over: Option<EventPosition>,
     /// The newest event that the hub has named or given, if that isn't `before`.
     beyond: Option<Reference>,
     /// What the answers have named, without those that a look has refuted (decision 0188, point 2).
@@ -76,6 +79,7 @@ impl TimeStart {
                 PartitionRange::HadEvents { oldest, .. } => oldest,
             },
             before: None,
+            passed_over: None,
             beyond: None,
             heard: Heard::default(),
             removed: None,
@@ -119,7 +123,7 @@ impl TimeStart {
     /// What an answer says counts.
     fn takes(&mut self, oldest: i64, newest: Reference) {
         let position = newest.position;
-        self.heard.has_named(oldest, position.sequence_number);
+        self.heard.has_named(oldest, KnownEvent::Event(position));
         self.has_been_shown(position.sequence_number, Some(position.enqueued_time));
         if !self.is_found {
             self.meets(newest);
@@ -174,6 +178,7 @@ impl TimeStart {
         if !self.has(event) {
             // clone: the message goes, and an error may have to name this event.
             let offset = copied(offset)?;
+            self.is_passed_over(event);
             self.meets(Reference {
                 position: event,
                 offset,
@@ -218,6 +223,7 @@ impl TimeStart {
             return Unusable::Ends(None);
         }
         if !self.has(event) {
+            self.is_passed_over(event);
             self.meets(Reference {
                 position: event,
                 offset: String::new(),
@@ -414,6 +420,24 @@ impl TimeStart {
     fn is_disputed(&self, event: EventPosition) -> bool {
         self.known().is_some_and(|Reference { position, .. }| {
             position.sequence_number == event.sequence_number && *position != event
+        })
+    }
+
+    fn is_passed_over(&mut self, event: EventPosition) {
+        if (self.passed_over).is_none_or(|last| event.sequence_number > last.sequence_number) {
+            self.passed_over = Some(event);
+        }
+    }
+
+    /// The newest event from before the time that the hub has given, if it has a higher number than the first event of the read. It belongs to the read then, as every later
+    /// event does, unless it is so old that it is from another history (decision 0191, point 2). What the hub has only named counts by itself, and pushes this one out of
+    /// no place.
+    pub(super) fn passed_over_behind(&self, first: EventPosition) -> Option<EventPosition> {
+        (self.passed_over).filter(|event| {
+            let [passed, first_at] =
+                [*event, first].map(|event| event.enqueued_time.unix_milliseconds());
+            event.sequence_number > first.sequence_number
+                && first_at.saturating_sub(passed) <= ANOTHER_HISTORY
         })
     }
 

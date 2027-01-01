@@ -1,0 +1,18 @@
+{
+  "about": "The files end with event 5. The hub has it too, and the read goes live. Then 6 to 9 come, and the hub removes everything up to 8 before the receiver gives any of them. The next event is 9, and the hub no longer holds 5. So the read has lost its place. The files hold 5, but nothing behind it, and the read has just come from there. A way back would only lead here again. So the read stays live, and a gap item comes before 9.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Goes back to the files, since they hold the last event",
+    "Goes to and fro between the hub and the files without end",
+    "Gives event 9 without a gap item",
+    "Gives a second mode change"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 5], "last_given": 5},
+  "steps": [{"arrives": 9, "ages_out": 8}],
+  "lines_at_rest": [6, 8]
+}

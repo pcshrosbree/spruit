@@ -703,6 +703,21 @@ async fn what_a_silence_has_named_counts_for_the_first_event() {
     assert_eq!(stage.now().await, "start-unavailable[-..9] 9 ");
 }
 
+/// The first answer names 0, which is before the start, and 8. Before an event comes, a silence names 12. If 0 had kept its place, 12 would push out 8.
+#[tokio::test(start_paused = true)]
+async fn an_event_from_before_the_start_takes_no_place_at_a_silence_either() {
+    let mut stage = Stage::new(5, 6, 5);
+    stage.says([names(0, 8)]);
+    assert_eq!(stage.now().await, "");
+    stage.says([names(0, 12)]);
+    assert_eq!(stage.waits(SILENCE).await, "");
+    stage.says([names(0, 12), names(0, 12)]);
+    gets(&stage.hub, [7, 10]);
+    // 5 and 6 can be holes, since the hub still has 0.
+    let expected = "7 live-position-missing[7..10] 10 ";
+    assert_eq!(stage.now().await, expected);
+}
+
 /// Something came from the receiver as the hub was asked. The answer still counts.
 #[tokio::test(start_paused = true)]
 async fn an_answer_beside_the_first_event_counts() {

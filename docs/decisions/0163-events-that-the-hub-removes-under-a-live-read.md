@@ -2,7 +2,7 @@
 
 > *A live read can fall so far behind that the hub removes events before the reader has got them. The next event then has a higher number, which looks like a hole. So at such a jump, the reader asks the hub for its oldest number before the event comes out. If the hub no longer holds the last event, the reader has lost its place, and the rules for that hold. If no answer helps, a gap item says that nothing is proven, and the read goes on.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0191](0191-more-events-are-remembered.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** [0028](0028-what-sequence-numbers-may-be-used-for.md) (points 1 and 2): one more case in which a step larger than one changes what the reader does

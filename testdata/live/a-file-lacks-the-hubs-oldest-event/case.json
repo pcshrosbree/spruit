@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at the number 3. The file holds 2, 4, 5, 7, 8 and 9. The reader asks the hub, and that names 6 as its oldest event and 9 as its newest. It has nothing in front of 4, so the read begins in the file, and needs no receiver for that. The file goes from 5 to 7. The reader has read the number 6 in the hub's answer, so a gap item comes before 7. Behind 9, the read goes live.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Remembers only the newest event of the answer, and goes from 5 to 7 without a gap item",
+    "Ends with an error in place of the gap item",
+    "Gives start-unavailable, although the file holds an event before the number",
+    "Gives a second gap item for event 9"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 3},
+  "first_checkpoint": {"at_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [6, 9], "last_given": 9},
+  "steps": [{"arrives": 10}],
+  "lines_at_rest": [7, 8]
+}

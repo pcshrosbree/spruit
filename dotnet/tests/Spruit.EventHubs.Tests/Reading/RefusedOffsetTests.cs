@@ -213,7 +213,7 @@ public sealed class RefusedOffsetTests
     [InlineData(Lack.Time, null)]
     [InlineData(Lack.Time, 2L)]
     [InlineData(Lack.Offset, 2L)]
-    public async Task ReadAsync_TheFilesPassOverTheHubsOtherEvent_EndsWithAnError(Lack lack, long? number)
+    public async Task ReadAsync_TheFilesPassOverTheHubsOtherEvent_SaysSo(Lack lack, long? number)
     {
         HubStandIn hub = HubWith(Held(2), Lacking(lack, 5), Held(6));
         hub.Partition().AgeOut(2);
@@ -221,26 +221,28 @@ public sealed class RefusedOffsetTests
         await PlayAsync(new Start.AtOffset(OffsetOf(2), number), ["1 2 | 3 6"], hub, async reader =>
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 2);
-            PartitionFailure expected =
-                lack is Lack.Time
-                    ? ErrorOf(lack, 5) with
-                    {
-                        Hub = ErrorOf(lack, 5).Hub.ShouldNotBeNull() with { LastSequenceNumber = 2 },
-                    }
-                    : new PartitionFailure { Missed = Position(5) };
-            PartitionFailure failure = await ShouldFailAsync(reader);
-            (failure.Hub?.Error, failure.Missed, failure.LastSequenceNumber).ShouldBe(
-                (expected.Hub?.Error, expected.Missed, 2)
-            );
-            $"{failure}".ShouldNotContain(OffsetOf(5));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 3);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 3, 6);
         });
+    }
+
+    /// <summary>The read begins behind the event with the offset, and its very first event goes past the hub's one already. The item names the event of the start as the last one.</summary>
+    [Fact]
+    public async Task ReadAsync_TheFirstEventBehindTheOffsetPassesOverTheHubsOne_SaysSo()
+    {
+        HubStandIn hub = HubWith(Held(2), Lacking(Lack.Time, 5), Held(6));
+        hub.Partition().AgeOut(2);
+
+        await PlayAsync(new Start.AfterOffset(OffsetOf(2), Number: 2), ["1 2 6"], hub, async reader =>
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 2, 6)
+        );
     }
 
     /// <summary>The hub's other event has a higher number than the start's one, and its time isn't later. The number says that it comes behind, so the files can't go past it.</summary>
     [Theory]
     [InlineData(-3_000)]
     [InlineData(-4_000)]
-    public async Task ReadAsync_TheHubsOtherEventIsLaterByItsNumberAlone_EndsWithAnError(long later)
+    public async Task ReadAsync_TheHubsOtherEventIsLaterByItsNumberAlone_IsMissedAllTheSame(long later)
     {
         HubStandIn hub = HubWith(Held(2), Lacking(Lack.Offset, 5, later), Held(6));
         hub.Partition().AgeOut(2);
@@ -248,7 +250,8 @@ public sealed class RefusedOffsetTests
         await PlayAsync(new Start.AtOffset(OffsetOf(2), Number: 2), ["1 2 | 3 6"], hub, async reader =>
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 2);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(5, later));
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 3);
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Files, last: 3, 6);
         });
     }
 
@@ -256,7 +259,7 @@ public sealed class RefusedOffsetTests
     [Theory]
     [InlineData(Lack.Time)]
     [InlineData(Lack.Offset)]
-    public async Task ReadAsync_TheLiveReadPassesOverTheHubsOtherEvent_EndsWithAnError(Lack lack)
+    public async Task ReadAsync_TheLiveReadPassesOverTheHubsOtherEvent_SaysSo(Lack lack)
     {
         HubStandIn atOffset = HubWith(Held(2), Lacking(lack, 5));
         atOffset.Partition().AgeOut(2);
@@ -266,10 +269,7 @@ public sealed class RefusedOffsetTests
         {
             await ShouldGiveAsync(reader, ReadOrigin.Files, 2, 3);
             await ShouldSwitchAsync(reader, 3);
-            PartitionFailure failure = await ShouldFailAsync(reader);
-            (failure.Hub?.Error, failure.Missed).ShouldBe(
-                lack is Lack.Time ? (ErrorOf(lack, 5).Hub?.Error, null) : (null, Position(5))
-            );
+            await PartitionReaderTests.ShouldTellAsync(reader, ReadOrigin.Live, last: 3, 6);
         });
     }
 

@@ -13,8 +13,7 @@ pub(crate) mod files_error;
 mod join;
 #[cfg(feature = "storage")]
 pub(crate) mod joined_read;
-#[cfg(feature = "storage")]
-mod known_events;
+pub(crate) mod known_events;
 #[cfg(feature = "storage")]
 pub(crate) mod later_read;
 pub(crate) mod listed_file;
@@ -74,6 +73,8 @@ pub(crate) enum GapReason {
     /// `live-continuity-unproven`: there is a jump in the hub's numbers, and the hub gave no answer that says whether it has removed events there
     /// (decision 0163).
     LiveContinuityUnproven,
+    /// `known-event-missing`: the stream goes past an event that a source has shown or named, and that hasn't come (decisions 0187 and 0191).
+    KnownEventMissing,
     /// `position-unproven`: a source holds an event with the number and time of a checkpoint's and another offset. It is probably the
     /// same one, and the read goes on by it (decision 0098).
     PositionUnproven,
@@ -94,6 +95,7 @@ impl GapReason {
             Self::FilesPositionMissing => "files-position-missing",
             Self::LivePositionMissing => "live-position-missing",
             Self::LiveContinuityUnproven => "live-continuity-unproven",
+            Self::KnownEventMissing => "known-event-missing",
             Self::PositionUnproven => "position-unproven",
             Self::PositionMismatch => "position-mismatch",
             Self::EventUnreadable { .. } => "event-unreadable",

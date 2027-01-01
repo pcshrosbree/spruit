@@ -22,7 +22,7 @@ use crate::live::steps::LiveStart;
 use crate::partition::behind_the_files::{Ahead, BehindTheFiles, Checked, Due, Reason, WaitTimes};
 use crate::partition::file_source::{self, FileList, FileSource};
 use crate::partition::files_error::FilesError;
-use crate::partition::join::Known;
+use crate::partition::known_events::{KnownEvent, KnownEvents};
 use crate::partition::later_read::{Behind, LaterRead, LaterStep};
 use crate::partition::listed_file::Unavailable;
 use crate::partition::new_files::{KnownFiles, NoNewFiles};
@@ -300,7 +300,7 @@ where
             LaterStep::Give(item) => {
                 // An item for a break between two files has an event of the next one behind it, so it ends a switch too.
                 if let Some(hub) = hub.take_if(|hub| hub.read.is_deciding()) {
-                    self.gives_up_the_switch(hub.read);
+                    self.gives_up_the_switch(&hub.read);
                 }
                 if let Item::Events(_) = &item {
                     // The files can go on by themselves, so the receiver isn't needed any more.
@@ -349,7 +349,7 @@ where
             question: Box::new(AskedForTheNewest::begins(
                 &self.partition,
                 last.event.position,
-                self.heard,
+                &self.heard,
             )),
             last,
         };
@@ -376,7 +376,7 @@ where
         last: Box<Last>,
     ) {
         match question.says() {
-            Ok((_, heard)) => self.hears(heard),
+            Ok((_, heard)) => self.hears(&heard),
             Err(error) => return self.fails(error),
         }
         let outcome = self.by_its_answers(&last);
@@ -420,6 +420,7 @@ where
                         reference: last.event.position.sequence_number,
                     })));
                 }
+                self.agrees_again(&mut hub);
                 self.phase = Phase::InTheHub(Box::new(hub));
             }
             Some((GapReason::PositionMismatch, gap)) => {
@@ -434,11 +435,18 @@ where
                     self.disagrees = Some(events);
                     self.ready.push_back(Ok(JoinedItem::Gap(gap)));
                 }
-                self.known.are_forgotten();
+                self.known = KnownEvents::default();
                 // Its newest number is the only sign that Capture may have stalled (decision 0062, point 4).
                 self.asks_what_came_behind(last);
             }
             Some(_) => self.finds_a_later_event(last, hub, needs_it),
+        }
+    }
+
+    /// The read goes live at an event that both sources have. If they had disagreed, only what the hub says from here on counts (decision 0191, point 4).
+    pub(super) fn agrees_again(&mut self, hub: &mut LiveRead<P>) {
+        if self.disagrees.take().is_some() {
+            hub.forgets_what_was_said();
         }
     }
 
@@ -463,12 +471,9 @@ where
             self.named_as_it_disagreed = self.named_as_it_disagreed.max(Some(next.number));
             return self.has_checked(last, Checked::NamedALaterEvent);
         }
-        let (known, fault) = match next.position {
-            Some(position) => (Known::Event(position), None),
-            // Its number is enough to know that the hub is ahead. Its own error comes if the files go past it.
-            None => (Known::Number(next.number), hub.take_fault()),
-        };
-        self.known.is_found(known, fault.map(JoinedReadError::from));
+        // Its number is enough to know that the hub is ahead.
+        let known = (next.position).map_or(KnownEvent::Number(next.number), KnownEvent::Event);
+        self.known.is_found(known);
         self.has_checked(last, Checked::FoundALaterEvent);
     }
 }

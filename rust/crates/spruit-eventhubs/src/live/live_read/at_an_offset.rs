@@ -15,6 +15,7 @@ use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
 use crate::live::reader::{LiveError, event_of, number_and_offset_of};
 use crate::live::steps::{LiveStart, LiveSteps};
+use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::{Reference, Side};
 use crate::retry::clock::passes;
 
@@ -58,9 +59,7 @@ pub(crate) enum FirstAtTheOffset {
 
 /// An event of the hub that isn't the one that is meant.
 pub(crate) struct OtherEvent {
-    pub(crate) number: i64,
-    /// Why it can't be used, if its time can't be.
-    pub(crate) place: Result<EventPosition, LiveReadError>,
+    pub(crate) known: KnownEvent,
     /// `None` if any of its three fields can't be used.
     pub(crate) event: Option<Reference>,
 }
@@ -70,8 +69,8 @@ impl OtherEvent {
     ///
     /// There is no memory for a copy of its offset.
     fn of(number: i64, message: &[u8]) -> Result<Self, LiveReadError> {
-        let (place, event) = match event_of(message) {
-            Ok(event) => (Ok(event.position), Some(event)),
+        let (known, event) = match event_of(message) {
+            Ok(event) => (KnownEvent::Event(event.position), Some(event)),
             Err(error @ LiveError::Memory(_)) => return Err(error.into()),
             // Its offset can't be used, but it says where the event is.
             Err(LiveError::Event {
@@ -83,15 +82,11 @@ impl OtherEvent {
                     sequence_number,
                     enqueued_time,
                 };
-                (Ok(place), None)
+                (KnownEvent::Event(place), None)
             }
-            Err(error @ LiveError::Event { .. }) => (Err(error.into()), None),
+            Err(LiveError::Event { .. }) => (KnownEvent::Number(number), None),
         };
-        Ok(Self {
-            number,
-            place,
-            event,
-        })
+        Ok(Self { known, event })
     }
 }
 

@@ -34,7 +34,8 @@ internal readonly record struct WaitTimes(TimeSpan BetweenLists, TimeSpan Betwee
 /// and how much time has gone by. They ask nobody and have no clock.
 /// </summary>
 /// <param name="times">How long to wait.</param>
-internal sealed class WaitSteps(WaitTimes times)
+/// <param name="remembered">The events that the read knows of, and hasn't come to. Checks and switches that bring nothing for now add theirs here. After any other change, <see cref="Look"/> has to hear of it.</param>
+internal sealed class WaitSteps(WaitTimes times, RememberedEvents remembered)
 {
     /// <summary>A listing since the files ran out has brought nothing.</summary>
     private bool _isListed;
@@ -66,18 +67,6 @@ internal sealed class WaitSteps(WaitTimes times)
     /// <summary>With <see cref="WaitStep.Wait"/>: so long nothing is due.</summary>
     public TimeSpan Left { get; private set; }
 
-    /// <summary>The lowest event behind the last one that a failed check has found in the hub. Null if the read has come to it, or past it.</summary>
-    public EventPosition? Remembered { get; private set; }
-
-    /// <summary>
-    /// The event that the search for an offset has met in the hub, until the read has come to it, or past it. The hub was not asked for the last event then, so it can still have
-    /// it, and this one holds back no check. A check's own find doesn't take its place: both stay due (decision 0172).
-    /// </summary>
-    public EventPosition? Searched { get; private set; }
-
-    /// <summary>The later events that switches after a stall have brought, and that were given up for a file (decision 0187, point 6). They stand beside the other two, and hold back a check as the first does.</summary>
-    public KnownEvents Brought { get; private set; }
-
     /// <summary>The hub has another event under the number of the last one, and no check has found the last one there since (ITEM-18, "A mismatch").</summary>
     public bool Disagrees { get; private set; }
 
@@ -89,9 +78,6 @@ internal sealed class WaitSteps(WaitTimes times)
     /// </summary>
     private long? _ahead;
 
-    /// <summary>The hub has only named a later event, and the files haven't come to it. So the hub was ahead, but that holds back no check (decision 0187, point 6). The caller sets it.</summary>
-    public bool IsNamedAhead { get; set; }
-
     /// <summary>The last check couldn't reach the hub, so nobody knows whether it is ahead.</summary>
     private bool _isAway;
 
@@ -99,12 +85,7 @@ internal sealed class WaitSteps(WaitTimes times)
     private bool CanBeStalled => IsAhead || _isAway;
 
     /// <summary>The hub is ahead of the files. That it disagrees doesn't show that.</summary>
-    private bool IsAhead =>
-        Remembered is not null
-        || Searched is not null
-        || Brought.Lowest is not null
-        || IsNamedAhead
-        || _ahead is not null;
+    private bool IsAhead => remembered.IsHubAhead || _ahead is not null;
 
     /// <summary>Time has gone by.</summary>
     /// <param name="time">How much.</param>
@@ -136,14 +117,6 @@ internal sealed class WaitSteps(WaitTimes times)
     public void Given(long last)
     {
         _silence = 0;
-        if (last >= Remembered?.SequenceNumber)
-        {
-            Remembered = null;
-        }
-        if (last >= Searched?.SequenceNumber)
-        {
-            Searched = null;
-        }
         if (last >= _ahead)
         {
             _ahead = null;
@@ -151,20 +124,8 @@ internal sealed class WaitSteps(WaitTimes times)
         Decide();
     }
 
-    /// <summary>The program has had, or heard of, all up to this number.</summary>
-    public void Heard(long? last)
-    {
-        Brought = Brought.After(last);
-        Decide();
-    }
-
-    /// <summary>The program gets this event of the hub, or a gap item that covers it.</summary>
-    public void Settled(EventPosition known)
-    {
-        Remembered = Remembered == known ? null : Remembered;
-        Searched = Searched == known ? null : Searched;
-        Decide();
-    }
+    /// <summary>The remembered events have changed.</summary>
+    public void Look() => Decide();
 
     /// <summary>A listing has brought no event.</summary>
     public void NothingNew()
@@ -176,34 +137,30 @@ internal sealed class WaitSteps(WaitTimes times)
         Decide();
     }
 
-    /// <summary>The search for an offset has met this event in the hub, and the files have the one of the start in front of it (ITEM-19).</summary>
-    public void Met(EventPosition later) => Searched = later;
-
     /// <summary>A check has not found the last event, but a later one.</summary>
-    public void FoundLater(EventPosition later)
+    public void FoundLater(KnownEvent later)
     {
         _isAway = false;
         if (Disagrees)
         {
             // Nothing of the hub is remembered until it has the last event again.
-            _ahead = Math.Max(later.SequenceNumber, _ahead ?? later.SequenceNumber);
+            _ahead = Math.Max(later.Number, _ahead ?? later.Number);
             _sinceCheck = 0;
         }
         else
         {
-            // If one from before is still due, the lower of the two is due first.
-            Remembered = Remembered?.SequenceNumber < later.SequenceNumber ? Remembered : later;
+            remembered.Found(later);
             _sinceCheck = null;
         }
         Rest();
     }
 
     /// <summary>A switch after a stall was given up for a file, and it had brought this event.</summary>
-    public void BroughtLater(EventPosition later)
+    public void BroughtLater(KnownEvent later)
     {
         if (!Disagrees)
         {
-            Brought = Brought.With(later);
+            remembered.Brought(later);
         }
     }
 
@@ -240,7 +197,7 @@ internal sealed class WaitSteps(WaitTimes times)
     public void FoundAnother()
     {
         (Disagrees, _isUnasked, _isAway) = (true, true, false);
-        (Remembered, Searched, Brought) = (null, null, default);
+        remembered.ForgetHub();
         _sinceCheck = 0;
         Rest();
     }
@@ -283,7 +240,7 @@ internal sealed class WaitSteps(WaitTimes times)
             return;
         }
         long untilCheck =
-            Remembered is not null || Brought.Lowest is not null ? long.MaxValue
+            remembered.HoldsBackCheck ? long.MaxValue
             : _sinceCheck is { } since ? times.BetweenChecks.Ticks - since
             : 0;
         if (untilCheck <= 0)

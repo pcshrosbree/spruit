@@ -1,0 +1,16 @@
+{
+  "about": "The read uses the hub alone, and starts at the earliest event. The hub holds 5 to 7, but its receivers bring nothing yet. After the silence time, the reader asks the hub, which names 5 and 7. Then 8 and 9 come, and the hub loses event 7 alone, as after compaction. The receivers still bring nothing. After a second silence, the hub names 5 and 9. Nothing has come out so far, and at this start, no gap item says so. Before the stream has begun, the reader keeps each event that the hub has named, so it still knows of 7. Then 10 comes, and the receiver brings all that the hub holds. Behind 6 comes 8. The hub still holds 6, but it has named 7, which lies between the two. So a gap item comes before 8.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Keeps only the lowest and the highest of all the events that the hub has named, and forgets 7 between 5 and 9",
+    "Goes by the hub's oldest number alone",
+    "Gives a gap item after a silence"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z"}},
+  "hub": {"holds": [5, 7], "last_given": 7, "brings": 4},
+  "steps": [{"time_runs_out": "silence-of-the-live-link"}, {"arrives": 9, "loses": 7, "brings": 4}, {"time_runs_out": "silence-of-the-live-link"}, {"arrives": 10}],
+  "lines_at_rest": [0, 0, 0, 0, 6]
+}

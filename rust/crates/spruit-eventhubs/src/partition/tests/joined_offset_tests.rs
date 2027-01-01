@@ -248,20 +248,18 @@ async fn what_comes_before_the_events_number_in_the_files_counts_first() {
 /// If the hub skips the number of a later event of the files, it still says that it has removed nothing there.
 #[tokio::test(start_paused = true)]
 async fn a_later_event_of_the_files_is_remembered_in_the_hub() {
+    const MISSED: &str = "known-event-missing[5..7] 7l 8l ";
     let old = json!([6, time_of(5) - 10_001, "6"]);
     let just_not_old = json!([6, time_of(5) - 10_000, "6"]);
     let old_without_an_offset = json!([6, time_of(5) - 10_001, null]);
     let newer_history = json!([3, time_of(5) + 10_001, "3"]);
     let six = event(6, Some(time_of(6)));
     for (files, expected) in [
-        (vec![numbers(&[4, 6, 7])], "would-miss"),
-        (vec![file(&[just_not_old])], "would-miss"),
-        (vec![file(&[old_without_an_offset])], "would-miss"),
-        (
-            vec![fault("file-in-archive-tier"), numbers(&[6])],
-            "would-miss",
-        ),
-        (vec![file(&[event(6, None)])], "files"),
+        (vec![numbers(&[4, 6, 7])], MISSED),
+        (vec![file(&[just_not_old])], MISSED),
+        (vec![file(&[old_without_an_offset])], MISSED),
+        (vec![fault("file-in-archive-tier"), numbers(&[6])], MISSED),
+        (vec![file(&[event(6, None)])], MISSED),
         (vec![file(&[old])], "7l 8l "),
         (vec![file(&[newer_history, six])], "7l 8l "),
     ] {
@@ -271,8 +269,8 @@ async fn a_later_event_of_the_files_is_remembered_in_the_hub() {
                 stage.hub.gets(number, message(number));
             }
             assert_eq!(stage.now().await, format!("{first}{expected}"), "{files:?}");
-            // The read ends there whatever the hub says, so it asks nothing.
-            let questions = usize::from(expected != "would-miss");
+            // The item covers the jump, so the read asks nothing.
+            let questions = usize::from(expected != MISSED);
             assert_eq!(stage.hub.questions(), questions, "{files:?}");
         }
     }
@@ -330,7 +328,7 @@ async fn a_later_event_of_the_hub_is_remembered() {
         for (behind, expected) in [
             (&[6, 7][..], "6f 7f live-at-7 8l "),
             (&[6], "6f live-at-6 7l 8l "),
-            (&[6, 8], "6f would-miss"),
+            (&[6, 8], "6f known-event-missing[6..8] 8f live-at-8 "),
         ] {
             let mut stage = given_to(begins, 7, from_five(behind));
             assert_eq!(stage.now().await, format!("{first}{expected}"));
@@ -338,12 +336,12 @@ async fn a_later_event_of_the_hub_is_remembered() {
     }
 }
 
-/// Its number is enough, and its own error is the reason then.
+/// Its number is enough, and its own error doesn't come.
 #[tokio::test(start_paused = true)]
 async fn a_later_event_of_the_hub_without_a_time_is_remembered_by_its_number() {
     for (behind, expected) in [
         (&[6, 7, 8][..], "5f 6f 7f 8f live-at-8 "),
-        (&[6, 8], "5f 6f hubs-event"),
+        (&[6, 8], "5f 6f known-event-missing[6..8] 8f live-at-8 "),
     ] {
         let mut stage = given_to(At, 7, from_five(behind));
         stage.hub.holds_another(7, without_a_time(7));
@@ -358,7 +356,8 @@ async fn what_else_of_the_hubs_event_cannot_be_used_does_not_matter() {
         let mut stage = reads(At, ("a", Some(5)), from_five(&[6, 8]), [0, 8]);
         stage.hub.had_offset(7, "a");
         stage.hub.holds_another(7, message);
-        assert_eq!(stage.now().await, "5f 6f would-miss");
+        let expected = "5f 6f known-event-missing[6..8] 8f live-at-8 ";
+        assert_eq!(stage.now().await, expected);
     }
 }
 
@@ -467,7 +466,10 @@ async fn if_the_hub_goes_on_disagreeing_the_error_has_the_event_of_the_look() {
 #[tokio::test(start_paused = true)]
 async fn an_event_that_the_hub_only_names_later_is_remembered() {
     for (begins, first) in [(At, "5f 6f "), (After, "6f ")] {
-        for (rest, expected) in [(&[7, 9][..], "7f would-miss"), (&[7, 8, 9], "7f 8f 9f ")] {
+        for (rest, expected) in [
+            (&[7, 9][..], "7f known-event-missing[7..9] 9f "),
+            (&[7, 8, 9], "7f 8f 9f "),
+        ] {
             let mut stage = reads(begins, ("5", None), [numbers(&[5, 6])], [9, 8]);
             assert_eq!(stage.waits(ANSWER_TIME).await, first);
             assert_eq!(stage.hub.questions(), 0);
@@ -624,9 +626,9 @@ fn whole_stream(files: &[i64], oldest: i64, begins: Begins, number: i64) -> [Str
     let mut last = number;
     for it in of_the_files {
         if remembered.is_some_and(|remembered| remembered < *it) {
-            return at_once(words + "would-miss");
+            words += &format!("known-event-missing[{last}..{it}] ");
         }
-        remembered = remembered.filter(|remembered| remembered != it);
+        remembered = remembered.filter(|remembered| remembered > it);
         words += &format!("{it}f ");
         last = *it;
     }

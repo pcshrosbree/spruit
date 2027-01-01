@@ -6,6 +6,8 @@
 use std::fmt;
 
 use super::files_error::{FilesError, Group, Mismatch, copied};
+#[cfg(feature = "storage")]
+use super::known_events::KnownEvent;
 use super::search::Place;
 use super::{FilesRead, Gap, GapReason, Ready};
 use crate::ReadError;
@@ -109,16 +111,7 @@ pub(super) enum InTheFiles {
     /// Nothing that says anything about it.
     Nothing,
     /// The same, but they hold this later event.
-    LaterOne(Later),
-}
-
-/// An event of the files behind the one that the hub has given.
-#[cfg(feature = "storage")]
-#[derive(Debug)]
-pub(super) struct Later {
-    pub(super) number: i64,
-    /// Why it can't be used, if its time can't be.
-    pub(super) place: Result<EventPosition, FilesError>,
+    LaterOne(KnownEvent),
 }
 
 /// A damaged file, by its place in the list.
@@ -142,6 +135,12 @@ pub(super) struct EventBehind<'f> {
 
 #[cfg(feature = "storage")]
 impl<'f> EventBehind<'f> {
+    /// What a read of the hub has to know of it.
+    #[cfg(feature = "storage")]
+    pub(super) fn known(&self) -> KnownEvent {
+        (self.position).map_or(KnownEvent::Number(self.number), KnownEvent::Event)
+    }
+
     fn of(place: Place<'f>, is_first: bool, resume: &Resume) -> Result<Option<Self>, FilesError> {
         let Some(event) = place.event() else {
             return Ok(None);
@@ -363,17 +362,7 @@ impl<'f> FilesRead<'f> {
         if behind.is_old || met.another_history.is_some() {
             return Ok(InTheFiles::Nothing);
         }
-        let place = match behind.position {
-            Some(position) => Ok(position),
-            None => match self.has_no_time(&behind) {
-                Some(error) => Err(error),
-                None => return Ok(InTheFiles::Nothing),
-            },
-        };
-        Ok(InTheFiles::LaterOne(Later {
-            number: behind.number,
-            place,
-        }))
+        Ok(InTheFiles::LaterOne(behind.known()))
     }
 
     /// The read goes on with this event. The next item is its block, or its own error.
@@ -382,14 +371,6 @@ impl<'f> FilesRead<'f> {
         let begun = self.begin_at(behind.place);
         self.ready = begun.map_err(|error| self.described(error))?;
         Ok(())
-    }
-
-    /// The error for the time of this event. This read of the files is over.
-    #[cfg(feature = "storage")]
-    pub(super) fn has_no_time(&mut self, behind: &EventBehind<'f>) -> Option<FilesError> {
-        let fault = EventFault::EnqueuedTimeUnusable;
-        let error = behind.place.unusable(behind.place.event()?, fault);
-        Some(self.described(FilesError::from(error)))
     }
 
     /// The error of the file that can hold the checkpoint's event and can't be read. This read of the files is over.

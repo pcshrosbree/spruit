@@ -92,13 +92,13 @@ where
     }
 
     /// Something has come. If the program was away meanwhile, an event goes before an answer time that ran out, but that time still counts as waiting.
-    pub(super) fn counts_what_ran_out(&mut self, open_since: Instant, looks: bool) {
+    pub(super) fn counts_what_ran_out(&mut self, open_since: Instant) {
         let Some(forced) = &mut self.forced else {
             return;
         };
         let has_run_out = |question: &RepeatedQuestion| question.has_run_out(self.answer_time);
         if self.question.as_ref().is_some_and(has_run_out)
-            || ((looks || forced.is_new()) && open_since.elapsed() >= self.answer_time)
+            || (forced.is_new() && open_since.elapsed() >= self.answer_time)
         {
             forced.has_waited_again();
         }

@@ -37,6 +37,8 @@ pub(crate) mod jump_check;
 pub(crate) mod live_read;
 mod message_error;
 #[cfg(feature = "storage")]
+mod names;
+#[cfg(feature = "storage")]
 pub(crate) mod number_start;
 #[cfg(feature = "storage")]
 mod progress;

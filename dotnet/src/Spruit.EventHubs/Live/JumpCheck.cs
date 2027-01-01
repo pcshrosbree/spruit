@@ -73,23 +73,20 @@ internal sealed class JumpCheck
     /// <summary>The same for what several answers have shown, also those that were too old for their question. What counts for the start of a read alone stays out (decision 0188).</summary>
     public void Hear(ShownNumbers shown) => _repeated.Shown = _repeated.Shown.With(shown with { FromStart = null });
 
+    /// <summary>A look at the hub has refuted the last answer, so only what was known before it counts (decision 0191, point 4).</summary>
+    /// <param name="before">What <see cref="Shown"/> was then.</param>
+    public void TakeBack(ShownNumbers before) => _repeated.Shown = before;
+
     /// <summary>What is known of a jump in this delivery without another question.</summary>
     /// <param name="last">The number of the last event before it.</param>
-    /// <param name="next">The number of the event behind it.</param>
-    public Jump Judge(long last, long next) =>
-        Said is { } said ? (HasLost(said, last, next) ? Jump.Lost : Jump.Hole)
+    /// <param name="hasNamedBetween">The hub has named an event in the jump. It was there, and didn't come.</param>
+    public Jump Judge(long last, bool hasNamedBetween) =>
+        Said is { } said ? (hasNamedBetween || HasLost(said, last) ? Jump.Lost : Jump.Hole)
         : _isUnproven || (_unprovenAt is { } then && _clock.GetElapsedTime(then) < Rest) ? Jump.Unproven
         : Jump.Unknown;
 
-    /// <summary>
-    /// Whether an event behind the last one has gone. The hub's oldest number says it. If that lags, an earlier answer can still show it: it named a greater one, or an event in
-    /// the jump, which was there and didn't come.
-    /// </summary>
-    private bool HasLost(PartitionRange said, long last, long next)
-    {
-        ShownNumbers earlier = _repeated.Shown;
-        return Math.Max(said.OldestNumber, earlier.Oldest) > last || (earlier.Newest > last && earlier.Newest < next);
-    }
+    /// <summary>Whether an event behind the last one has gone. The hub's oldest number says it. If that lags, an earlier answer can still show it: it named a greater one.</summary>
+    private bool HasLost(PartitionRange said, long last) => Math.Max(said.OldestNumber, _repeated.Shown.Oldest) > last;
 
     /// <summary>Asks the hub, or goes on to wait for the question that is under way. After it, <see cref="Judge"/> knows, or there is a <see cref="Failure"/>.</summary>
     /// <param name="reach">The highest number in hand. An answer that doesn't reach it can be older than the events in hand.</param>

@@ -233,7 +233,7 @@ def record(event):
 class Model:
     """The hub, the files and a reader that has the rules of these cases, and no others."""
 
-    def __init__(self, case, events, others, files):
+    def __init__(self, case, events, others, files, whole):
         self.case, self.start = case, case["start"]
         self.hub = {**events, **others}
         self.blobs = {name: [events[seq] for block in blocks for seq in block] for name, blocks in files.items()}
@@ -251,6 +251,9 @@ class Model:
         holds = case["hub"]["holds"]
         self.held = [seq for seq in self.hub if holds and holds[0] <= seq <= holds[1]]
         need(not self.held or max(self.held) == self.last, "the hub holds the last event that it gave out, or none")
+        # Whether a receiver hands over all that it has, or one event at a time. One answer serves all that is in hand.
+        self.whole, self.has_asked = whole, False
+        self.brings = case["hub"].get("brings")  # No receiver gets a later event yet. None: there is no such limit.
         self.lines, self.merge, self.reference, self.first = [], None, None, None
         # Before the first event: the number that it has to have at least, and the gap item that is due.
         self.least, self.gap, self.over = None, None, False
@@ -258,6 +261,15 @@ class Model:
         self.search = {}  # What the error for an offset that is not found has to say.
         # An event that a check that failed has found in the hub, and one that the search for an offset has (decision 0172).
         self.remembered, self.searched = None, None
+        # Events that the other origin has shown at the start, and those that the hub has only named (decisions 0187 and 0191).
+        self.seen, self.names = [], []
+        self.disagrees = (
+            None  # The hub's event under the number of the reference, as long as no check has found the reference.
+        )
+        self.covered = (
+            False  # Whether an item without a next event has just covered what lies in front of the next one.
+        )
+        self.new_from_files = False  # The read has come from the files, and the hub has given nothing since.
         self.stays = False  # The files have run out, and the read waits for the next one.
         # What the reader makes of each message, and the last event that it has reported as unreadable.
         self.read = {seq: read_messages.read(message(event)) for seq, event in self.hub.items()}
@@ -271,6 +283,8 @@ class Model:
         # The number of the message before, from the same receiver.
         self.passed = None
         self.asks = False  # No answer of the hub has come as far as the files.
+        self.wanted = 0  # At a start at a number: that number. No event in front of it belongs to the stream.
+        self.told = set()  # Every number that the hub has named, also if the reader has forgotten it since.
         self.silent = 0  # The receivers that have brought nothing at the switch after a stall, the open one included.
 
     def named(self, event):
@@ -300,17 +314,19 @@ class Model:
         if kind == "event":
             self.give(found, "live")
             return
-        # A gap item that is due comes first, also before an error (EVENT-5).
-        self.due(found)
         if kind != "unreadable":
+            # A gap item that is due comes first, also before an error (EVENT-5).
+            self.due(found)
             self.end(kind)
             return
         # An unreadable event (ITEM-18). A gap item stands before the first event now, so the checkpoint is the start.
         if self.first is None:
             self.first = "earliest" if self.start == "newest" else self.start
         if self.reported and seq <= self.reported["seq"] and found["enqueued"] <= self.reported["enqueued"]:
+            self.due(found)
             return
         self.comes_to(found)
+        self.new_from_files = False
         self.reported = found
         self.gap_item("event-unreadable", self.had, None)
         self.lines[-1]["gap"]["unreadable_event"] = self.bound(found)
@@ -329,23 +345,69 @@ class Model:
         self.over = True
 
     def comes_to(self, event):
-        """The reader is at this event: it is one that it remembers, or it passes one or both of those."""
-        for known in (self.remembered, self.searched):
-            same = not known or known["seq"] != event["seq"] or event["enqueued"] in (None, known["enqueued"])
-            need(same, "the model has no rule for another event under the number of a remembered one")
-        known = [e["seq"] for e in (self.remembered, self.searched) if e]
-        if any(seq < event["seq"] for seq in known):
+        """The reader is at this event. The gap items that are due come first: the one for a break, and then one for the
+        events that the reader remembers and that the read passes, unless the first has covered them (ITEM-18).
+        Says whether there was one for a break."""
+        was_due, covered = self.due(event), self.covered
+        self.covered = False
+        if self.reference is None and self.reported is None:
+            # What can be missing in front of the first event is for the rules of the start to say (ITEM-19).
+            need(
+                not self.searched or self.searched["seq"] >= event["seq"], "the model has no rule for this first event"
+            )
+        elif self.missed(event, covered or was_due):
             need(self.had, "the model has no rule for a remembered event before the first one")
             self.gap_item("known-event-missing", self.had, event)
         if self.remembered and self.remembered["seq"] <= event["seq"]:
             self.remembered = None
         if self.searched and self.searched["seq"] <= event["seq"]:
             self.searched = None
+        self.seen = [known for known in self.seen if known["seq"] > event["seq"]]
+        # Now it is known which of them count, so there are two of them at most.
+        self.names = self.most([known for known in self.names if known["seq"] > event["seq"]], 2)
+        return was_due
+
+    def missed(self, event, covered=False):
+        """The remembered events that the read passes with this one: a lower number, or this number and another time.
+        A gap item for the break covers those with a lower number, and not another event under this one."""
+        known = [e for e in (self.remembered, self.searched, *self.seen, *self.names) if e]
+        others = [e for e in known if e["seq"] == event["seq"] and None not in (e["enqueued"], event["enqueued"])]
+        others = [e for e in others if e["enqueued"] != event["enqueued"]]
+        return others + [e for e in known if e["seq"] < event["seq"] and not covered]
+
+    def most(self, names, count):
+        """So many of these at most: the lowest, and those with the highest numbers."""
+        return [names[0], *names[len(names) - count + 1 :]] if len(names) > count else names
+
+    def hub_names(self):
+        """An answer of the hub names its oldest and its newest event. The reader keeps two: the lowest that is still to
+        come, and the one with the highest number. Before the stream has begun and without a reference, it keeps sixteen,
+        since it can't tell yet which of them will count. Of the oldest, an answer gives no time."""
+        if self.last < 0 or self.disagrees:
+            return
+        need(
+            not self.held or self.held[-1] == self.last,
+            "the model has no rule for a hub that has lost its newest event alone",
+        )
+        newest = {"seq": self.last, "enqueued": self.hub[self.last]["enqueued"], "in_files": False}
+        oldest = {"seq": self.held[0] if self.held else self.last, "enqueued": None, "in_files": False}
+        for event in (newest, oldest):
+            is_known = event["seq"] in [known["seq"] for known in self.names]
+            self.told.add(event["seq"])
+            passed = [one["seq"] + 1 for one in (self.reference, self.reported) if one]
+            if not is_known and event["seq"] >= max([self.wanted, *passed]):
+                self.names.append(event)
+        self.names.sort(key=lambda event: event["seq"])
+        self.names = self.most(self.names, 2 if self.reference or self.reported else 16)
+
+    def brought(self, seq=0):
+        """The numbers that a receiver gets from this one on."""
+        return [n for n in self.held if n >= seq and (self.brings is None or n <= self.brings)]
 
     def give(self, event, origin):
-        self.comes_to(event)
-        if not self.due(event) and self.first is None:
+        if not self.comes_to(event) and self.first is None:
             self.first = {"at_event": self.named(event)}
+        self.new_from_files = self.new_from_files and origin == "files"
         self.had, self.awaits = event, False
         self.merge = max(self.merge or event["enqueued"], event["enqueued"])
         self.reference = event
@@ -411,6 +473,14 @@ class Model:
         """Where the reader starts, and the first look at the files."""
         kind, value = (self.start, None) if isinstance(self.start, str) else next(iter(self.start.items()))
         self.after = -1
+        brings_first = self.held and self.held[0] <= (self.brings or 0)
+        seen = self.brings is None or (brings_first if "files" in self.case else kind == "earliest")
+        need(
+            seen,
+            "the model has a rule for a slow receiver at the start only if there are files and it brings the first event, or at the earliest event",
+        )
+        seen = self.brings is None or kind in ("earliest", "at_sequence_number", "at_time")
+        need(seen, "the model has no rule for a slow receiver at this start")
         if kind == "newest":
             # The hub gives its newest event once more, and the reader passes over it. So it changes nothing here (decision 0161).
             self.after, self.least = self.last, self.last + 1
@@ -418,7 +488,7 @@ class Model:
             if self.last >= 0:
                 self.first = {"after_undelivered_event": self.named(self.hub[self.last])}
         elif kind in ("at_sequence_number", "after_sequence_number"):
-            self.least = value + (kind == "after_sequence_number")
+            self.least = self.wanted = value + (kind == "after_sequence_number")
             self.after = min(self.least - 1, self.last)
             if self.held and self.held[0] > self.least:
                 self.gap = ("start-unavailable", None, self.least)
@@ -462,6 +532,7 @@ class Model:
 
     def begin_at_the_time(self):
         """The place of a start at a time, by the hub's first answer (decision 0165)."""
+        self.hub_names()
         # A finer time is rounded up to a whole millisecond. As text, the finer one stands behind the millisecond that it lies in.
         if self.last < 0:
             self.least = 0
@@ -512,9 +583,12 @@ class Model:
             self.another_history(newest)
             return
         need(self.held, "the model has no rule for a time when the hub holds nothing")
+        self.hub_names()
         before = [*passed, *([] if ahead or late else [newest])]
         self.before = max(before, key=lambda event: event["seq"]) if before else None
         self.least = self.before["seq"] + 1 if before else self.held[0]
+        # The newest event before the time counts too, if its number is higher than that of the first one (decision 0191).
+        self.seen = [self.before] if before else []
         if ahead and self.held[0] >= ahead[0]["seq"]:
             self.give_files(ahead)
             return
@@ -525,15 +599,19 @@ class Model:
         if not ahead or first < ahead[0]["seq"]:
             # With two events in the files, a reader that is far enough behind could go back to them (ITEM-12, fell-behind).
             need(not ahead or len(self.files) == 1, "the model has no rule for the way back to the files")
+            self.seen += ahead[:1]
             self.after = first - 1
             return
         same = first > ahead[0]["seq"] or self.named(self.hub[first]) == self.named(ahead[0])
         need(same, "the model has no rule for two events under the number of the start")
+        self.seen.append(self.hub[first])
         # The hub still holds an event in front of this one, and has not given it: it is before the time. So nothing is missing.
         self.give_files(ahead)
 
     def try_the_hub_first(self, kind):
         """The start of a read that is live first and has files (ITEM-18, "A start with live first")."""
+        if kind == "earliest" and self.held and not self.files:
+            return  # Only the hub holds the first event.
         need(
             kind == "earliest" and self.files and self.held, "the model has a rule only for the earliest event of both"
         )
@@ -658,7 +736,9 @@ class Model:
         if not ahead or ahead[0]["seq"] > self.least:
             if self.last < compared["seq"]:
                 # The hub has not come as far as the files. The reader asks again until the answer time is over (decision 0164).
+                # What such an answer has named counts all the same.
                 self.gap, self.asks = None, True
+                self.hub_names()
                 return
             own = next(event for event in self.files if event["seq"] == compared["seq"])
             if self.last == own["seq"] and self.hub[self.last]["enqueued"] != own["enqueued"]:
@@ -669,16 +749,20 @@ class Model:
         if not ahead:
             # The hub brings it, now or later. If it has removed what lies behind the files, the gap item is due (decision 0161).
             return
+        self.hub_names()
         behind = [seq for seq in self.held if seq >= self.least]
         need(behind, "the model has no rule for a number that only the files have reached")
         kind, first = self.found(behind[0])
         need(kind == "event", "the model has no rule for a first event of the hub that cannot be read")
         earliest = min(self.files[0]["seq"], self.held[0])
-        self.gap = ("start-unavailable", None, self.least) if earliest > self.least else None
+        # Also if an answer has named an event between the start and the first event, whatever the files hold (ITEM-19).
+        has_gone = any(self.least <= seq < min(first["seq"], ahead[0]["seq"]) for seq in self.told)
+        self.gap = ("start-unavailable", None, self.least) if earliest > self.least or has_gone else None
         self.first = self.start if self.gap else None
         if first["seq"] < ahead[0]["seq"]:
             # As for the earliest event, below.
             need(len(self.files) == 1, "the model has no rule for the way back to the files")
+            self.seen = [ahead[0]]
             return
         if first["seq"] == ahead[0]["seq"] and first["enqueued"] != ahead[0]["enqueued"]:
             # No reference tells which is right. An item for the start goes first, and names no next event (ITEM-18).
@@ -687,6 +771,9 @@ class Model:
             return
         same = first["seq"] > ahead[0]["seq"] or self.named(first) == self.named(ahead[0])
         need(same, "the model has no rule for a probable match at a start at a number")
+        if self.held[0] < ahead[0]["seq"]:
+            # Otherwise the reader doesn't open the hub here, and has only heard the number (decision 0164, point 4).
+            self.seen = [self.hub[behind[0]]]
         self.give_files(ahead)
 
     def two_events(self, other):
@@ -698,12 +785,17 @@ class Model:
     def files_begin(self, event):
         """Whether a start at the earliest event of both begins with this one, the first of the files (ITEM-19)."""
         kind, first = self.found(self.held[0])
-        need(kind in ("event", "unreadable"), "the model has no rule for a first event of the hub with such a fault")
+        need(first["seq"] is not None, "the model has no rule for a first event of the hub without a number")
+        # Behind the files' first event, no field but the number matters: the reader never has to give the hub's one here.
+        sound = kind in ("event", "unreadable") or first["seq"] > event["seq"]
+        need(sound, "the model has no rule for a first event of the hub with such a fault")
         if first["seq"] > event["seq"]:
+            self.seen = [first]
             return True
         if first["seq"] < event["seq"]:
             # With two events in the files, a reader that is far enough behind could go back to them (ITEM-12, fell-behind).
             need(len(self.files) == 1, "the model has no rule for the way back to the files")
+            self.seen = [event]
             return False
         if first["enqueued"] == event["enqueued"]:
             return True
@@ -713,17 +805,30 @@ class Model:
         self.end("position-mismatch")
         return False
 
-    def give_files(self, ahead):
-        """These events, and the way to the hub: behind them all, or if the read is live first, as soon as a check is due."""
+    def give_files(self, ahead, behind=None):
+        """These events, and the way to the hub: behind them all, or if the read is live first, as soon as a check is due.
+        `behind` is the event of the files after which they come, if the reader has gone on from one."""
         need(ahead, "the files hold an event that comes out")
         live_first = self.case["read"] == "live-first"
+        self.goes_on_in_the_files()
+        begins = {blob[0]["seq"] for blob in self.blobs.values() if blob}
         for event in ahead:
             texts = {key: {"string": value} for key, value in event["properties"].items()}
+            is_step = behind and event["seq"] in begins and event["seq"] > behind["seq"] + 1
+            if is_step and not self.gap and not self.missed(event):
+                # Between two files, a hole can be a loss (ITEM-18, "From blob to blob"). One item stands for both.
+                self.gap = ("files-continuity-unproven", self.had, None)
             self.give({**event, "body": unhex(event["body"]), "properties": texts}, "files")
+            behind = event
             if live_first and self.remembered is None and self.goes_live("live-available"):
                 return
         # The files have run out, and a read that is files first accepts no lag (ITEM-12, caught-up).
-        self.stays = live_first or not self.goes_live("caught-up")
+        self.stays = live_first or self.remembered is not None or not self.goes_live("caught-up")
+
+    def goes_on_in_the_files(self):
+        """From now on, the rules for the files hold for what the hub has named (decision 0187, point 6)."""
+        for event in self.names:
+            event["in_files"] = True
 
     def file_comes(self, name):
         """Capture has written one more file, and the reader finds it with its next listing (ITEM-18, "From blob to blob")."""
@@ -731,31 +836,20 @@ class Model:
             # A read that is live lists nothing now. It finds the file if it loses its place.
             self.files += self.blobs[name]
             return
-        need(
-            self.stays and self.remembered, "the model has a rule only for a read that waits after a check that failed"
-        )
-        need(self.case["read"] == "files-first", "the model has no rule for a new file in a read that is live first")
+        need(self.remembered, "the model has a rule only for a read that waits after a check that failed")
         ahead = self.blobs[name]
         need(ahead, "the new file has an event")
         numbers = [event["seq"] for event in ahead]
         need(numbers == sorted(set(numbers)), "the numbers in the new file rise")
-        # Until then, no check is due.
-        need(
-            numbers[-1] >= self.remembered["seq"],
-            "the model has no rule for a file that ends before the remembered event",
-        )
-        step = ahead[0]["seq"] - self.reference["seq"]
-        # Behind the remembered event, one gap item stands for both, and comes_to() gives it.
-        known = step == 1 or ahead[0]["seq"] > self.remembered["seq"]
-        need(known, "the model has no rule for this step between files")
-        same = all(self.named(e) == self.named(self.remembered) for e in ahead if e["seq"] == self.remembered["seq"])
-        need(same, "the model has no rule for another event under the number of the remembered one")
-        self.give_files(ahead)
+        need(numbers[0] > self.reference["seq"], "the new file goes on behind the last event")
+        self.files += ahead
+        self.give_files(ahead, self.reference)
 
     def link_breaks(self, newest, gone=-1):
         """The receiver ends, events up to this number come and the oldest ones go, and the reader opens the hub again (ITEM-25)."""
         need(not self.stays, "the model has a rule only for a read that is live")
         need(newest >= self.last, "a break takes back no number that the hub has given")
+        need(self.brings is None, "the model has no rule for a slow receiver after a break")
         self.held += [seq for seq in self.hub if self.last < seq <= newest]
         self.last = newest
         self.held = [seq for seq in self.held if seq > gone]
@@ -774,7 +868,7 @@ class Model:
             elif self.held[0] > seen and not self.covers:
                 self.gap = ("live-position-missing", self.had, None)
                 if "files" in self.case:
-                    self.look_in_the_files()
+                    self.look_in_the_files(self.held[0])
             return
         # Decision 0110 leaves open what follows after a break if only the offset differs.
         same = self.named(self.hub[place]) == {key: self.reference[key] for key in ("seq", "offset", "enqueued")}
@@ -783,17 +877,27 @@ class Model:
         # An unreadable event that was reported comes again behind the last event, and take() passes over it.
         self.after, self.passed = place, None
 
-    def look_in_the_files(self):
-        """The hub no longer has the last event and goes on with a later one, so the reader looks in the files too (ITEM-18, "A lost place")."""
+    def look_in_the_files(self, goes_on_with):
+        """The hub no longer has the last event, or counts as lacking it, and goes on with this later one. So the reader looks
+        in the files too (ITEM-18, "A lost place"). Says whether the read goes on there."""
         need(not self.reported, "the model has no rule for a look into the files behind an unreadable event")
         need(not (self.remembered or self.searched), "the model has no rule for this look while an event is remembered")
         known = self.reference
-        kind, first = self.found(self.held[0])
+        kind, first = self.found(goes_on_with)
         need(kind == "event", "the model has no rule for a hub that goes on with such a message")
         own = [event for event in self.files if event["seq"] == known["seq"]]
         ahead = [event for event in self.files if event["seq"] > known["seq"]]
-        need(not own or own[0]["enqueued"] == known["enqueued"], "the model has no rule for another event in the files")
-        need(not own or ahead, "the model has no rule for files that end with the last event")
+        if own and own[0]["enqueued"] != known["enqueued"]:
+            # The files disagree, and the hub doesn't hold the last event (ITEM-18, "A mismatch").
+            self.two_histories(known, own[0])
+            return False
+        if own and not ahead:
+            if self.new_from_files:
+                # The files have nothing new, so a way back would only lead here again (decision 0191, point 7).
+                return False
+            self.back_to_the_files(known)
+            self.gap, self.remembered, self.stays = None, first, True
+            return True
         if own:
             # What stands behind it comes next, whatever its time is. If only the offset differs, an item says so.
             self.back_to_the_files(known)
@@ -801,21 +905,21 @@ class Model:
             if own[0]["offset"] != known["offset"]:
                 self.gap_item("position-unproven", known, ahead[0])
             self.remembered = first
-            self.give_files(ahead)
-            return
+            self.give_files(ahead, own[0])
+            return True
         again = [event for event in self.files if event["seq"] < known["seq"] and self.much_later(event, known)]
         if again:
             # The numbers have begun again (decision 0186, point 6). What the hub goes on with doesn't matter then.
             self.two_histories(known, again[0])
-            return
+            return False
         if not ahead or self.much_later(known, ahead[0]):
             # Files that only trail, or those of an older hub: its event is not behind the last one, and is not remembered.
-            return
+            return False
         need(ahead[0]["seq"] != first["seq"], "the model has no rule for a next event that both hold")
         if first["seq"] < ahead[0]["seq"] and self.much_later(first, ahead[0]):
             # By the numbers, the hub's event comes first, and by the times much later (decision 0186, point 5).
             self.two_histories(known, first)
-            return
+            return False
         need(
             moment(first["enqueued"]) > moment(known["enqueued"])
             and moment(ahead[0]["enqueued"]) > moment(known["enqueued"]),
@@ -823,10 +927,11 @@ class Model:
         )
         if ahead[0]["seq"] > first["seq"]:
             self.remembered = ahead[0]
-            return
+            return False
         self.back_to_the_files(known)
         self.gap, self.remembered = ("files-position-missing", known, None), first
         self.give_files(ahead)
+        return True
 
     def much_later(self, one, other):
         """More than ten seconds later. No clock is taken to go back so far (decision 0097)."""
@@ -840,6 +945,7 @@ class Model:
         self.end("position-mismatch")
 
     def back_to_the_files(self, known):
+        self.goes_on_in_the_files()
         self.lines.append(
             {
                 "mode_change": {
@@ -854,11 +960,10 @@ class Model:
     def files_fall_silent(self):
         """No file has come for the silence time of the files, although the hub has held a later event (ITEM-12, files-stalled)."""
         need(self.stays, "the model has a rule only for a read that waits after a check that has not passed")
-        need(self.case["read"] == "files-first", "the model has no rule for silent files in a read that is live first")
         known = self.reference
         need(self.last > known["seq"], "without a later event in the hub, the files have not stalled")
         # The hub is checked once more. The files hold the last event, so it is compared with the hub's first one from there on.
-        place = next((seq for seq in self.held if seq >= known["seq"]), None)
+        place = next(iter(self.brought(known["seq"])), None)
         if place is None:
             # Nothing comes, and the files are still listed. The answer time says what follows (decision 0187).
             self.silent = 1
@@ -866,10 +971,17 @@ class Model:
         self.stays = False
         kind, first = self.found(place)
         need(kind == "event", "the model has no rule for a forced switch that meets such a message")
-        if first["seq"] == known["seq"]:
-            need(first["enqueued"] != known["enqueued"], "the hub does not get back an event that it did not have")
+        if self.named(first) == self.named(known):
+            # The hub had it all the time, and only counted as lacking it at a jump (decision 0191, point 4).
+            self.lines.append(
+                {"mode_change": {"from": "files", "to": "live", "reason": "files-stalled", "reference": known["seq"]}}
+            )
+            self.after, self.passed, self.new_from_files = known["seq"], None, True
+            return
+        if first["seq"] == known["seq"] or self.disagrees:
+            need(self.disagrees, "the model has no rule for a disagreement that this check is the first to find")
             # The gap item for this disagreement has come already (ITEM-18, "A mismatch").
-            self.other = self.named(first)
+            self.other = self.disagrees
             self.end("position-mismatch")
             return
         same = self.remembered and self.named(first) == self.named(self.remembered)
@@ -884,11 +996,19 @@ class Model:
         """What ends the wait of the switch after a stall while the hub brings nothing (decision 0187)."""
         known = self.reference
         if "arrives" in step:
-            first = self.found(self.held[0])
+            if not self.brought(known["seq"]):
+                return  # What came has gone again before the receiver got it.
+            first = self.found(self.brought(known["seq"])[0])
             need(first[0] == "event", "the model has no rule for a switch that meets such a message")
+            if self.disagrees:
+                # An earlier check has found another event, and none has found the reference since (decision 0187, point 1).
+                self.other = self.disagrees
+                self.end("position-mismatch")
+                return
         else:
             need(step == {"time_runs_out": "answer-time"}, "the model has no rule for this step while the switch waits")
-            need(self.last > known["seq"], "the hub names a later event")
+            need(self.last > known["seq"] and not self.disagrees, "the hub names a later event, and agrees")
+            self.hub_names()
             if self.silent == 1:
                 # One receiver can only have been slow. The reader opens another one.
                 self.silent = 2
@@ -908,7 +1028,7 @@ class Model:
     def goes_live(self, reason):
         """The check at a switch by choice, by the hub's first event from the reference on, and what follows (ITEM-18)."""
         known = self.reference
-        place = next((seq for seq in self.held if seq >= known["seq"]), None)
+        place = next(iter(self.brought(known["seq"])), None)
         if place is None:
             # The hub has nothing left and names the last event of the files as its newest. So the read waits.
             need(self.last == known["seq"], "the model has no rule for a check that gets no answer")
@@ -921,17 +1041,21 @@ class Model:
         if first["enqueued"] != known["enqueued"]:
             need(reason == "caught-up", "the model has no rule for the check after a mismatch")
             self.gap_item("position-mismatch", known, None)
+            # Until a check finds the reference, the reader remembers no event of the hub.
+            self.disagrees, self.remembered, self.searched, self.names = self.named(first), None, None, []
             return False
+        self.disagrees, self.new_from_files, self.stays = None, True, False
         self.lines.append({"mode_change": {"from": "files", "to": "live", "reason": reason, "reference": known["seq"]}})
         if first["offset"] != known["offset"]:
             self.gap_item("position-unproven", known, None)
-        self.after = known["seq"]
+        self.after, self.passed = known["seq"], None
         return True
 
     def ask_for_the_oldest(self, seq):
         """At a start at a number, or at the newest event, the question before a later event comes out (decision 0161)."""
         if self.least is None or self.lines or self.gap or seq <= self.least:
             return
+        self.hub_names()
         # At a time, the reader cannot name the event that it wants: only a hub that holds nothing in front of this one shows a loss.
         if self.held[0] >= (self.least if self.time is None else seq):
             self.gap = ("start-unavailable", None, self.least)
@@ -939,31 +1063,47 @@ class Model:
             self.first = self.first or ("earliest" if self.start == "newest" else self.start)
 
     def look_behind(self, seq):
-        """At a jump in a live read, whether the hub still holds the event before it (decision 0163)."""
+        """At a jump in a live read, whether the hub still holds the event before it (decision 0163), and whether the hub has
+        named one inside the jump (decision 0191, point 4). Says whether the read has gone back to the files."""
         need(not self.unproven, "the model has no rule for an event before the hub has confirmed the place")
         if self.covers:
-            self.covers = False
-            return
+            self.covers, self.covered = False, True
+            return False
         before = [event["seq"] for event in (self.reference, self.reported) if event]
-        if not before or self.gap or seq <= max(before) + 1 or self.held[0] <= max(before):
-            return
-        need(
-            not (self.remembered or self.searched),
-            "the model has no rule for a lost place while an event is remembered",
-        )
-        need(
-            max(before) not in [event["seq"] for event in self.files],
-            "the model has no rule for the way back to the files",
-        )
-        self.gap = ("live-position-missing", self.had, None)
+        if not before or self.gap or seq <= max(before) + 1:
+            return False
+        event = self.found(seq)[1]
+        own = [known for known in self.names if not known["in_files"] and known["seq"] > max(before)]
+        if any(known not in own for known in self.missed(event)):
+            return False  # The item for a known event is due, so the reader doesn't ask.
+        is_lost = self.held[0] > max(before) or any(known["seq"] < seq for known in own)
+        # What counts at each jump in hand is what the reader remembered before the answer, so it takes that in afterwards.
+        self.has_asked = True
+        if is_lost and "files" in self.case or not self.whole:
+            self.takes_the_answer_in()
+        if is_lost:
+            self.gap = ("live-position-missing", self.had, None)
+        return is_lost and "files" in self.case and self.look_in_the_files(seq)
+
+    def takes_the_answer_in(self):
+        """What the hub has named at a jump, once no jump that is in hand needs the older answers any more."""
+        if self.has_asked:
+            self.hub_names()
+        self.has_asked = False
 
     def hears_nothing(self):
         """The live link has been silent, or the receiver after a break has. The reader asks the hub (decision 0166)."""
         need(not self.stays and "files" not in self.case, "the model has a rule only for a live read without files")
+        if self.start == "earliest" and not (self.reference or self.reported):
+            # The reader opens the hub anew. If nothing comes again, there is no item.
+            need(not self.brought(), "the hub gives what it holds")
+            self.hub_names()
+            return
         before = [event["seq"] for event in (self.reference, self.reported) if event]
         place = max(before) if before else self.least - 1 if self.least is not None else None
         need(place is not None, "the model has no rule for silence at this start")
         need(self.last >= place, "the hub has not named a lower number")
+        self.hub_names()
         need(not [seq for seq in self.held if seq > place], "the hub gives what it holds")
         self.unproven = False
         if self.time and not before and self.last > place and self.is_before(self.last):
@@ -981,18 +1121,22 @@ class Model:
 
     def read_live(self):
         """Everything that a receiver has to give now."""
-        for seq in [seq for seq in self.held if seq > self.after]:
+        while not (self.over or self.stays) and self.brought(self.after + 1):
+            seq = self.brought(self.after + 1)[0]
             self.after = seq
             if self.time and not self.lines and self.is_before(seq):
                 self.least = max(self.least, seq + 1)
+                self.seen = [self.hub[seq]]
                 continue
             if self.time and not self.lines and self.shows_another_history(self.hub[seq]):
                 self.another_history(self.hub[seq])
+                return
             # At a time, an event with a lower number than the place can come: the hub's clock can have gone back.
-            if not self.over and (self.least is None or self.time or seq >= self.least):
+            if self.least is None or self.time or seq >= self.least:
                 self.ask_for_the_oldest(seq)
-                self.look_behind(seq)
-                self.take(seq)
+                if not self.look_behind(seq) and not self.over:
+                    self.take(seq)
+        self.takes_the_answer_in()
 
     def run(self):
         self.begin()
@@ -1001,9 +1145,15 @@ class Model:
             if step and "arrives" in step:
                 self.held += [seq for seq in self.hub if self.last < seq <= step["arrives"]]
                 self.last = step["arrives"]
-                self.held = [seq for seq in self.held if seq > step.get("ages_out", -1)]
+                self.held = [seq for seq in self.held if seq > step.get("ages_out", -1) and seq != step.get("loses")]
+                self.brings = step.get("brings")
                 if self.silent:
                     self.switch_waits(step)
+                elif self.asks:
+                    # The reader's next question gets an answer that goes by what the hub holds now.
+                    need("at_sequence_number" in self.start, "the model has a rule for this step only at a number")
+                    self.asks = False
+                    self.files_from_a_number()
             elif step and "file_comes" in step:
                 # A later event in a file ends the switch, and nothing says so.
                 self.silent = 0
@@ -1107,7 +1257,7 @@ def check_case(case, rules, events, files):
         need(isinstance(value, dict) and set(value) == wanted and is_long(value["seq"]), "a checkpoint has its fields")
         need(isinstance(value["offset"], str) and value["offset"], "a checkpoint has an offset that is not empty")
         need(all(moment(value[key]) for key in wanted - {"seq", "offset"}), "a checkpoint has its times")
-    need(set(case["hub"]) == {"holds", "last_given"}, "hub has holds and last_given")
+    need(set(case["hub"]) - {"brings"} == {"holds", "last_given"}, "hub has holds and last_given")
     held, last = case["hub"]["holds"], case["hub"]["last_given"]
     need(held is None or len(held) == 2 and all(map(is_long, held)), "holds has two numbers, or is null")
     need(is_long(last), "last_given is a number")
@@ -1115,11 +1265,14 @@ def check_case(case, rules, events, files):
     need(other is None or is_long(other), "other_number is a number, or null")
     need(held is None or held[0] in events and held[1] in events, "the hub holds events of the case")
     need(last == -1 or last in events, "the last number given is that of an event of the case")
+    need("brings" not in case["hub"] or case["hub"]["brings"] in events, "a receiver brings events of the case")
     for step in case["steps"]:
         need(
             len(step) == 1
             and set(step) <= {"arrives", "ages_out", "file_comes", "time_runs_out", "link_breaks"}
-            or set(step) in ({"arrives", "ages_out"}, {"link_breaks", "ages_out"}),
+            or set(step) == {"link_breaks", "ages_out"}
+            or "arrives" in step
+            and set(step) <= {"arrives", "ages_out", "brings", "loses"},
             "a step is one that the README names",
         )
         if "time_runs_out" in step:
@@ -1129,7 +1282,7 @@ def check_case(case, rules, events, files):
         for value in step.values():
             need("file_comes" in step or is_long(value) and value in events, "a step names an event of the case")
         come = step.get("arrives", step.get("link_breaks"))
-        need(len(step) == 1 or step["ages_out"] <= come, "the hub removes no event that has not come")
+        need(len(step) == 1 or max(step.values()) <= come, "a step says nothing of an event that has not come")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
     need(given <= set(events), "a file holds events of the case")
     plain = all(set(events[seq].get("message", {})) <= {"damage"} for seq in given)
@@ -1145,8 +1298,12 @@ def make(folder, rules):
     files = source["files"]
     need(all(re.fullmatch(r"blobs/[a-z0-9-]+\.avro", name) for name in files), "a file is blobs/<name>.avro")
     check_case(case, rules, events, files)
-    model = Model(case, events, others, files).run()
+    model, other = (Model(case, events, others, files, whole).run() for whole in (False, True))
     lines, first = model.lines, model.first
+    need(
+        same([lines, model.rests, first], [other.lines, other.rests, other.first]),
+        "both ways to hand events over give one stream",
+    )
     data = (folder / "expected.jsonl").read_bytes().decode()
     need(data.endswith("\n") or not data, "each line ends in a line feed")
     expected = [parse(line) for line in data.splitlines()]

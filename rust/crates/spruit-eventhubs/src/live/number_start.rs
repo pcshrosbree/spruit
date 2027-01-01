@@ -158,6 +158,11 @@ pub(crate) enum Unusable {
 }
 
 impl NumberStart {
+    /// The number that the program has asked for, or the one behind the newest event.
+    pub(super) fn first_number(&self) -> i64 {
+        self.asked_for
+    }
+
     pub(crate) fn wanted(&self) -> Wanted {
         self.wanted
     }

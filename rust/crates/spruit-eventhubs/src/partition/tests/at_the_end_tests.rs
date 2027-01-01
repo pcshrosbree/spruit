@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::joined_checkpoint_tests::{AFTER, AT, checkpoint, file, hidden, numbers, reads};
-use super::joined_number_tests::{ANSWER_TIME, SECOND, Stage, TIMES, without_a_time};
+use super::joined_number_tests::{ANSWER_TIME, SECOND, Stage, TIMES, without_a_time, written};
 use super::made_files::FileMaker;
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, Step};
@@ -21,7 +21,7 @@ use crate::live::tests::messages::{message, message_with, time_of};
 use crate::live::tests::stand_in::questions::{range, range_at};
 use crate::live::tests::strategies::Call;
 use crate::partition::FilesRead;
-use crate::partition::joined_read::{JoinedRead, JoinedReadError};
+use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError};
 use crate::partition::listed_file::Unavailable;
 use crate::partition::search::Start;
 use crate::question::PartitionRange;
@@ -128,19 +128,20 @@ async fn the_merge_time_goes_on_into_new_files() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_file_that_goes_past_the_found_event_ends_the_read() {
+async fn a_file_that_goes_past_the_found_event_brings_an_item() {
     let mut stage = behind_a_later_event();
     assert_eq!(stage.waits(5 * SECOND).await, "");
     stage.shelf.gets(with(&[6, 8]));
-    assert_eq!(stage.waits(SECOND).await, "6f would-miss");
+    let expected = "6f known-event-missing[6..8] 8f live-at-8 ";
+    assert_eq!(stage.waits(SECOND).await, expected);
 }
 
 /// The read knows of 7 from its start, and a check finds 8. A file has the one, and goes past the other.
 #[tokio::test(start_paused = true)]
 async fn the_event_of_a_check_is_remembered_beside_that_of_the_start() {
     for (last, expected) in [
-        (&[7, 9][..], "7f would-miss"),
-        (&[8, 9], "files-continuity-unproven[6..8] would-miss"),
+        (&[7, 9][..], "7f known-event-missing[7..9] 9f live-at-9 "),
+        (&[8, 9], "known-event-missing[6..8] 8f 9f live-at-9 "),
     ] {
         // The files don't hold the checkpoint's event. So the hub is looked at, and has 7 as its first one.
         let mut stage = reads(AFTER, [numbers(&[6])], [7, 9]);
@@ -153,12 +154,12 @@ async fn the_event_of_a_check_is_remembered_beside_that_of_the_start() {
     }
 }
 
-/// The time of the found event can't be used. Its number is enough to wait for it, and its own error comes if the files go past it.
+/// The time of the found event can't be used. Its number is enough to wait for it, and to say that it is missing.
 #[tokio::test(start_paused = true)]
 async fn a_found_event_without_a_usable_time_counts_by_its_number() {
     for (numbers_of_the_file, expected) in [
         (&[6, 7][..], "6f 7f live-at-7 8l "),
-        (&[6, 8], "6f hubs-event"),
+        (&[6, 8], "6f known-event-missing[6..8] 8f live-at-8 "),
     ] {
         let mut stage = behind_a_later_event();
         stage.hub.holds_another(7, without_a_time(7));
@@ -378,8 +379,11 @@ async fn a_hub_that_disagrees_is_asked_for_its_newest_event_behind_each_check() 
 async fn the_lowest_and_the_highest_event_that_checks_have_named_are_remembered() {
     let names = |newest| range_at(6, newest, time_of(newest));
     for (rest, expected) in [
-        (&[7, 8, 9, 10, 11, 13][..], "7f 8f 9f 10f 11f would-miss"),
-        (&[7, 8, 10], "7f 8f would-miss"),
+        (
+            &[7, 8, 9, 10, 11, 13][..],
+            "7f 8f 9f 10f 11f known-event-missing[11..13] 13f ",
+        ),
+        (&[7, 8, 10], "7f 8f known-event-missing[8..10] 10f "),
         (&[7, 8, 9, 10, 11, 12, 13], "7f 8f 9f 10f 11f 12f 13f "),
     ] {
         let mut stage = behind_a_quiet_hub();
@@ -410,9 +414,10 @@ async fn the_lowest_and_the_highest_event_that_checks_have_named_are_remembered(
         .waits(TIMES.waits.check_interval + ANSWER_TIME * 2)
         .await;
     assert_eq!(words, "");
+    stage.hub.has_given(10);
     stage.shelf.gets(with(&[6, 7, 8, 10]));
     let words = stage.waits(ANSWER_TIME * 2).await;
-    assert_eq!(words, "6f 7f 8f would-miss");
+    assert_eq!(words, "6f 7f 8f known-event-missing[8..10] 10f ");
 }
 
 /// Nothing of the hub's is remembered until a check finds the last event of the files, so the files may go past 7. But the hub is ahead.
@@ -634,7 +639,8 @@ async fn what_a_look_has_heard_counts_also_if_it_gave_nothing() {
     let mut stage = a_look_whose_link_asks(nine()).await;
     assert_eq!(stage.waits(SECOND).await, "");
     stage.shelf.gets(with(&[6, 7, 8, 10]));
-    assert_eq!(stage.waits(ANSWER_TIME * 2).await, "6f 7f 8f would-miss");
+    let expected = "6f 7f 8f known-event-missing[8..10] 10f ";
+    assert_eq!(stage.waits(ANSWER_TIME * 2).await, expected);
 
     // The same for the look at the start, since the files don't hold the checkpoint's event.
     let mut stage = its_link_asks(reads(AFTER, [numbers(&[6])], [7, 6]), nine()).await;
@@ -649,9 +655,11 @@ async fn what_a_look_has_heard_counts_also_if_it_gave_nothing() {
     stage
         .hub
         .is_told_to_say((0..20).map(|_| Err(NoRange::RightRefused)));
+    stage.hub.has_given(10);
     stage.shelf.gets(with(&[7, 8, 10]));
     let words = stage.waits(ANSWER_TIME * 2).await;
-    assert!(words.ends_with("6f 7f 8f would-miss"), "{words}");
+    let end = "6f 7f 8f known-event-missing[8..10] 10f ";
+    assert!(words.ends_with(end), "{words}");
 }
 
 /// The link of the look at the start names an event. One in front of the checkpoint's is none of the read. One in front of the files' first event is covered by the item.
@@ -675,6 +683,19 @@ async fn an_event_that_the_look_at_the_start_has_named_can_be_over_by_the_first_
         let words = stage.waits(ANSWER_TIME * 2).await;
         assert_eq!(words, expected, "{number}");
     }
+}
+
+/// The link of that look names another event under the number with which the files go on. The item in front of theirs says nothing of that one.
+#[tokio::test(start_paused = true)]
+async fn another_event_right_behind_the_item_of_the_start_has_its_own() {
+    let another = range_at(0, 6, time_of(6) + 1);
+    let mut stage = its_link_asks(reads(AFTER, [numbers(&[6])], [7, 6]), another).await;
+    stage
+        .hub
+        .is_told_to_say((0..20).map(|_| Err(NoRange::RightRefused)));
+    let words = stage.waits(ANSWER_TIME * 2).await;
+    let expected = "files-position-missing[5..6] known-event-missing[5..6] 6f ";
+    assert_eq!(words, expected);
 }
 
 #[tokio::test(start_paused = true)]
@@ -747,18 +768,14 @@ async fn a_hub_that_disagrees_is_no_longer_remembered() {
 
 /// The read knows of 8 from its start, and a check finds 7. The files go past both.
 #[tokio::test(start_paused = true)]
-async fn of_two_known_events_the_error_names_the_first() {
+async fn an_item_between_two_files_covers_each_known_event() {
     let mut stage = reads(AFTER, [numbers(&[6])], [8, 9]);
     has_the_item_and_an_event(&mut stage).await;
     stage.hub.finds_again(7, message(7));
     assert_eq!(stage.now().await, "");
     stage.shelf.gets(with(&[9]));
     let words = stage.waits(SECOND).await;
-    assert_eq!(words, "files-continuity-unproven[6..9] would-miss");
-    let Some(JoinedReadError::WouldMiss { missing, .. }) = &stage.error else {
-        panic!("{:?}", stage.error);
-    };
-    assert_eq!(missing.sequence_number, 7);
+    assert_eq!(words, "known-event-missing[6..9] 9f live-at-9 ");
 }
 
 /// The files hold no checkpoint's event, so an item comes before the first of their own.
@@ -785,4 +802,112 @@ async fn an_error_in_a_new_file_names_the_last_event_only_if_it_has_come_out() {
         };
         assert_eq!(error.last_sequence_number(), last);
     }
+}
+
+/// The hub has another event 5, and its answer of before that was found out names 7 and 9. Then it has the right 5 again. So what it had said counts for nothing, and the hub
+/// still holds 5 as it goes on with 8 (decision 0191, point 4).
+#[tokio::test(start_paused = true)]
+async fn what_a_hub_had_said_before_it_disagreed_is_forgotten() {
+    let mut stage = a_look_whose_link_asks(range_at(7, 9, time_of(9))).await;
+    let another = message_with(5, time_of(5) + 1, "secret");
+    stage.hub.finds_again(5, another);
+    let words = stage.waits(SECOND).await;
+    assert_eq!(words, "position-mismatch[5..-] ");
+    stage.hub.holds_another(5, message(5));
+    stage.hub.gets(8, message(8));
+    assert_eq!(stage.waits(TIMES.waits.check_interval).await, "8l ");
+}
+
+/// The same for what it says until it agrees again. Capture seems to have stalled, so the read opens the hub at 5 and asks it as nothing comes. Then the right 5 comes.
+#[tokio::test(start_paused = true)]
+async fn what_a_hub_says_until_it_agrees_again_is_forgotten() {
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
+    let another = message_with(5, time_of(5) + 1, "secret");
+    stage.hub.holds_another(5, another);
+    assert_eq!(stage.now().await, "position-mismatch[5..-] ");
+    stage.hub.gets(8, message(8));
+    stage.hub.removes_up_to(8);
+    while !stage.read.decides_a_switch() {
+        assert_eq!(stage.waits(SECOND).await, "");
+        assert!(stage.hub.openings() < 20, "no switch has begun");
+    }
+    stage.hub.is_told_to_say([range_at(7, 8, time_of(8))]);
+    assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, "");
+    assert_eq!(stage.hub.has_left_to_say(), 0);
+    stage.hub.finds_again(5, message(5));
+    assert_eq!(stage.now().await, "");
+    assert!(!stage.read.decides_a_switch(), "the read is live");
+    stage.hub.gets(9, message(9));
+    assert_eq!(stage.now().await, "9l ");
+}
+
+/// Two events that the read knows of are missing in one block. Each has its item, and every event of the block comes out once, with its own merge time.
+#[tokio::test(start_paused = true)]
+async fn a_block_can_hold_more_than_one_item() {
+    let mut stage = names_six_and_nine().await;
+    stage.shelf.gets(with(&[7, 8, 10, 11]));
+    let mut words = String::new();
+    let mut times = Vec::new();
+    while words.matches('f').count() < 4 {
+        let item = tokio::time::timeout(ANSWER_TIME, stage.read.next()).await;
+        let item = item.unwrap().unwrap().unwrap();
+        if let JoinedItem::Events { events, .. } = &item {
+            times.extend(events.events().map(|event| event.merge_time()));
+        }
+        written(&item, &mut words);
+    }
+    assert_eq!(
+        words,
+        "known-event-missing[5..7] 7f 8f known-event-missing[8..10] 10f 11f "
+    );
+    let expected = [7, 8, 10, 11].map(|number| crate::Timestamp::new(time_of(number)));
+    assert_eq!(times, expected);
+}
+
+/// The hub has only named another 8 than the one with which the next file begins. The item between the two files doesn't cover that, unless it tells of a known event itself.
+#[tokio::test(start_paused = true)]
+async fn another_event_right_behind_a_break_between_two_files() {
+    let another = || range_at(5, 8, time_of(8) + 1);
+    for (first, expected) in [
+        (
+            another(),
+            "files-continuity-unproven[5..8] known-event-missing[5..8] 8f ",
+        ),
+        (range_at(5, 6, time_of(6)), "known-event-missing[5..8] 8f "),
+    ] {
+        let mut stage = behind_a_quiet_hub();
+        stage.hub.is_told_to_say([first, another()]);
+        let time = TIMES.waits.check_interval + ANSWER_TIME * 2;
+        assert_eq!(stage.waits(time).await, "");
+        assert_eq!(stage.hub.has_left_to_say(), 0);
+        stage.hub.has_given(11);
+        stage.shelf.gets(with(&[8]));
+        assert_eq!(stage.waits(ANSWER_TIME).await, expected);
+    }
+}
+
+/// The hub has named 6 and then 9, and holds nothing. Its last event is 11 by now.
+async fn names_six_and_nine() -> Stage {
+    let mut stage = behind_a_quiet_hub();
+    stage.hub.is_told_to_say([range_at(5, 6, time_of(6))]);
+    stage.hub.has_had(9, &message(9));
+    let time = TIMES.waits.check_interval + ANSWER_TIME * 2;
+    assert_eq!(stage.waits(time).await, "");
+    assert!(stage.hub.questions() >= 2);
+    stage.hub.has_given(11);
+    stage
+}
+
+/// The hub has only named 6, and a file has another event under that number. It isn't the one that the hub had.
+#[tokio::test(start_paused = true)]
+async fn another_event_of_a_file_under_a_named_number_brings_an_item() {
+    let mut stage = names_six_and_nine().await;
+    let events = [6, 7, 8, 9].map(|number| {
+        let time = time_of(number) + i64::from(number == 6);
+        json!([number, time, number.to_string()])
+    });
+    let file = json!({ "blocks": [events], "fault": null });
+    stage.shelf.gets(made(&file));
+    let words = stage.waits(ANSWER_TIME).await;
+    assert_eq!(words, "known-event-missing[5..6] 6f 7f 8f 9f ");
 }

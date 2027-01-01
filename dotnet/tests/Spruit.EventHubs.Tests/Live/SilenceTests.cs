@@ -1449,6 +1449,93 @@ public sealed class SilenceTests
         reader.Close();
     }
 
+    /// <summary>In a silence before the first event, the hub names 8. Then it gives 6 and 9, and says that nothing has gone. The name from before the first event tells of the loss, wherever the read starts.</summary>
+    [Theory]
+    [InlineData("earliest")]
+    [InlineData("newest")]
+    [InlineData("at a number")]
+    public async Task Read_AnAnswerBeforeTheFirstEventHasNamedALaterOne_CountsAtTheJump(string start)
+    {
+        HubReader reader;
+        Task<PartitionItem> reading;
+        if (start is "earliest")
+        {
+            reader = Reader();
+            reading = ReadAsync(reader);
+            await FallSilentAsync();
+        }
+        else
+        {
+            (reader, reading) = await SilentAtTheStartAsync(
+                start is "newest" ? new Start.Newest() : new Start.AtNumber(6)
+            );
+        }
+        HubNames(newest: 8);
+        await UntilAsync(() => _hub.Openings == 2);
+        HubNames(newest: 9);
+        _hub.Give(Message(6), Message(9));
+
+        await ShouldGiveAsync(reader, reading, 6);
+        await ShouldReportAsync(
+            reader,
+            ReadAsync(reader),
+            new Gap(GapReason.LivePositionMissing, Position(6), Position(9))
+        );
+        await ShouldGiveAsync(reader, ReadAsync(reader), 9);
+
+        reader.Close();
+    }
+
+    /// <summary>
+    /// The read goes on behind 4. The hub names an 8, and then its first event is another 8. Behind a checkpoint's event each name counts, so the first 8 is still known. Without such an event, the read would begin with the
+    /// 8 that came, and nothing up to that would count.
+    /// </summary>
+    [Fact]
+    public async Task Read_BehindACheckpointTheFirstEventHasTheNumberOfANamedOne_RemembersTheNamedOne()
+    {
+        HubReader reader = Reader(After(4));
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(newest: 8, milliseconds: 1);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(8));
+
+        await ShouldReportAsync(reader, reading, new Gap(GapReason.LivePositionMissing, Position(4), Position(8)));
+        await ShouldGiveAsync(reader, ReadAsync(reader), 8);
+
+        reader.Remembered.IsDueBefore(Position(8)).ShouldBeTrue();
+        reader.Remembered.IsDueBefore(Position(8, milliseconds: 1)).ShouldBeFalse();
+        reader.Close();
+    }
+
+    /// <summary>
+    /// A read from the earliest event on. In one silence, the hub names 0 and 8, and in the next one 0 and 12. Then it gives 6 and 9. The 0 is from before the first event, so it takes no place, and the read knows of 8.
+    /// </summary>
+    [Fact]
+    public async Task Read_TwoAnswersBeforeTheEarliestEvent_TheLowerNameStaysKnown()
+    {
+        HubReader reader = Reader();
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(newest: 8);
+        await LookInVainAsync(openings: 2);
+        await UntilAsync(() => _clock.Waiting == 1);
+        _clock.Advance(s_silence);
+        await AskedAsync(2);
+        HubNames(newest: 12);
+        await UntilAsync(() => _hub.Openings == 3);
+        HubNames(newest: 12);
+        _hub.Give(Message(6), Message(9));
+
+        await ShouldGiveAsync(reader, reading, 6);
+        await ShouldReportAsync(
+            reader,
+            ReadAsync(reader),
+            new Gap(GapReason.LivePositionMissing, Position(6), Position(9))
+        );
+        reader.Close();
+    }
+
     /// <summary>Nothing from the start on has come yet. The read waits, and a break doesn't change that.</summary>
     [Theory]
     [InlineData(5L)]

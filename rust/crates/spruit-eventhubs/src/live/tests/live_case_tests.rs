@@ -30,8 +30,13 @@ use crate::partition::resume::Side;
 use crate::partition::tests::moment;
 
 /// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
-const TIMED: [(&str, usize, usize); 10] = [
+const TIMED: [(&str, usize, usize); 11] = [
     ("a-quiet-partition", 0, 2),
+    (
+        "a-slow-hub-loses-an-event-that-an-early-answer-has-named",
+        2,
+        3,
+    ),
     ("at-a-time-and-earlier-events-go", 0, 3),
     ("at-a-time-and-everything-goes", 1, 2),
     ("everything-goes-and-nothing-follows", 1, 2),
@@ -131,6 +136,8 @@ impl Hub {
             (hub.stand_in).had_offset(number, event["offset"].as_str().unwrap_or_default());
         }
         let state = &asked["hub"];
+        hub.stand_in
+            .brings(state.get("brings").and_then(Value::as_i64));
         if let Some(held) = state["holds"].as_array() {
             let [oldest, newest] = [&held[0], &held[1]].map(|number| number.as_i64().unwrap());
             hub.to_come.retain(|(number, _)| *number >= oldest);
@@ -171,13 +178,18 @@ impl Hub {
             }
             return;
         }
-        let known = ["arrives", "ages_out"];
+        let known = ["arrives", "ages_out", "loses", "brings"];
         assert!(parts.keys().all(|kind| known.contains(&&**kind)), "{step}");
-        let [arrives, ages_out] =
+        let [arrives, ages_out, loses, brings] =
             known.map(|kind| parts.get(kind).map(|number| number.as_i64().unwrap()));
         self.stand_in.falls_silent();
+        assert!(arrives.is_some() || loses.or(brings).is_none(), "{step}");
         if let Some(number) = arrives {
+            self.stand_in.brings(brings);
             self.arrives(number);
+        }
+        if let Some(number) = loses {
+            self.stand_in.loses(number);
         }
         if let Some(number) = ages_out {
             self.stand_in.removes_up_to(number);
@@ -373,5 +385,5 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
         played += 1;
     }
     // So that cases cannot get lost.
-    assert!(played >= 84, "{played}");
+    assert!(played >= 86, "{played}");
 }

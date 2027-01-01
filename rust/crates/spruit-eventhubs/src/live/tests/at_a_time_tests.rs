@@ -440,11 +440,11 @@ async fn an_event_that_was_looked_for_before_can_be_less_than_what_is_known() {
     assert_eq!(stage.places().last(), Some(&8));
 }
 
-/// An answer names 7 with another time, and the look brings the 7 that was known. For the start, the answer counts for nothing. But its oldest number still counts at a
-/// jump behind the first event, as that of every answer does (decision 0163, point 2).
+/// An answer names 7 with another time, and the look brings the 7 that was known. So the answer counts for nothing: not for the start, and neither its oldest number nor its
+/// event at a jump behind that (decision 0191, point 4).
 #[tokio::test(start_paused = true)]
-async fn a_refuted_answer_still_counts_at_a_later_jump() {
-    for (oldest, expected) in [(5, "3 live-position-missing[3..6] 6 7 "), (0, "3 6 7 ")] {
+async fn a_refuted_answer_counts_for_nothing_at_a_later_jump() {
+    for oldest in [5, 0] {
         let mut stage = Stage::at_a_time(3, 0, 2);
         stage.hub.has_had(7, &message(7));
         stage.says([names(0, 7)]);
@@ -454,7 +454,7 @@ async fn a_refuted_answer_still_counts_at_a_later_jump() {
             stage.hub.finds_again(number, message(number));
         }
         stage.says([range_at(oldest, 7, time_of(7) + 1)]);
-        assert_eq!(stage.waits(SILENCE).await, expected);
+        assert_eq!(stage.waits(SILENCE).await, "3 6 7 ");
         assert_eq!(stage.places(), [time_of(2), 7, time_of(2)]);
     }
 }
@@ -626,5 +626,89 @@ async fn a_panic_of_the_strategy_at_either_question_ends_the_read() {
         gets(&stage.hub, [7]);
         let words = stage.waits(Duration::ZERO).await;
         assert_eq!(words, "the program's own retry strategy panicked");
+    }
+}
+
+/// The hub's clock had gone back: its 6 is from just before the time, and 5 is of the time. So 6 belongs to the read once 5 is its first event, and then the hub has lost it
+/// (decision 0191, point 2). If the hub has only named it, it counts as every named event does.
+#[tokio::test(start_paused = true)]
+async fn an_event_from_just_before_the_time_can_still_be_missing_behind_the_first_one() {
+    // A receiver has given it.
+    let mut stage = ahead();
+    assert_eq!(stage.now().await, "");
+    stage.hub.gets(6, just_before(6));
+    assert_eq!(stage.now().await, "");
+    stage.breaks();
+    stage.hub.removes_up_to(6);
+    stage.hub.finds_again(5, message(5));
+    assert_eq!(stage.now().await, "5 ");
+    gets(&stage.hub, [7]);
+    assert_eq!(stage.now().await, "known-event-missing[5..7] 7 ");
+
+    // It comes after all.
+    let mut stage = ahead();
+    assert_eq!(stage.now().await, "");
+    stage.hub.gets(6, just_before(6));
+    assert_eq!(stage.now().await, "");
+    stage.breaks();
+    stage.hub.finds_again(5, message(5));
+    assert_eq!(stage.now().await, "5 6 ");
+    gets(&stage.hub, [7]);
+    assert_eq!(stage.now().await, "7 ");
+
+    // An answer has named it.
+    let mut stage = ahead();
+    stage.hub.has_had(6, &just_before(6));
+    assert_eq!(stage.now().await, "");
+    stage.hub.finds_again(5, message(5));
+    assert_eq!(stage.now().await, "5 ");
+    gets(&stage.hub, [7]);
+    assert_eq!(stage.now().await, "live-position-missing[5..7] 7 ");
+}
+
+/// Of the events from just before the time that the hub has given, only the newest one counts. One that it has only named pushes that one out of no place.
+#[tokio::test(start_paused = true)]
+async fn the_newest_event_that_was_given_from_just_before_the_time_counts() {
+    let goes_on_with = |stage: &Stage, first: i64| {
+        stage.breaks();
+        stage.hub.removes_up_to(8);
+        if first < 5 {
+            stage.hub.finds_again(first, just_before(first));
+        }
+        stage.hub.finds_again(5, message(5));
+    };
+    // Also if its offset can't be used.
+    let mut no_offset = just_before(6);
+    let mut names = no_offset.array_windows::<12>();
+    let at = names.position(|name| name == b"x-opt-offset");
+    no_offset[at.unwrap()] = b'y';
+    for (six, first) in [(just_before(6), 5), (no_offset, 5), (just_before(6), 4)] {
+        let mut stage = ahead();
+        assert_eq!(stage.now().await, "");
+        stage.hub.gets(6, six);
+        assert_eq!(stage.now().await, "");
+        goes_on_with(&stage, first);
+        assert_eq!(stage.now().await, "5 ", "{first}");
+        gets(&stage.hub, [9]);
+        let words = stage.now().await;
+        assert_eq!(words, "known-event-missing[5..9] 9 ", "{first}");
+    }
+
+    // The hub has given 6, and then named 7. It gives 7 behind 5, so only 6 is missing. If 6 is more than ten seconds older than 5, it is from another history.
+    let old = |by: i64| message_with(6, time_of(5) - by, "6");
+    for (six, expected) in [
+        (just_before(6), "5 known-event-missing[5..7] 7 "),
+        (old(10_000), "5 known-event-missing[5..7] 7 "),
+        (old(10_001), "5 7 "),
+    ] {
+        let mut stage = ahead();
+        assert_eq!(stage.now().await, "");
+        stage.hub.gets(6, six);
+        assert_eq!(stage.now().await, "");
+        stage.hub.has_had(7, &just_before(7));
+        assert_eq!(stage.waits(SILENCE).await, "");
+        goes_on_with(&stage, 5);
+        stage.hub.finds_again(7, just_before(7));
+        assert_eq!(stage.now().await, expected);
     }
 }

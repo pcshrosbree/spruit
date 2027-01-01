@@ -1,0 +1,18 @@
+{
+  "about": "The read is live first, and Capture has written nothing yet. At the step from 1 to 3, the hub names 6 as its newest event, and at the step from 3 to 5 it names 9. Then Capture writes a file with 5 alone. The hub loses event 6 alone, and goes on with 7. So the read has lost its place. The files hold 5, and the read goes there and waits for the next one. None comes, and the silence time of the files runs out. The hub still has 5, so the read goes live again. It gets 7 once more. By now, the read has been in the files since the hub named 6. So a gap item comes, and not another way back.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18"],
+  "wrong_reader": [
+    "Goes to and fro between the hub and the files without end",
+    "Goes from 5 to 7 without a gap item once the read is live again",
+    "Gives the reason live-position-missing",
+    "Gives two gap items for event 6"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": [],
+  "hub": {"holds": [1, 1], "last_given": 1},
+  "steps": [{"arrives": 6, "brings": 3}, {"arrives": 9, "brings": 5}, {"file_comes": "blobs/1.avro"}, {"arrives": 9, "loses": 6}, {"time_runs_out": "silence-of-the-files"}],
+  "lines_at_rest": [1, 2, 3, 3, 4, 8]
+}

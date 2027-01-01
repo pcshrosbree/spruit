@@ -71,6 +71,16 @@ public sealed class SwitchAfterStallTests
         });
 
     /// <summary>The read has no item yet, and has not failed either. If it has, that comes out here, and no test waits for it in vain.</summary>
+    private static Task<bool> PassStepAsync(Stage stage, Func<bool> isOver) =>
+        SwitchCaseTests.PassStepAsync(
+            stage.Hub,
+            stage.Clock,
+            () => stage.Listings,
+            isOver,
+            s_step,
+            (stage.Times ?? StoredPartition.Wait).BetweenLists
+        );
+
     private static async Task ShouldGoOnAsync(PartitionReader reader, Task<PartitionItem> asked)
     {
         if (asked.IsCompleted)
@@ -246,18 +256,18 @@ public sealed class SwitchAfterStallTests
         await stage.PlayAsync(async reader =>
         {
             Task<PartitionItem> asked = reader.ReadAsync().AsTask();
+            await SignInStage.UntilAsync(() =>
+                SwitchCaseTests.WaitsInTheFiles(stage.Clock) || stage.Hub.OpenCalls == 1 || asked.IsCompleted
+            );
             for (int steps = 0; !HasAsked(stage, 1); steps++)
             {
                 steps.ShouldBeLessThan(400, "the switch never asks");
-                await SignInStage.UntilAsync(() =>
-                    SwitchCaseTests.WaitsInTheFiles(stage.Clock) || stage.Hub.OpenCalls == 1 || asked.IsCompleted
-                );
                 await ShouldGoOnAsync(reader, asked);
                 if (steps == 4)
                 {
                     stage.Hub.Partition().ArriveAndAgeOut(6, Held(5), Held(6));
                 }
-                stage.Clock.Advance(s_step);
+                await PassStepAsync(stage, () => HasAsked(stage, 1) || asked.IsCompleted);
             }
 
             stage.Comes(sketch);
@@ -270,8 +280,9 @@ public sealed class SwitchAfterStallTests
 
             if (later > 0)
             {
-                (await asked).ShouldBe(PartitionItem.Failed);
-                (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(new EventPosition(named, newest.Time));
+                (await asked).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+                reader.Gap.ShouldBe(new Gap(GapReason.KnownEventMissing, Position(2), Position(3)));
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 3, 4, 5, 6);
                 return;
             }
             if (named > 2)
@@ -379,11 +390,6 @@ public sealed class SwitchAfterStallTests
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
             reader.Events.Count.ShouldBe(4);
 
-            if (isInOneFile)
-            {
-                (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(7));
-                return;
-            }
             await ShouldSayAsync(reader, GapReason.KnownEventMissing, last: 6, next: 8);
             await ShouldGiveAsync(reader, ReadOrigin.Files, 8, 9);
         });
@@ -563,14 +569,37 @@ public sealed class SwitchAfterStallTests
         });
     }
 
+    /// <summary>The files have stalled, and the hub goes on with an event whose time or offset can't be used. No file has come that could have it. So it is due now, and its error ends the read.</summary>
+    [Theory]
+    [InlineData(UnusableFirstEventTests.Lack.Time)]
+    [InlineData(UnusableFirstEventTests.Lack.Offset)]
+    public async Task ReadAsync_TheHubGoesOnWithAnEventThatCannotBeUsedAfterAStall_EndsWithItsError(
+        UnusableFirstEventTests.Lack lack
+    )
+    {
+        Stage stage = Stalled(BackToFilesTests.Names(6));
+        await WhileItWaitsAsync(stage, async (reader, asked) =>
+        {
+            await PassUntilAsync(stage, asked, () => HasAsked(stage, 1));
+            stage.Hub.Partition().Arrive(UnusableFirstEventTests.Lacking(lack, 7));
+
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+            (reader.Failure?.Hub?.Error?.SequenceNumber).ShouldBe(7);
+        });
+    }
+
     /// <summary>While the files are listed, the hub's answer comes, or its event. The list has a file that lacks it. So the switch ends, and the read has to know of it all the same.</summary>
     [Theory]
     [InlineData(false, "3 4 5 7", 6)]
     [InlineData(true, "3 4 5 6 8", 7)]
+    // Without a time or an offset that can be used, it is known by its number.
+    [InlineData(true, "3 4 5 6 8", 7, UnusableFirstEventTests.Lack.Time)]
+    [InlineData(true, "3 4 5 6 8", 7, UnusableFirstEventTests.Lack.Offset)]
     public async Task ReadAsync_TheHubShowsAnEventWhileTheFilesAreListed_IsNotPassedInSilence(
         bool isBrought,
         string sketch,
-        long shown
+        long shown,
+        UnusableFirstEventTests.Lack? lack = null
     )
     {
         Stage stage = Stalled();
@@ -585,7 +614,9 @@ public sealed class SwitchAfterStallTests
                     hasShown = true;
                     if (isBrought)
                     {
-                        stage.Hub.Partition().Arrive(Held(shown));
+                        stage
+                            .Hub.Partition()
+                            .Arrive(lack is { } what ? UnusableFirstEventTests.Lacking(what, shown) : Held(shown));
                     }
                     else
                     {
@@ -596,8 +627,9 @@ public sealed class SwitchAfterStallTests
             };
             await PartitionOpenAgainTests.PassTimersAsync(stage.Clock, () => asked.IsCompleted);
 
-            (await asked).ShouldBe(PartitionItem.Failed);
-            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(shown));
+            (await asked).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
+            reader.Events[^1].SequenceNumber.ShouldBe(shown - 1);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: shown - 1, shown + 1);
         });
     }
 
@@ -711,8 +743,9 @@ public sealed class SwitchAfterStallTests
             stage.Comes("3 4 5 7");
             await PartitionOpenAgainTests.PassTimersAsync(stage.Clock, () => asked.IsCompleted);
 
-            (await asked).ShouldBe(PartitionItem.Failed);
-            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(6));
+            (await asked).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
+            reader.Events.Count.ShouldBe(3);
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 5, 7);
         });
     }
 
@@ -733,7 +766,12 @@ public sealed class SwitchAfterStallTests
             stage.Hub.Partition().ArriveAndAgeOut(7);
 
             asked = reader.ReadAsync().AsTask();
-            await PartitionOpenAgainTests.PassTimersAsync(stage.Clock, () => asked.IsCompleted);
+            await SignInStage.UntilAsync(() => SwitchCaseTests.WaitsInTheFiles(stage.Clock) || asked.IsCompleted);
+            for (int steps = 0; !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(400, "the read never goes to the hub");
+                await PassStepAsync(stage, () => asked.IsCompleted);
+            }
             (await asked).ShouldBe(PartitionItem.ModeChange, $"{reader.Failure}");
             await ShouldSayAsync(reader, GapReason.LivePositionMissing, last: 6, next: null);
             stage.Hub.Partition().Arrive(Held(10));
@@ -743,7 +781,7 @@ public sealed class SwitchAfterStallTests
 
     /// <summary>The hub has only named 6 when a file ends the switch. It is remembered beside the 4 that the check had found, so the file must not go past it.</summary>
     [Fact]
-    public async Task ReadAsync_AFileEndsTheSwitchAndLacksTheNamedEvent_EndsWithAnError()
+    public async Task ReadAsync_AFileEndsTheSwitchAndLacksTheNamedEvent_SaysSo()
     {
         Stage stage = Stalled(BackToFilesTests.Names(6));
         await WhileItWaitsAsync(stage, async (reader, asked) =>
@@ -758,7 +796,7 @@ public sealed class SwitchAfterStallTests
 
             (await asked).ShouldBe(PartitionItem.Events, $"{reader.Failure}");
             reader.Events.Count.ShouldBe(3);
-            (await ShouldFailAsync(reader)).Missed.ShouldBe(Position(6));
+            await ShouldTellAsync(reader, ReadOrigin.Files, last: 5, 7);
         });
     }
 

@@ -586,7 +586,7 @@ public sealed class LostPlaceTests
     public async Task Read_AnEventIsKnownFromTheFiles_IsReportedAllTheSame(long known)
     {
         HubReader reader = await BrokenBehindFiveAsync();
-        reader.KnownAhead = Position(known, 0);
+        reader.Remembered.InFiles(new KnownEvent(Position(known, 0)));
         _hub.Give(Message(8));
 
         await ShouldReportAsync(reader, Lost(5, 8));

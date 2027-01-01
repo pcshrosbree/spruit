@@ -1090,11 +1090,10 @@ public sealed class StartAtTimeTests
     }
 
     /// <summary>
-    /// That is so for the start alone. The hub gives 6 behind 3, and each earlier answer counts at such a jump (decision 0163), the refuted one too. It had named 5 as the oldest number. So an item comes, though
-    /// nothing has gone.
+    /// That is so for the jumps too. The hub gives 6 behind 3. The refuted answer had named 5 as the oldest number, and it counts for nothing (decision 0191, point 4). By the others, nothing has gone. So no item comes.
     /// </summary>
     [Fact]
-    public async Task Read_AJumpBehindTheStart_TheRefutedAnswerCounts()
+    public async Task Read_AJumpBehindTheStart_TheRefutedAnswerDoesNotCount()
     {
         HubReader reader = Reader();
         HubNames(1, 7, second: 12);
@@ -1111,34 +1110,18 @@ public sealed class StartAtTimeTests
         HubNames(1, 7, second: 12);
         _hub.Give(Message(6, 11.5));
 
-        await ShouldReportAsync(reader, new Gap(GapReason.LivePositionMissing, At(3, 11), At(6, 11.5)));
         await ShouldGiveAsync(reader, 6);
         _question.Asked.ShouldBe(4);
-        reader.Named.Oldest.ShouldBe(5, "it counts for the next reader of the same read too");
+        reader.Named.Oldest.ShouldBe(1, "it doesn't count for the next reader of the same read either");
         reader.Named.FromStart.ShouldBeNull("what counts for the start alone goes no further");
         reader.Close();
     }
 
-    /// <summary>
-    /// The hub names 7 with another time, and the look brings the 7 that was known. So the wrong one was never there. If the read loses its place later, its caller must not remember that one, but the known one.
-    /// </summary>
-    [Fact]
-    public async Task NamedBehind_ALookHasRefutedTheAnswer_IsTheKnownEvent()
+    /// <summary>It is remembered with this very time, and nothing in front of it is.</summary>
+    private static void ShouldBeTheLowest(HubReader reader, EventPosition known)
     {
-        HubReader reader = Reader();
-        HubNames(1, 7, second: 12);
-        Task<PartitionItem> reading = ReadAsync(reader);
-        await FallSilentAsync();
-        HubNames(5, 7, second: 9);
-        await UntilAsync(() => _hub.Openings == 2);
-        _hub.Give(Message(7, 12));
-        await UntilAsync(() => _hub.Openings == 3);
-        HubNames(1, 8, second: 13);
-        _hub.Give(Message(3, 11));
-        await ShouldGiveAsync(reader, reading, 3);
-
-        reader.NamedBehind(3).Lowest.ShouldBe(At(7, 12));
-        reader.Close();
+        reader.Remembered.IsDueBefore(known).ShouldBeFalse();
+        reader.Remembered.IsDueBefore(known with { EnqueuedTime = known.EnqueuedTime.AddMinutes(1) }).ShouldBeTrue();
     }
 
     /// <summary>
@@ -1146,7 +1129,7 @@ public sealed class StartAtTimeTests
     /// answer has named.
     /// </summary>
     [Fact]
-    public async Task NamedBehind_ALookHasRefutedTheFirstAnswerWithThatNumber_IsTheKnownEvent()
+    public async Task Read_ALookHasRefutedTheFirstAnswerWithThatNumber_RemembersTheKnownEvent()
     {
         HubReader reader = Reader();
         HubNames(45, 46, second: 11);
@@ -1164,7 +1147,51 @@ public sealed class StartAtTimeTests
         _hub.Give(Message(45, 10.5));
         await ShouldGiveAsync(reader, reading, 45);
 
-        reader.NamedBehind(46).Lowest.ShouldBe(At(47, 12));
+        reader.Remembered.Heard(46);
+        ShouldBeTheLowest(reader, At(47, 12));
+        reader.Close();
+    }
+
+    /// <summary>
+    /// A read of the hub alone. It names 7, and after a silence 9. Then it gives 5, 6 and 8. Its oldest number, 1, is from before the stream. That takes no place beside 9, so the read knows of 7 at the jump.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_TheHubNamesTwoEventsBeforeItGivesTheFirstOne_RemembersTheLowerOne(bool showsTheLoss)
+    {
+        HubReader reader = Reader();
+        HubNames(1, 7, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(1, 9, second: 14);
+        await UntilAsync(() => _hub.Openings == 2);
+        HubNames(1, 9, second: 14);
+        HubNames(showsTheLoss ? 8 : 1, 9, second: 14);
+        _hub.Give(Message(5, 10.5), Message(6, 11), Message(8, 13));
+        await ShouldGiveAsync(reader, reading, 5, 6);
+
+        await ShouldReportAsync(reader, new Gap(GapReason.LivePositionMissing, At(6, 11), At(8, 13)));
+        reader.Close();
+    }
+
+    /// <summary>The files' first event is 20, and that of the hub is 25. So the stream begins with 20, and has to come to the 22 that the hub had named.</summary>
+    [Fact]
+    public async Task Read_TheCallersFirstEventLiesInFrontOfTheHubs_RemembersWhatLiesBetween()
+    {
+        HubReader reader = Reader();
+        reader.Join(before: null, first: 20);
+        HubNames(1, 22, second: 12);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Openings == 1);
+        HubNames(1, 25, second: 14);
+        _hub.Give(Message(25, 14));
+        await ShouldReportAsync(reader, reading, Gone(place: 1, next: 25, second: 14));
+        await ShouldGiveAsync(reader, 25);
+
+        reader.HandOverNames(last: null);
+
+        ShouldBeTheLowest(reader, At(22, 12));
         reader.Close();
     }
 

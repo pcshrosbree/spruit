@@ -32,6 +32,9 @@ internal sealed class HubStandIn : IHubConnector, IHubQuestion
 
     public HubStandIn() => Current = NewConnection();
 
+    /// <summary>Runs as somebody opens a receiver, on the same thread. Nobody else can open one meanwhile.</summary>
+    public Action? OnOpen { get; set; }
+
     /// <summary>One lock for everything, so that each thing that happens is over before the next one begins.</summary>
     public Lock Sync { get; } = new();
 
@@ -121,6 +124,7 @@ internal sealed class HubStandIn : IHubConnector, IHubQuestion
                 throw new InvalidOperationException("With such limits nothing could ever come.");
             }
             _openings.Add(request);
+            OnOpen?.Invoke();
             if (stop.IsCancellationRequested)
             {
                 return Task.FromResult(new HubOpening(new HubEnding(HubEndingKind.GivenUp, HubStep.Name)));
@@ -235,6 +239,12 @@ internal sealed class StandInPartition(HubStandIn hub)
     private readonly List<HeldEvent> _events = [];
     private int _oldest;
 
+    /// <summary>The places of events that the hub has lost by themselves, while it holds older ones.</summary>
+    private readonly HashSet<int> _lost = [];
+
+    /// <summary>No receiver gets an event above this number yet, although the hub holds it and names it. Null if there is no such limit.</summary>
+    public long? Brings { private get; set; }
+
     /// <summary>Those that the hub has open.</summary>
     internal List<StandInReceiver> Receivers { get; } = [];
 
@@ -246,7 +256,7 @@ internal sealed class StandInPartition(HubStandIn hub)
         _events.Count == 0
             ? null
             : new PartitionRange(
-                _events[Math.Min(_oldest, _events.Count - 1)].Number,
+                _events[Math.Min(PastLost(_oldest), _events.Count - 1)].Number,
                 LastGiven,
                 _events[^1].Offset,
                 _events[^1].Time
@@ -261,7 +271,36 @@ internal sealed class StandInPartition(HubStandIn hub)
     /// </summary>
     public void ArriveAndAgeOut(long gone, params ReadOnlySpan<HeldEvent> events) => Arrive(gone, events);
 
-    private void Arrive(long gone, ReadOnlySpan<HeldEvent> events)
+    /// <summary>A step of a shared case: events come, then the hub removes or loses some, and then another limit holds for what it brings. All that happens before a receiver gives anything.</summary>
+    /// <param name="gone">It removes its oldest events up to this number. -1 for none.</param>
+    /// <param name="lost">It loses this one, and keeps those before it. Null for none.</param>
+    /// <param name="brings">The new limit. Null for none.</param>
+    /// <param name="events">They come.</param>
+    public void Step(long gone, long? lost, long? brings, params ReadOnlySpan<HeldEvent> events) =>
+        Arrive(gone, events, () =>
+        {
+            Brings = brings;
+            if (lost is { } number)
+            {
+                int place = _events.FindIndex(one => one.Number == number);
+                if (place < 0 || place == _events.Count - 1)
+                {
+                    throw new InvalidOperationException("It is an event that the hub had, and never the newest one.");
+                }
+                _lost.Add(place);
+            }
+        });
+
+    private int PastLost(int index)
+    {
+        while (_lost.Contains(index))
+        {
+            index++;
+        }
+        return index;
+    }
+
+    private void Arrive(long gone, ReadOnlySpan<HeldEvent> events, Action? meanwhile = null)
     {
         lock (hub.Sync)
         {
@@ -279,6 +318,7 @@ internal sealed class StandInPartition(HubStandIn hub)
                 AgeOut(gone);
                 Receivers.ForEach(receiver => receiver.PassOver(_oldest));
             }
+            meanwhile?.Invoke();
             foreach (StandInReceiver receiver in Receivers)
             {
                 receiver.Move();
@@ -310,17 +350,18 @@ internal sealed class StandInPartition(HubStandIn hub)
         }
     }
 
-    /// <summary>The event at this index, or null if there is none yet.</summary>
+    /// <summary>The event at this index, or null if there is none yet. If the hub has lost that one, the index moves on.</summary>
     /// <exception cref="InvalidOperationException">It has gone before the receiver could take it in.</exception>
-    internal HeldEvent? Get(int index)
+    internal HeldEvent? Get(ref int index)
     {
+        index = PastLost(index);
         if (index < _oldest)
         {
             throw new InvalidOperationException(
                 "No run shows what an open receiver gets when its next event ages out."
             );
         }
-        return index < _events.Count ? _events[index] : null;
+        return index < _events.Count && !(_events[index].Number > Brings) ? _events[index] : null;
     }
 
     internal HubOpening Open(ReceiverRequest request, StandInConnection connection)
@@ -522,7 +563,7 @@ internal sealed class StandInReceiver(
             && !_isClosed
             && _waiting.Count < request.Limits.Messages
             && _waitingBytes < request.Limits.Bytes
-            && partition.Get(_next) is { } one
+            && partition.Get(ref _next) is { } one
         )
         {
             _next++;

@@ -234,7 +234,7 @@ const GONE: &str = "live-position-missing[5..-] ";
 /// Only a later event shows that the hub is ahead, and so that Capture may have stalled. Any other answer leaves the read where it is (decision 0166, points 4 and 7).
 #[tokio::test(start_paused = true)]
 async fn only_a_later_event_leads_away_from_files_that_have_been_silent() {
-    let newest = |number, time| range_at(6, number, time);
+    let newest = |number: i64, time| range_at(number.min(6), number, time);
     for (answer, expected) in [
         // The hub has had them, and has removed them.
         (newest(9, time_of(9)), GONE),
@@ -379,18 +379,19 @@ async fn a_file_that_ends_every_read_from_a_checkpoint_does_so_without_the_hub()
 /// If the hub skips the number of the files' next event, it still says that it has removed nothing there.
 #[tokio::test(start_paused = true)]
 async fn the_next_event_of_the_files_is_remembered_in_the_hub() {
+    const MISSED: &str = "known-event-missing[5..7] 7l 8l ";
     let six = |time: i64, offset: Value| vec![file(&[json!([6, time, offset])])];
     let old = time_of(5) - TEN_SECONDS - 1;
     for (files, expected) in [
-        (vec![numbers(&[4, 6, 7])], "would-miss"),
-        (six(old + 1, json!("6")), "would-miss"),
-        (six(time_of(6), Value::Null), "would-miss"),
-        (vec![file(&[json!([6, TIME, "6"])])], "files"),
+        (vec![numbers(&[4, 6, 7])], MISSED),
+        (six(old + 1, json!("6")), MISSED),
+        (six(time_of(6), Value::Null), MISSED),
+        (vec![file(&[json!([6, TIME, "6"])])], MISSED),
         // It is from another history. That can't be said of one with a field that can't be used.
         (six(old, json!("6")), "7l 8l "),
-        (six(old, Value::Null), "would-miss"),
+        (six(old, Value::Null), MISSED),
         // The hub has the event, so the damaged file isn't needed.
-        (vec![hidden(), numbers(&[6])], "would-miss"),
+        (vec![hidden(), numbers(&[6])], MISSED),
         (vec![hidden()], "7l 8l "),
         (vec![numbers(&[4]), hidden()], "7l 8l "),
     ] {
@@ -401,29 +402,25 @@ async fn the_next_event_of_the_files_is_remembered_in_the_hub() {
             }
             let whole = format!("{first}{expected}");
             assert_eq!(stage.now().await, whole, "{files:?}");
-            // The read ends there whatever the hub says, so it asks nothing.
-            let questions = usize::from(expected != "would-miss");
+            // The item covers the jump, so the read asks nothing.
+            let questions = usize::from(expected != MISSED);
             assert_eq!(stage.hub.questions(), questions, "{files:?}");
         }
     }
 }
 
-/// The hub has removed all up to 6, and an item can say so. But the files still have 6, so the program has to hear what is wrong with it.
+/// The hub has removed all up to 6. The files still have 6, so the item is the one for a known event, also if its time can't be used.
 #[tokio::test(start_paused = true)]
-async fn an_item_of_the_hub_does_not_cover_the_files_next_event() {
-    for (time, expected, questions) in [
-        (None, "live-position-missing[5..7] files", 1),
-        // The read ends at that jump whatever the hub says, so it asks nothing.
-        (Some(time_of(6)), "would-miss", 0),
-    ] {
+async fn the_files_next_event_can_be_missing_in_the_hub_whatever_its_time_is() {
+    for time in [None, Some(time_of(6))] {
         let mut stage = reads(AFTER, [file(&[event(6, time)])], [0, 5]);
         assert_eq!(stage.now().await, "");
         stage.hub.falls_silent();
         stage.hub.gets(7, message(7));
         stage.hub.removes_up_to(6);
         stage.hub.goes_on();
-        assert_eq!(stage.now().await, expected);
-        assert_eq!(stage.hub.questions(), questions);
+        assert_eq!(stage.now().await, "known-event-missing[5..7] 7l ");
+        assert_eq!(stage.hub.questions(), 0);
     }
 }
 
@@ -469,7 +466,7 @@ async fn a_hub_that_goes_on_before_the_files_goes_first() {
     stage.hub.gets(8, message(8));
     assert_eq!(
         stage.now().await,
-        "live-position-missing[5..6] 6l would-miss"
+        "live-position-missing[5..6] 6l known-event-missing[6..8] 8l "
     );
 
     // It is due, and can't be used. That goes before all that the files lack.
@@ -488,13 +485,14 @@ async fn a_hub_that_goes_on_before_the_files_goes_first() {
 
 #[tokio::test(start_paused = true)]
 async fn a_later_event_of_the_hub_is_remembered_in_the_files() {
+    const MISSED: &str = "known-event-missing[6..9] 9f live-at-9 ";
     let first = "files-position-missing[5..6] 6f ";
     for (behind, message, expected) in [
         (&[6, 8][..], None, "8f live-at-8 9l "),
-        (&[6, 9], None, "would-miss"),
+        (&[6, 9], None, MISSED),
         (&[6, 8, 9], Some(without_a_time(8)), "8f 9f live-at-9 "),
-        (&[6, 9], Some(without_a_time(8)), "hubs-event"),
-        (&[6, 9], Some(without_an_offset(8)), "would-miss"),
+        (&[6, 9], Some(without_a_time(8)), MISSED),
+        (&[6, 9], Some(without_an_offset(8)), MISSED),
     ] {
         let mut stage = reads(AFTER, [numbers(&[4]), numbers(behind)], [8, 9]);
         if let Some(message) = message {
@@ -819,9 +817,9 @@ fn whole_stream(files: &[i64], oldest: i64, side: Side) -> String {
     let mut last = 5;
     for it in &behind {
         if remembered.is_some_and(|remembered| remembered < **it) {
-            return words + "would-miss";
+            words += &format!("known-event-missing[{last}..{it}] ");
         }
-        remembered = remembered.filter(|remembered| remembered != *it);
+        remembered = remembered.filter(|remembered| remembered > *it);
         words += &format!("{it}f ");
         last = **it;
     }

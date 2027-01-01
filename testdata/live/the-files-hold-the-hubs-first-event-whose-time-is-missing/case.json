@@ -1,0 +1,17 @@
+{
+  "about": "The read starts at the earliest event. The hub's first one is 2, and it has no enqueued time. The file begins with 1, so the read begins there. It holds event 2 too, with its time. The reader knows the hub's one by its number alone, so the file's event is the one that it has seen. It comes out, and there is neither an error nor a gap item. Behind 3, the read goes live.",
+  "rules": ["ITEM-12", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with enqueued-time-unusable before event 1",
+    "Ends with enqueued-time-unusable at event 2",
+    "Gives a gap item before event 2, since the hub's one has another time or none"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": [5]
+}

@@ -56,7 +56,6 @@ struct World {
     stage: Stage,
     newest: i64,
     in_the_files: i64,
-    files_have_a_hole: bool,
     words: String,
 }
 
@@ -68,7 +67,6 @@ impl World {
             stage: reads(AT, [numbers(&[4, 5])], [oldest, newest]),
             newest,
             in_the_files: 5,
-            files_have_a_hole: false,
             words: String::new(),
         }
     }
@@ -106,7 +104,6 @@ impl World {
                         .shelf
                         .gets(with(&(first..=last).collect::<Vec<_>>()));
                     self.in_the_files = last;
-                    self.files_have_a_hole |= leaves_out;
                 }
             }
         }
@@ -163,13 +160,8 @@ proptest! {
                 world.does(Step::HubGets).await;
                 world.waits(TIMES.waits.silence * 4).await;
             }
-            let last = last_of(&world.words)?;
-            if let Some(error) = &world.stage.error {
-                // So far, the read ends where the files go past an event that they lack and the hub has shown.
-                prop_assert!(world.files_have_a_hole && world.words.ends_with("would-miss"), "{} {error}", world.words);
-            } else {
-                prop_assert_eq!(last, world.newest, "{}", world.words);
-            }
+            prop_assert!(world.stage.error.is_none(), "{}", world.words);
+            prop_assert_eq!(last_of(&world.words)?, world.newest, "{}", world.words);
             Ok(())
         })?;
     }

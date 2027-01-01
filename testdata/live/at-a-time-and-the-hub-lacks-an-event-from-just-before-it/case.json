@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at a time. The files hold 1 and 6, and both are before it: event 6 by one millisecond. The hub's first event at that time is 5, so the hub's clock went back a little between the two. The read begins with 5. Event 6 is behind it, and belongs to the read, whatever its time is. The receiver has brought only 5 so far. Then the hub loses event 6 alone, and goes from 5 to 7. The reader has met event 6 in the files, so a gap item comes before 7.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Forgets event 6, since it is before the time of the start",
+    "Takes the step from 5 to 7 for a hole, since the hub still holds event 5",
+    "Begins with event 7, the first number behind the files",
+    "Ends with position-mismatch, although one millisecond shows no other history"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:05.035Z"},
+  "first_checkpoint": {"at_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T09:00:05.035Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 7], "last_given": 7, "brings": 5},
+  "steps": [{"arrives": 7, "loses": 6}],
+  "lines_at_rest": [1, 3]
+}

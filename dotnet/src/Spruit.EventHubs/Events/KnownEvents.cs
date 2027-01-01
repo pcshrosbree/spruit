@@ -3,20 +3,17 @@ using System.Runtime.InteropServices;
 namespace Spruit.EventHubs.Events;
 
 /// <summary>
-/// Events of the hub that the read hasn't come to: those that the hub has only named as its newest, or those that the switches after a stall have brought. The hub had them, so the read must not go past one
-/// without a sign (decision 0187, point 6). It keeps two, so that the memory stays small. One between them can be forgotten.
+/// Events of one kind that the read hasn't come to, such as those that the hub has only named. The reader knows of them, so the read must not go past one without a sign. It keeps two, so that the memory
+/// stays small. One between them can be forgotten (decision 0191, point 1).
 /// </summary>
 /// <param name="Lowest">The one that the read comes to first. Null if there is none.</param>
 /// <param name="Highest">The one with the highest number. The same one if there is only one.</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct KnownEvents(EventPosition? Lowest, EventPosition? Highest)
+internal readonly record struct KnownEvents(KnownEvent? Lowest, KnownEvent? Highest)
 {
     /// <summary>The same with one more event. Of two with the same number, the first one stays.</summary>
-    public KnownEvents With(EventPosition named) =>
-        new(
-            Lowest?.SequenceNumber <= named.SequenceNumber ? Lowest : named,
-            Highest?.SequenceNumber >= named.SequenceNumber ? Highest : named
-        );
+    public KnownEvents With(KnownEvent one) =>
+        new(Lowest?.Number <= one.Number ? Lowest : one, Highest?.Number >= one.Number ? Highest : one);
 
     /// <summary>What these and those are together.</summary>
     public KnownEvents With(KnownEvents others)
@@ -25,17 +22,17 @@ internal readonly record struct KnownEvents(EventPosition? Lowest, EventPosition
         return others.Highest is { } highest ? all.With(highest) : all;
     }
 
-    /// <summary>The same with this event in place of another one under its number, since that other one was never there.</summary>
-    public KnownEvents Corrected(EventPosition real) =>
-        new(
-            Lowest?.SequenceNumber == real.SequenceNumber ? real : Lowest,
-            Highest?.SequenceNumber == real.SequenceNumber ? real : Highest
-        );
-
-    /// <summary>The same once the read has gone past a number: the second takes the place of the first.</summary>
-    /// <param name="last">The number. Null as long as the read hasn't gone past any.</param>
+    /// <summary>The same without those up to a number: the second takes the place of the first.</summary>
+    /// <param name="last">The number. Null if the read hasn't gone past any.</param>
     public KnownEvents After(long? last) =>
-        !(Lowest?.SequenceNumber <= last) ? this
-        : Highest?.SequenceNumber <= last ? default
+        !(Lowest?.Number <= last) ? this
+        : Highest?.Number <= last ? default
         : new KnownEvents(Highest, Highest);
+
+    /// <summary>The same, once the read goes on in the files.</summary>
+    public KnownEvents SinceFiles() =>
+        new(
+            Lowest is { } lowest ? lowest with { IsSinceFiles = true } : null,
+            Highest is { } highest ? highest with { IsSinceFiles = true } : null
+        );
 }

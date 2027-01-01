@@ -16,7 +16,8 @@ use crate::live::live_read::{
 use crate::live::number_start::reference_of;
 use crate::live::steps::LiveStart;
 use crate::partition::files_error::{FilesError, Mismatch};
-use crate::partition::join::{Beginning, Known, beginning};
+use crate::partition::join::{Beginning, beginning};
+use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::{AtTheCheckpoint, EventBehind, Hiding, Reference, Resume, Side};
 use crate::partition::{FilesRead, Gap, GapReason};
 
@@ -39,10 +40,10 @@ pub(super) struct AskedForTheNewest {
 
 impl AskedForTheNewest {
     /// An answer has to reach this event, or it is older than the event.
-    pub(super) fn begins(hub: &impl HubQuestion, event: EventPosition, heard: Heard) -> Self {
+    pub(super) fn begins(hub: &impl HubQuestion, event: EventPosition, heard: &Heard) -> Self {
         Self {
             question: RepeatedQuestion::begins(hub, Some(event.sequence_number)),
-            heard,
+            heard: *heard,
             outcome: Ok(Err(NotUseful::NoneCame)),
         }
     }
@@ -96,6 +97,7 @@ where
         }
         let number = resume.event.position.sequence_number;
         self.heard.goes_on_behind(number);
+        self.last_known = resume.last_known();
         let found = match files.looks_for_the_checkpoint(&resume) {
             Ok(found) => found,
             Err(error) => return self.fails(error),
@@ -182,11 +184,8 @@ where
 
     /// The hub has the event. The files' next one is still due.
     fn is_live_at_it(&mut self, found: Checkpoint<'f>, mut hub: LiveRead<P>) {
-        let Checkpoint {
-            mut files, behind, ..
-        } = found;
-        if let Some(behind) = behind.filter(|behind| !behind.is_old) {
-            self.still_expects(&behind, &mut files, &mut hub);
+        if let Some(behind) = found.behind.filter(|behind| !behind.is_old) {
+            still_expects(&behind, &mut hub);
         }
         self.phase = Phase::InTheHub(Box::new(hub));
     }
@@ -198,10 +197,7 @@ where
         found: Checkpoint<'f>,
         mut hub: LiveRead<P>,
     ) {
-        let Checkpoint {
-            mut files, behind, ..
-        } = found;
-        if let Some(behind) = behind {
+        if let Some(behind) = found.behind {
             // Record 0162 is to say what follows then. Until it does, this is an error, as at the other starts.
             if let Some((of_the_files, of_the_hub)) =
                 behind.position.zip(next.and_then(|next| next.position))
@@ -212,26 +208,9 @@ where
                     hub: of_the_hub,
                 });
             }
-            self.still_expects(&behind, &mut files, &mut hub);
+            still_expects(&behind, &mut hub);
         }
         self.phase = Phase::InTheHub(Box::new(hub));
-    }
-
-    /// The stream may not go past this event of the files without it, also if the hub has skipped its number.
-    fn still_expects(
-        &mut self,
-        behind: &EventBehind<'f>,
-        files: &mut FilesRead<'f>,
-        hub: &mut LiveRead<P>,
-    ) {
-        if let Some(position) = behind.position {
-            self.known.is_from_the_start(Known::Event(position), None);
-            hub.remembers(position);
-        } else {
-            let fault = files.has_no_time(behind).map(JoinedReadError::from);
-            self.known
-                .is_from_the_start(Known::Number(behind.number), fault);
-        }
     }
 
     /// The files' next event is much older than the checkpoint's, and the hub hasn't given that one.
@@ -276,7 +255,7 @@ where
                 question: Box::new(AskedForTheNewest::begins(
                     &self.partition,
                     event,
-                    self.heard,
+                    &self.heard,
                 )),
                 found: Box::new(found),
                 hub: Box::new(hub),
@@ -296,7 +275,7 @@ where
     ) {
         let newest = match question.says() {
             Ok((newest, heard)) => {
-                self.hears(heard);
+                self.hears(&heard);
                 newest
             }
             Err(error) => return self.fails(error),
@@ -312,7 +291,7 @@ where
                 }
                 // Nothing is missing, so the read waits for the next event.
                 hub.is_confirmed();
-                hub.has_heard(self.heard);
+                hub.has_heard(&self.heard);
                 self.phase = Phase::InTheHub(Box::new(hub));
             }
             Some(newest) => {
@@ -338,7 +317,7 @@ where
         gap: Option<Gap>,
         next: Option<NextOfTheHub>,
         found: Checkpoint<'f>,
-        mut hub: LiveRead<P>,
+        hub: LiveRead<P>,
     ) {
         let Checkpoint {
             mut files,
@@ -376,18 +355,16 @@ where
                 });
             }
             if next.number > behind.number {
-                let (known, fault) = match next.position {
-                    Some(position) => (Known::Event(position), None),
-                    None => (Known::Number(next.number), hub.take_fault()),
-                };
-                self.known
-                    .is_from_the_start(known, fault.map(JoinedReadError::from));
+                let known =
+                    (next.position).map_or(KnownEvent::Number(next.number), KnownEvent::Event);
+                self.known.is_from_the_start(known);
             }
         }
         // The receiver closes before anything comes out.
         drop(hub);
         if let Some(gap) = gap {
-            self.known.named_ones_are_covered();
+            // It covers what is in front of the files' event, but no other event under that one's number.
+            self.known.goes_on_behind(behind.number.saturating_sub(1));
             self.ready.push_back(Ok(JoinedItem::Gap(gap)));
         }
         match files.goes_on_with(*behind) {
@@ -395,4 +372,12 @@ where
             Err(error) => self.fails(error),
         }
     }
+}
+
+/// The stream doesn't go past this event of the files without a word, also if the hub has skipped its number.
+fn still_expects<P: HubPartition + HubQuestion>(behind: &EventBehind<'_>, hub: &mut LiveRead<P>)
+where
+    P::Receiver: 'static,
+{
+    hub.remembers(behind.known());
 }

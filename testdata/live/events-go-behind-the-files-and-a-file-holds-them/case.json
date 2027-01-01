@@ -1,0 +1,17 @@
+{
+  "about": "The read is live first. The hub begins with 5, so the read begins in the files, and goes live behind 5. Events 6 to 8 come, but the receiver brings none of them yet, and Capture writes a file with them. Then 9 comes, and the hub removes everything up to 8. The next event is 9, so the read has lost its place. The hub has given nothing since the read came from the files. But these hold something new behind 5. So the read goes back, and nothing is missing. The next file brings 9, and the read goes live again.",
+  "rules": ["ITEM-12", "ITEM-18"],
+  "wrong_reader": [
+    "Stays live behind a gap item, and loses 6 to 8 although a file holds them",
+    "Gives a gap item although nothing is missing",
+    "Gives event 9 twice"
+  ],
+  "read": "live-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 5], "last_given": 5},
+  "steps": [{"arrives": 8, "brings": 5}, {"file_comes": "blobs/2.avro"}, {"arrives": 9, "ages_out": 8}, {"file_comes": "blobs/3.avro"}, {"arrives": 10}],
+  "lines_at_rest": [6, 6, 6, 10, 12, 13]
+}

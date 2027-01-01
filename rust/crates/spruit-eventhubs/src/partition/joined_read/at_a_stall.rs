@@ -7,14 +7,12 @@
 use tokio::time::Instant;
 
 use super::at_the_end::{Listing, NewFiles};
-use super::{
-    Asked, JoinedItem, JoinedRead, JoinedReadError, Last, ModeChange, Phase, WhyLive, passes,
-};
+use super::{Asked, JoinedItem, JoinedRead, Last, ModeChange, Phase, WhyLive, passes};
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::live_read::{HubAtTheCheckpoint, LiveRead, LiveReadError};
 use crate::partition::behind_the_files::BehindTheFiles;
-use crate::partition::join::Known;
+use crate::partition::known_events::KnownEvent;
 use crate::partition::{GapReason, Item};
 
 /// What the hub has shown so far.
@@ -177,6 +175,7 @@ where
     /// The gap item, if one is due, comes out of the hub's read by itself.
     fn goes_live(&mut self, last: &Last, mut hub: LiveRead<P>) {
         hub.has_switched();
+        self.agrees_again(&mut hub);
         // Before the first event, the stream has not gone anywhere yet (ITEM-13).
         if self.last_sequence_number.is_some() {
             self.ready.push_back(Ok(JoinedItem::ModeChange(ModeChange {
@@ -212,17 +211,15 @@ where
 
     /// A new file has brought an event before the switch had an outcome. The receiver closes, but the stream may not go past what the hub has told (decision 0187,
     /// point 6).
-    pub(super) fn gives_up_the_switch(&mut self, mut hub: LiveRead<P>) {
+    pub(super) fn gives_up_the_switch(&mut self, hub: &LiveRead<P>) {
         if self.disagrees.is_some() {
             return;
         }
         if let HubAtTheCheckpoint::HasGonePast(next) = hub.has_the_checkpoints_event() {
             let known = next
                 .position
-                .map_or(Known::Number(next.number), Known::Event);
-            let fault = (!next.is_usable).then(|| hub.take_fault()).flatten();
-            self.known
-                .is_brought(known, fault.map(JoinedReadError::from));
+                .map_or(KnownEvent::Number(next.number), KnownEvent::Event);
+            self.known.is_brought(known);
         }
     }
 }

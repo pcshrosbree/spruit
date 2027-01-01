@@ -1,0 +1,17 @@
+{
+  "about": "The read starts at the earliest event. The hub's first one is 2, and its offset is a text that isn't UTF-8. The file begins with 1, so the read begins there, and needs nothing of event 2 for that. The file goes from 1 to 3. The reader has seen event 2 in the hub, and never gives it. So a gap item comes before 3, and not the error for the offset. Behind 4, the read goes live.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with offset-unusable before event 1",
+    "Ends with offset-unusable in place of the gap item",
+    "Forgets event 2, since its offset can't be used"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:01.007Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [6]
+}

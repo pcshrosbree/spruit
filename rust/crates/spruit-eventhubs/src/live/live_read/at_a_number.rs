@@ -19,6 +19,7 @@ use crate::live::number_start::{Comes, NumberStart, SoughtStart, Unusable, Wante
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::silence::{LastEvent, Newest, newest_of};
 use crate::live::steps::{Arrival, LiveStart, Then};
+use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::Reference;
 use crate::partition::{Gap, GapReason, Item};
 use crate::question::PartitionRange;
@@ -103,6 +104,10 @@ where
         let why = match outcome {
             Ok(Ok(useful)) => {
                 if let Some(number) = start.found(useful.range) {
+                    // What is before the start isn't to come, and takes no place of what is.
+                    if let Some(first) = number.first_number() {
+                        heard.starts_behind(first.saturating_sub(1));
+                    }
                     self.sought_start = None;
                     self.number = Some(number);
                     return;
@@ -124,9 +129,9 @@ where
         let first_found = first.number;
         let question = (self.question)
             .get_or_insert_with(|| RepeatedQuestion::begins(&self.partition, Some(first_found)));
-        // At later jumps every answer counts, but here only those that count at the start. If this future is dropped, the start still has them.
+        // Only the answers that count at the start count. If this future is dropped, the start still has them.
         let all = self.jumps.heard();
-        let mut counted = (self.number.as_ref()).map_or(*all, |number| number.heard(*all));
+        let mut counted = (self.number.as_ref()).map_or(*all, |number| number.heard(all));
         let each = |range: &PartitionRange| {
             all.takes(range);
             hears(&mut self.number)(range);
@@ -151,10 +156,23 @@ where
             };
         }
         let gap = number.gap(first_found, first.next_found);
+        // Without a place, its error ends the read.
+        if let Some(first) = first.next_found {
+            self.start_is_over(&number, first);
+        }
         self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
         match first.item {
             Ok(item) => self.ready.push_back(Ok(item)),
             Err(error) => self.fails(error),
+        }
+    }
+
+    /// From here on, the usual rules hold. An answer that a look has refuted counts for nothing there either (decision 0191, point 4).
+    fn start_is_over(&mut self, number: &HubStart, first: EventPosition) {
+        let heard = self.jumps.heard();
+        *heard = number.heard(heard);
+        if let Some(event) = number.passed_over_behind(first) {
+            self.steps.remembers(KnownEvent::Event(event));
         }
     }
 
@@ -267,7 +285,9 @@ where
                 Ok(false)
             }
             Comes::First(gap) => {
-                self.number = None;
+                if let Some(number) = self.number.take() {
+                    self.start_is_over(&number, arrival.position);
+                }
                 if gap.is_some() {
                     // The strategy hears of the event before anything comes out.
                     self.has_answered()?;

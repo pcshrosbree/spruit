@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at the earliest event. The hub's first one is 3, and that of the files is 6. So the read begins in the hub, and the receiver brings 3 to 5 so far. Then 7 comes, and the hub loses event 6 alone. It goes from 5 to 7. The reader has seen event 6 in the files when it looked for the start, so a gap item comes before 7. It needs no answer of the hub for that.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Takes the step from 5 to 7 for a hole, since the hub still holds event 5",
+    "Gives the reason live-position-missing",
+    "Goes to the files for event 6",
+    "Ends with an error in place of the gap item"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 6], "last_given": 6, "brings": 5},
+  "steps": [{"arrives": 7, "loses": 6}],
+  "lines_at_rest": [3, 5]
+}

@@ -33,7 +33,7 @@ internal enum PlaceOutcome
 /// <param name="Gap">The gap item that is due if the read goes on, or before it ends. Null if there is none.</param>
 /// <param name="Failure">Why the read can't go on here. Null if it can.</param>
 /// <param name="Unusable">
-/// The hub's first event, if it isn't the one that a start at an offset looks for, and its time or its offset can't be used. It has a number.
+/// The hub's first event, if its time or its offset can't be used and it isn't the one that the start names. At a start at an event, it lies behind that one. It has a number.
 /// </param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct PlaceCheck(
@@ -42,7 +42,14 @@ internal readonly record struct PlaceCheck(
     Gap? Gap = null,
     LiveFailure? Failure = null,
     LiveError? Unusable = null
-);
+)
+{
+    /// <summary>At a start at an event: a later one that the hub has shown in its place. If its time can't be used, it is known by its number. Null if there is none.</summary>
+    public KnownEvent? Later =>
+        Outcome is PlaceOutcome.SomethingLater && Found is { Position: var found } ? new KnownEvent(found)
+        : Unusable is { SequenceNumber: { } number } error ? new KnownEvent(number, error.EnqueuedTime)
+        : null;
+}
 
 /// <summary>The rules for where a live read begins, for a hub alone. They wait for nothing and ask nobody.</summary>
 internal static class LivePlace
@@ -134,7 +141,7 @@ internal static class LivePlace
             ? new EventPosition(number, time)
             : null;
         Gap gap = new(GapReason.LivePositionMissing, resume.LastKnown, found);
-        return new PlaceCheck(PlaceOutcome.Failed, Gap: gap, Failure: failure);
+        return new PlaceCheck(PlaceOutcome.Failed, Gap: gap, Failure: failure, Unusable: error);
     }
 
     /// <summary>
