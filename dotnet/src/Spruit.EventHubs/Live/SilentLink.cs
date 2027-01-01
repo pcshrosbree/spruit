@@ -23,12 +23,19 @@ internal sealed class SilentLink
     /// <param name="access">Has what asks the hub, the clock, and how long a silence may last.</param>
     /// <param name="question">Which partition is asked about.</param>
     /// <param name="answerTime">So long the hub has for an answer, all tries together, and so long a new receiver has to bring something.</param>
-    /// <param name="hear">Is told each answer that counts.</param>
-    public SilentLink(HubAccess access, RangeQuestion question, TimeSpan answerTime, Action<PartitionRange?> hear)
+    /// <param name="hear">Is told each answer that counts, once somebody takes it.</param>
+    /// <param name="hearAtOnce">Is told each answer as soon as it is there, on any thread, also if nobody takes it any more.</param>
+    public SilentLink(
+        HubAccess access,
+        RangeQuestion question,
+        TimeSpan answerTime,
+        Action<PartitionRange?> hear,
+        Action<PartitionRange?> hearAtOnce
+    )
     {
         // Without a number to reach, each answer counts as it is. At a jump, one that names less than an earlier one is none.
         _question = new LastingQuestion(
-            new RepeatedQuestion(access.Question, access.Clock),
+            new RepeatedQuestion(access.Question, access.Clock) { Hears = hearAtOnce },
             question,
             answerTime,
             access.Clock
@@ -52,6 +59,12 @@ internal sealed class SilentLink
     /// The silence counts. It doesn't before the read has begun: whoever only looks whether the hub has a place has a time of their own for that (decision 0067, point 2).
     /// </summary>
     public bool Counts { get; set; }
+
+    /// <summary>
+    /// The files have stalled, and the caller waits for what the hub has at the last event (decision 0187). The first silence of each receiver lasts one answer time then. Only a later event that the hub names says
+    /// something: it has held one before, so any other answer is old, or is from another history. The caller sets it.
+    /// </summary>
+    public bool IsAtSwitch { get; set; }
 
     /// <summary>
     /// The hub has named the last event as its newest one, or one that a gap item stands for already. So nothing is missing behind that without a sign. It holds for the receiver that is open. The next event then needs no proof, and a jump
@@ -92,7 +105,8 @@ internal sealed class SilentLink
     private static bool EndsTheRead(RangeReply reply) =>
         reply.Failure is QuestionFailure.NoMemory || reply.Token?.Reason is RequestEndReason.StrategyThrew;
 
-    private static LiveFailure? EndOf(RangeReply? reply) =>
+    /// <summary>Why the read can't go on after this reply. Null if it can, or if there is none.</summary>
+    public static LiveFailure? EndOf(RangeReply? reply) =>
         reply is not null && EndsTheRead(reply) ? LiveFailure.Of(reply) : null;
 
     /// <summary>

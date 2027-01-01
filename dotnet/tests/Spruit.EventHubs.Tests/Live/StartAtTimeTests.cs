@@ -1123,7 +1123,7 @@ public sealed class StartAtTimeTests
     /// The hub names 7 with another time, and the look brings the 7 that was known. So the wrong one was never there. If the read loses its place later, its caller must not remember that one, but the known one.
     /// </summary>
     [Fact]
-    public async Task NamedAhead_ALookHasRefutedTheAnswer_IsTheKnownEvent()
+    public async Task NamedBehind_ALookHasRefutedTheAnswer_IsTheKnownEvent()
     {
         HubReader reader = Reader();
         HubNames(1, 7, second: 12);
@@ -1137,7 +1137,34 @@ public sealed class StartAtTimeTests
         _hub.Give(Message(3, 11));
         await ShouldGiveAsync(reader, reading, 3);
 
-        reader.NamedAhead.ShouldBe(At(7, 12));
+        reader.NamedBehind(3).Lowest.ShouldBe(At(7, 12));
+        reader.Close();
+    }
+
+    /// <summary>
+    /// A look has brought 47, and no answer has named it so far. Then one names 47 with another time, and the next look brings the 47 that was known. So the wrong one was never there, also if it was the first that an
+    /// answer has named.
+    /// </summary>
+    [Fact]
+    public async Task NamedBehind_ALookHasRefutedTheFirstAnswerWithThatNumber_IsTheKnownEvent()
+    {
+        HubReader reader = Reader();
+        HubNames(45, 46, second: 11);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(40, 44, second: 2);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(46, 11), Message(47, 12));
+        await UntilAsync(() => _hub.Openings == 3);
+        await FallSilentAsync();
+        HubNames(45, 47, second: 13);
+        await UntilAsync(() => _hub.Openings == 4);
+        _hub.Give(Message(47, 12));
+        await UntilAsync(() => _hub.Openings == 5);
+        _hub.Give(Message(45, 10.5));
+        await ShouldGiveAsync(reader, reading, 45);
+
+        reader.NamedBehind(46).Lowest.ShouldBe(At(47, 12));
         reader.Close();
     }
 

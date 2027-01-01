@@ -109,7 +109,13 @@ internal sealed class CountedTries(int most = 1) : IRetryStrategy
     /// <summary>Gets the number of the call, from one on.</summary>
     public Action<int>? InEnded { get; init; }
 
-    public TimeSpan? WaitBefore(RetryContext next) => next.FailedTries < most ? TimeSpan.Zero : null;
+    /// <summary>Before each other try. With zero, there is no wait at all.</summary>
+    public TimeSpan Wait { get; init; }
+
+    public TimeSpan? WaitBefore(RetryContext next) =>
+        next.FailedTries >= most ? null
+        : next.FailedTries > 0 ? Wait
+        : TimeSpan.Zero;
 
     public void Ended(RetryContext what, TryResult result) => InEnded?.Invoke(Interlocked.Increment(ref _heard));
 }

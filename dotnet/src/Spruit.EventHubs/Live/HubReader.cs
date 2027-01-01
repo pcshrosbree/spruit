@@ -103,8 +103,14 @@ internal sealed class HubReader
     /// <summary>The number of the last message, readable or not. The next one has to be greater.</summary>
     private long? _lastSeen;
 
-    /// <summary>For <see cref="NamedAhead"/>. The read can have gone past it.</summary>
-    private EventPosition? _named;
+    /// <summary>For <see cref="NamedBehind"/>. The read can have gone past them.</summary>
+    private KnownEvents _named;
+
+    /// <summary>
+    /// Guards <see cref="_named"/>: an answer can come when nobody waits for the question any more. <see cref="_lastSeen"/> is written without it. So such an answer can still count as one from just before the
+    /// last event.
+    /// </summary>
+    private readonly Lock _namedGate = new();
 
     /// <summary>What comes next, behind the events in hand: gap items, and then the end.</summary>
     private readonly Queue<Gap> _gaps = new();
@@ -132,8 +138,8 @@ internal sealed class HubReader
         _lastHad = LivePlace.LastHad(start);
         _behind = (start as Start.Resume)?.LastKnown;
         _range = new RangeQuestion(request.Namespace, request.Hub, request.ConsumerGroup, request.Partition);
-        _jumps = new JumpCheck(access, _range, answerTime);
-        _silence = new SilentLink(access, _range, answerTime, Hear)
+        _jumps = new JumpCheck(access, _range, answerTime, NoteNamed);
+        _silence = new SilentLink(access, _range, answerTime, Hear, NoteNamed)
         {
             Opens = () => _time?.Open(_shown.Oldest),
             Shows = Show,
@@ -162,7 +168,7 @@ internal sealed class HubReader
             _repeated = new RepeatedQuestion(access.Question, access.Clock)
             {
                 Shown = _shown,
-                Hears = _time is { } atTime ? atTime.Hear : null,
+                Hears = _time is { } atTime ? range => HearAtTime(atTime, range) : NoteNamed,
             };
             _question = new LastingQuestion(_repeated, _range, answerTime, access.Clock);
         }
@@ -186,10 +192,34 @@ internal sealed class HubReader
     public long? NumberBehindLoss { get; private set; }
 
     /// <summary>
-    /// An event that the hub has named as its newest and that the read hasn't come to: of several, the lowest. It counts whatever the hub was asked for: at the start, at a jump or in a silence. Null if there is
-    /// none.
+    /// The events that the hub has named as its newest, and that lie behind this one. They count whatever the hub was asked for: at the start, at a jump or in a silence.
     /// </summary>
-    public EventPosition? NamedAhead => _named?.SequenceNumber <= _lastSeen ? null : _named;
+    /// <param name="last">The number of the last event that has come out, or that a gap item has reported. This reader can have later ones in hand. Null if there is none.</param>
+    public KnownEvents NamedBehind(long? last)
+    {
+        lock (_namedGate)
+        {
+            return _named.After(last);
+        }
+    }
+
+    /// <summary>
+    /// Two receivers, one after the other, have brought nothing, and the hub has named a later event: all that it had for this read has gone. The gap item for that is the next one, and it comes from
+    /// <see cref="ReadAsync"/>.
+    /// </summary>
+    public bool IsGone { get; private set; }
+
+    /// <inheritdoc cref="LastingReceiver.Waits"/>
+    public int Waits => _receiver.Waits;
+
+    /// <summary>
+    /// The files have stalled, and the hub is needed. So <see cref="CheckAsync"/> also asks it, and looks once more, if a receiver brings nothing for one answer time (decision 0187, point 2). To be called before
+    /// the first check.
+    /// </summary>
+    public void WaitAtSwitch() => (_silence.Counts, _silence.IsAtSwitch) = (true, true);
+
+    /// <summary>The switch has an outcome. From now on, a silence is one like any other.</summary>
+    public void EndSwitch() => _silence.IsAtSwitch = false;
 
     /// <summary>The events, after <see cref="PartitionItem.Events"/>. The next call of <see cref="ReadAsync"/> changes the list.</summary>
     public List<EventHubsEvent> Events { get; } = [];
@@ -448,7 +478,7 @@ internal sealed class HubReader
             if (_repeated is not null)
             {
                 // The question about the time before the first event moves the place no more.
-                _repeated.Hears = null;
+                _repeated.Hears = NoteNamed;
             }
         }
         else if ((_from ?? LivePlace.Behind(answer.Range)) is { } from)
@@ -482,17 +512,42 @@ internal sealed class HubReader
     {
         _jumps.Hear(range);
         _shown = _shown.With(range);
+    }
+
+    /// <summary>Whether an event with this number can be one that the read hasn't come to. Up to the caller's own first event, the rules of the start say what is missing.</summary>
+    private bool CanStillCome(long number) =>
+        _lastSeen is { } last
+            ? number > last
+            : _start switch
+            {
+                Start.Resume { Event.Position.SequenceNumber: var at, IsDue: var isDue } => isDue
+                    ? number >= at
+                    : number > at,
+                Start.AtNumber(var at) when !(_own >= at) => number >= at,
+                _ => !(number <= _own),
+            };
+
+    /// <summary>The hub has answered before the first event of a start at a time. That can move the place.</summary>
+    private void HearAtTime(TimeStart start, PartitionRange? range)
+    {
+        start.Hear(range);
         NoteNamed(range);
     }
 
-    /// <summary>An answer has come. The event in mind stays as long as it is ahead. So it is the lowest: the newest number never goes back, and only an answer that lags can name a lower one. Nor can an answer take its place that a look refutes.</summary>
-    /// <param name="range">The answer. Null if it named no event.</param>
-    /// <param name="next">The number of the event in hand that comes next, if there is one. What lies in front of it won't come any more.</param>
-    private void NoteNamed(PartitionRange? range, long? next = null)
+    /// <summary>An answer has come, also one that is too old for its question. What it has named was there, unless a look refutes it: see <see cref="TakeBackAnswer"/>.</summary>
+    private void NoteNamed(PartitionRange? range)
     {
-        if (range is not null && (NamedAhead is not { } named || named.SequenceNumber < next))
+        // An old answer can name an event that the read has had, or one in front of it. In the lower place, that would push out one that is still to come.
+        if (range is null)
         {
-            _named = new EventPosition(range.NewestNumber, range.NewestTime);
+            return;
+        }
+        lock (_namedGate)
+        {
+            if (CanStillCome(range.NewestNumber))
+            {
+                _named = _named.After(_lastSeen).With(new EventPosition(range.NewestNumber, range.NewestTime));
+            }
         }
     }
 
@@ -551,6 +606,13 @@ internal sealed class HubReader
         if (_beforeDoubt is var (time, shown))
         {
             (_time, _shown, _from) = (time, shown, time.Place);
+            if (time.Known is { } real)
+            {
+                lock (_namedGate)
+                {
+                    _named = _named.Corrected(real.Position);
+                }
+            }
         }
     }
 
@@ -645,7 +707,6 @@ internal sealed class HubReader
         }
         ShownNumbers earlier = _shown;
         _jumps.Hear(range);
-        NoteNamed(range, first);
         // At the start's own number too: the receiver has just gone past that one, so the hub doesn't have it any more. At a start at a time, an event that the hub still holds in front of the first one is
         // from before that time, and so are all in front of it (decision 0165).
         long leastGone = _time is null ? from : first;
@@ -851,6 +912,7 @@ internal sealed class HubReader
     /// <summary>Everything that the hub had for this read has gone, and nothing has come since. The item covers all up to the next event.</summary>
     private void NoteGone()
     {
+        IsGone = true;
         _gaps.Enqueue(
             _from is { } from
                 ? new Gap(GapReason.StartUnavailable, LastKnown: null, NextFound: null, Requested: from)
@@ -919,11 +981,12 @@ internal sealed class HubReader
     {
         Events.Clear();
         _silence.Counts = true;
-        if ((await CheckAsync(stop).ConfigureAwait(false)).Outcome is PlaceOutcome.NoAnswer)
+        // The check may have noted already that all has gone. Then that item is due, and nobody waits for the hub first.
+        bool isItemDue = IsGone && _gaps.Count > 0;
+        if (isItemDue || (await CheckAsync(stop).ConfigureAwait(false)).Outcome is PlaceOutcome.NoAnswer)
         {
-            if (_gaps.TryDequeue(out Gap gone))
+            if (TakeGap())
             {
-                Gap = gone;
                 return PartitionItem.Gap;
             }
             throw new OperationCanceledException(stop);
@@ -951,9 +1014,8 @@ internal sealed class HubReader
                 _lastGiven = Events[^1].SequenceNumber;
                 return PartitionItem.Events;
             }
-            if (_gaps.TryDequeue(out Gap gap))
+            if (TakeGap())
             {
-                Gap = gap;
                 return PartitionItem.Gap;
             }
             if (_due is { } why)
@@ -971,6 +1033,17 @@ internal sealed class HubReader
             }
             await ReceiveAsync(stop).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Takes the gap item that is due next, if there is one.</summary>
+    private bool TakeGap()
+    {
+        if (!_gaps.TryDequeue(out Gap gap))
+        {
+            return false;
+        }
+        Gap = gap;
+        return true;
     }
 
     /// <summary>
@@ -998,7 +1071,6 @@ internal sealed class HubReader
             {
                 return false;
             }
-            NoteNamed(_jumps.Said, next.SequenceNumber);
             _due = _jumps.Failure is { } why ? First(why) : null;
             jump = _jumps.Judge(last, next.SequenceNumber);
         }

@@ -21,12 +21,15 @@ public sealed class BackToFilesTests
     private static readonly TimeSpan s_step = TimeSpan.FromSeconds(0.25);
 
     /// <summary>A read that has given 1 and 2 from the files and 3 from the hub.</summary>
-    private sealed class Stage
+    internal sealed class Stage
     {
         /// <summary>What the listing has. A test changes it only while the reader asks for nothing.</summary>
         public List<StoredEntry> Files { get; } = [.. EntriesOf("1 2")];
 
         public HubStandIn Hub { get; init; } = HubWith(Held(1), Held(2), Held(3));
+
+        /// <summary>The hub opens a receiver only behind this.</summary>
+        public Func<Task>? BeforeOpening { get; set; }
 
         /// <summary>From now on, the receivers open at this hub. Null for <see cref="Hub"/>.</summary>
         public HubStandIn? Then { get; set; }
@@ -35,11 +38,17 @@ public sealed class BackToFilesTests
 
         public Start Start { get; init; } = new Start.Earliest();
 
+        /// <summary>How long the read waits at the end of the files. Null for the times that all these tests have.</summary>
+        public WaitTimes? Times { get; init; }
+
         /// <summary>So often the files have been listed.</summary>
         public int Listings { get; private set; }
 
         /// <summary>Comes in place of a listing. Null for the listing itself.</summary>
         public ServerAnswer? InsteadOfList { get; set; }
+
+        /// <summary>The server's answer to the next request for bytes of a file. The one after that is answered as ever.</summary>
+        public ServerAnswer? InsteadOfPart { get; set; }
 
         /// <summary>Comes before each answer about the files, with the request.</summary>
         public Func<ServerRequest, Task>? Before { get; set; }
@@ -60,8 +69,14 @@ public sealed class BackToFilesTests
 
         private sealed class Door(Stage stage) : IHubConnector
         {
-            public Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop) =>
-                (stage.Then ?? stage.Hub).OpenAsync(request, stop);
+            public async Task<HubOpening> OpenAsync(ReceiverRequest request, CancellationToken stop)
+            {
+                if (stage.BeforeOpening is { } wait)
+                {
+                    await wait();
+                }
+                return await (stage.Then ?? stage.Hub).OpenAsync(request, stop);
+            }
         }
 
         /// <summary>One more file is there, behind the others. In the archive tier or gone, it can't be opened, and its bytes don't say so.</summary>
@@ -88,6 +103,7 @@ public sealed class BackToFilesTests
             PartitionRead how = new()
             {
                 Start = Start,
+                Wait = Times,
                 HubStrategy = Strategy,
                 Strategy = OfFiles,
                 Stop = Stop,
@@ -106,7 +122,12 @@ public sealed class BackToFilesTests
 #pragma warning disable VSTHRD002 // The server's own thread waits here, as storage would let its client wait.
                     Before?.Invoke(request).GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
-                    return null;
+                    if (request.Query("comp") is "list" || InsteadOfPart is not { } refusal)
+                    {
+                        return null;
+                    }
+                    InsteadOfPart = null;
+                    return refusal;
                 },
             };
             await StoredPartition.JoinAsync(Files, how, new Door(this), most: 100, Clock, async (opened, _) =>
@@ -173,9 +194,9 @@ public sealed class BackToFilesTests
             });
     }
 
-    private static EventPosition Position(long number) => new(number, FileSketch.Moment.AddSeconds(number));
+    internal static EventPosition Position(long number) => new(number, FileSketch.Moment.AddSeconds(number));
 
-    private static async Task ShouldGoBackAsync(PartitionReader reader, long reference)
+    internal static async Task ShouldGoBackAsync(PartitionReader reader, long reference)
     {
         (await reader.ReadAsync()).ShouldBe(PartitionItem.ModeChange, $"{reader.Failure}");
         reader.ModeChange.ShouldBe(
@@ -183,7 +204,7 @@ public sealed class BackToFilesTests
         );
     }
 
-    private static async Task ShouldSayAsync(PartitionReader reader, GapReason reason, long last, long? next)
+    internal static async Task ShouldSayAsync(PartitionReader reader, GapReason reason, long last, long? next)
     {
         (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
         reader.Gap.ShouldBe(new Gap(reason, Position(last), next is { } number ? Position(number) : null));
@@ -1006,6 +1027,7 @@ public sealed class BackToFilesTests
     /// </summary>
     [Theory]
     [InlineData(6, 6)]
+    [InlineData(5, 8)]
     [InlineData(4, 8)]
     [InlineData(3, 8)]
     public async Task ReadAsync_TheHubHasNamedTwoEvents_RemembersTheLowerOneThatIsAhead(long first, long missed)
@@ -1039,14 +1061,20 @@ public sealed class BackToFilesTests
     }
 
     /// <summary>The hub holds events from 1 on, by its answer, and this is the newest one.</summary>
-    private static RangeReply Names(long newest) =>
+    internal static RangeReply Names(long newest) =>
         new(QuestionWay.Https, new RangeAnswer(new PartitionRange(1, newest, Held(newest).Offset, Held(newest).Time)));
 
     /// <summary>
     /// The hub names 6 for a start at 3, and brings 7 first. So 6 has gone, and the gap item for the start covers it. Asked about that, the hub names 9. This one is ahead now, and the files lack it.
     /// </summary>
-    [Fact]
-    public async Task ReadAsync_TheHubHasRemovedTheNamedEventBeforeTheFirstOne_RemembersTheNextNamedOne()
+    [Theory]
+    [InlineData(false, 3)]
+    // No event from before the time is known, so events can be missing from the hub's oldest number on.
+    [InlineData(true, 1)]
+    public async Task ReadAsync_TheHubHasRemovedTheNamedEventBeforeTheFirstOne_RemembersTheNextNamedOne(
+        bool isAtATime,
+        long requested
+    )
     {
         SilenceTests.HeldQuestion question = new(Names(9));
         question.Reply(Names(6));
@@ -1054,14 +1082,14 @@ public sealed class BackToFilesTests
         {
             Question = question,
             Hub = HubWith(Held(7)),
-            Start = new Start.AtNumber(3),
+            Start = isAtATime ? new Start.AtTime(Position(3).EnqueuedTime) : new Start.AtNumber(3),
         };
         stage.Files.Clear();
         await stage.PlayAsync(async reader =>
         {
             await JoinedStartTests.ShouldGiveGapAsync(
                 reader,
-                new Gap(GapReason.StartUnavailable, LastKnown: null, Position(7), Requested: 3)
+                new Gap(GapReason.StartUnavailable, LastKnown: null, Position(7), requested)
             );
             await ShouldGiveAsync(reader, ReadOrigin.Live, 7);
             question.Asked.ShouldBe(2);
@@ -1401,6 +1429,93 @@ public sealed class BackToFilesTests
             }
             stage.Hub.OpenReceivers.ShouldBe(0);
         });
+    }
+
+    /// <summary>The look has no token, since the program's strategy has thrown while one was fetched. What stands around the look's requests passes that on, so the read ends with the program's own exception.</summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyThrowsWhileTheLookWaitsForItsToken_EndsWithThat()
+    {
+        InvalidOperationException mistake = new("the program's mistake");
+        RequestEnd? why = null;
+        Stage stage = new() { Around = work => new PreparedWork(work, () => why, static () => { }) };
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes("3 4");
+            stage.Loses(gone: 5, Held(4), Held(5), Held(6));
+            why = new RequestEnd(
+                RequestEndReason.StrategyThrew,
+                TimeSpan.Zero,
+                Tries: 0,
+                LastFailure: null,
+                Exception: mistake
+            );
+
+            (await ShouldThrowAsync<InvalidOperationException>(reader)).ShouldBeSameAs(mistake);
+            stage.Hub.OpenReceivers.ShouldBe(0);
+        });
+    }
+
+    /// <summary>
+    /// Storage refuses the look's first request for bytes, and the program's strategy lets it try again. By the end of its wait the token is too old, so the request is prepared once more, as one that has waited.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheLookTriesAgainAfterAWait_IsPreparedForThatAndGoesBack()
+    {
+        int afterWaits = 0;
+        Stage stage = new()
+        {
+            OfFiles = new CountedTries(most: 2) { Wait = TimeSpan.FromMilliseconds(1) },
+            Around = work => new PreparedWork(work, static () => null, () => Interlocked.Increment(ref afterWaits))
+            {
+                LosesToken = true,
+            },
+        };
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes("3 4 5 6");
+            stage.Loses(gone: 5, Held(4), Held(5), Held(6));
+            afterWaits.ShouldBe(0);
+            stage.InsteadOfPart = StoredPartition.Refusal(503, "ServerBusy");
+
+            await ShouldGoBackAsync(reader, 3);
+            afterWaits.ShouldBe(1);
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 4, 5, 6);
+        });
+    }
+
+    /// <summary>Can say that a request isn't prepared, and hears of each that is prepared behind a wait.</summary>
+    private sealed class PreparedWork(
+        IRequestWork<StorageAnswer<int>> inner,
+        Func<RequestEnd?> whyNot,
+        Action afterWait
+    ) : IRequestWork<StorageAnswer<int>>
+    {
+        private bool _hasLost;
+
+        /// <summary>Behind each try, the token is too old.</summary>
+        public bool LosesToken { get; init; }
+
+        public bool HasToken => whyNot() is null && !_hasLost && inner.HasToken;
+
+        public RequestEnd? NotPrepared => whyNot() ?? inner.NotPrepared;
+
+        public Task<bool> PrepareAsync(TimeSpan? left, CancellationToken stop) =>
+            whyNot() is null ? inner.PrepareAsync(left, stop) : Task.FromResult(false);
+
+        public Task<bool> PrepareAfterWaitAsync(TimeSpan? left, CancellationToken stop)
+        {
+            afterWait();
+            _hasLost = false;
+            return inner.PrepareAfterWaitAsync(left, stop);
+        }
+
+        public Task<TryAnswer<StorageAnswer<int>>> SendAsync(ITryReport report, CancellationToken stop)
+        {
+            _hasLost = LosesToken;
+            return inner.SendAsync(report, stop);
+        }
+
+        public void TryIsOver(bool counts) => inner.TryIsOver(counts);
     }
 
     private static void ThrowIf(bool throws, Exception mistake)

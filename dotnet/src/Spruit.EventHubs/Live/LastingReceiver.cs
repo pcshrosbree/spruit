@@ -109,6 +109,9 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     /// <summary>When the receiver was opened, on the clock's own count.</summary>
     private long _openedAt;
 
+    /// <summary>So often a receiver has brought nothing in its time, or a try has failed. Only that it has changed says something: a silence that is also a failed try counts for both.</summary>
+    public int Waits { get; private set; }
+
     /// <summary>What has to come back first. Null once it has.</summary>
     private PlaceAgain? _proof;
 
@@ -137,6 +140,9 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     private bool _owesRepair;
 
     private HubEnding? _lastEnding;
+
+    /// <summary>The silence was over at the last step already.</summary>
+    private bool _wasSilent;
 
     /// <summary>A receiver has been open in this read.</summary>
     private bool _hasOpened;
@@ -249,7 +255,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             }
             RangeReply? reply = null;
             HubDelivery delivery;
-            if (silence.Counts && silence.Steps.IsOver)
+            if (IsSilent())
             {
                 (delivery, reply) = await AskAsync(receiver, stop).ConfigureAwait(false);
             }
@@ -260,7 +266,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             LastingDelivery? over = null;
             if (delivery.Messages is { } messages)
             {
-                silence.Steps.BeginAnew();
+                EndSilence();
                 if (_proof is null)
                 {
                     _awaitsStart = false; // It can be set still if somebody has only looked so far.
@@ -289,6 +295,25 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
                 return default;
             }
         }
+    }
+
+    /// <summary>Whether the silence is over. Each one counts once as a wait, by its own end and not by what comes of the question.</summary>
+    private bool IsSilent()
+    {
+        bool isSilent = silence.Counts && silence.Steps.IsOver;
+        if (isSilent && !_wasSilent)
+        {
+            Waits++;
+        }
+        _wasSilent = isSilent;
+        return isSilent;
+    }
+
+    /// <summary>Something has come. It can have come just as the time was over, and then that counts as a wait too.</summary>
+    private void EndSilence()
+    {
+        _ = IsSilent();
+        silence.Steps.BeginAnew();
     }
 
     /// <summary>
@@ -336,6 +361,10 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             return null;
         }
         NewestMeans means = silence.Steps.Judge(Reached, answer.Range);
+        if (silence.IsAtSwitch && means is not NewestMeans.Later)
+        {
+            return null;
+        }
         switch (means)
         {
             case NewestMeans.Quiet:
@@ -438,11 +467,16 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         if (_proof.NeedsNothing)
         {
             _proof = null;
-            _awaitsStart = isAgain && silence.Start.Last is not null && !silence.Steps.Covers;
+            // At a switch after a stall, one more empty look isn't enough: that begins anew (decision 0187, point 3).
+            _awaitsStart = isAgain && silence.Start.Last is not null && !silence.Steps.Covers && !silence.IsAtSwitch;
         }
         if (!IsLooking)
         {
             _tries.StandStill();
+            if (silence.IsAtSwitch)
+            {
+                silence.Steps.BeginWith(silence.AnswerTime);
+            }
         }
         return null;
     }
@@ -556,6 +590,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     /// <param name="reply">What the hub said after a break. Null in a look after a silence: there it has been asked before.</param>
     private LastingDelivery? HearNothing(IHubReceiver receiver, RangeReply? reply)
     {
+        Waits++;
         SilentPlace place = Reached;
         PartitionRange? named = reply is null ? _sought?.Named : reply.Answer?.Range;
         NewestMeans? means =
@@ -696,6 +731,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         _lastEnding = ending;
         if (HubTryFailure.Of(ending) is { } why)
         {
+            Waits++;
             _sought = unfinished;
             if (ending.Kind is HubEndingKind.GivenUp && _tries.Left <= TimeSpan.Zero)
             {

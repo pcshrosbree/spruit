@@ -295,6 +295,54 @@ public sealed class JoinedStartTests
         });
     }
 
+    /// <summary>The first answer names 8, and doesn't come as far as the files. It doesn't settle the question, but the hub had 8. The files begin with 7 and lack 8, so the read must not go on to 9 without a sign.</summary>
+    [Fact]
+    public async Task ReadAsync_OnlyAnAnswerThatWasTooOldNamesAnEventBehindTheFirstOne_IsNotPassedInSilence()
+    {
+        ScriptedQuestion question = Answers((4, 8), (9, 10));
+        Stage stage = new(["3 7 9 10"], HubWith(Held(9), Held(10)), question);
+
+        await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
+        {
+            (await AfterOneMoreQuestionAsync(stage, reader, question)).ShouldBe(PartitionItem.Failed);
+            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+        });
+    }
+
+    /// <summary>
+    /// The first answer names 8, and the next one is older still: it names 4, in front of the start, or the files' first event, with which the read begins. That says nothing of 8, and doesn't take its place. The
+    /// files lack 8.
+    /// </summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(7)]
+    public async Task ReadAsync_AnOlderAnswerNamesNoEventBehindTheFilesFirstOne_TheLaterOneIsStillRemembered(long older)
+    {
+        ScriptedQuestion question = Answers((4, 8), (4, older), (9, 10));
+        Stage stage = new(["3 7 9 10"], HubWith(Held(9), Held(10)), question);
+
+        await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
+        {
+            Task<PartitionItem> waiting = reader.ReadAsync().AsTask();
+            for (int answer = 1; answer <= 2; answer++)
+            {
+                await SignInStage.UntilAsync(() =>
+                    (
+                        question.Answered == answer
+                        && stage.Clock.WaitsFor(
+                            TimeSpan.FromTicks(stage.Clock.GetTimestamp()) + RepeatedQuestion.Between
+                        )
+                    ) || waiting.IsCompleted
+                );
+                waiting.IsCompleted.ShouldBeFalse($"{reader.Failure}");
+                stage.Clock.Advance(RepeatedQuestion.Between);
+            }
+
+            (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Failed);
+            (reader.Failure.ShouldNotBeNull().Missed).ShouldBe(Position(8));
+        });
+    }
+
     /// <summary>
     /// Of the oldest numbers that the answers have named, the greatest one counts, also if a later answer names a lower one. So the hub has nothing in front of the files' first event. Nor
     /// has any answer named one there: the number lies in a hole.
