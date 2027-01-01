@@ -193,7 +193,7 @@ This is what exists in each language today:
 | Count the events that a program sends to one partition | a program can use it | a program can use it |
 | Read a partition's Capture files one after the other, from memory | built, not yet exposed | built, not yet exposed |
 | Ask storage for one page of the list of files | built, not yet exposed | built, not yet exposed |
-| Ask storage for the whole list, page after page | built, not yet exposed | built, not yet exposed: up to 1,000 pages |
+| Ask storage for the whole list, page after page | built, not yet exposed | built, not yet exposed |
 | Ask storage for one part of a file | built, not yet exposed | built, not yet exposed |
 | Read one Capture file from storage | built, not yet exposed: part by part | built, not yet exposed: whole files of up to 64 MiB |
 | Read a partition's Capture files from storage, one after the other, from the earliest event | built, not yet exposed | built, not yet exposed: small partitions, whose files are all in memory together |
@@ -248,8 +248,8 @@ From a checkpoint that names an event, the reader looks for that event in the fi
 In the same run, this reader went from 30 files into the hub without a reported error, and gave 12,432 events, each once and in order. At that commit, it listed the files only once. Looking for new files, and what follows if the check at the switch fails, have met only our own tests.
 
 **In Rust, the reader from memory can get its files from storage,** so far only for a small partition, only from the earliest event to the end of the list, and without going on to the hub. Spruit lists the files, fetches each one whole and then reads them, so all of them are in memory together. If an answer with a file breaks off, the next try goes on at the first byte that does not count yet. The read ends
-with an error before it asks for the bytes of a file if the list has more than 1,000 pages, if more than 10,000 of its entries have the name of a file of the partition, if those names and their ETags have more than 16 MiB,
-if one file that it would fetch has more than 64 MiB, or if those files together have more than 256 MiB. Only a build with a special compiler flag, for the project's own trial runs, has a way in to it. In [one run on Azure](spikes/results/rust-first-read-run.md), an earlier version gave the events of two partitions' files, each once and in order.
+with an error before it asks for the bytes of a file if one that it would fetch has more than 64 MiB, or if those files together have more than 256 MiB. The list can have any number of pages. But the read ends with an error if Spruit notices that they lead round in a circle ([decision 0135](docs/decisions/0135-how-far-spruit-goes-to-notice-a-list-of-files-that-goes-back.md)). So it does if the list has more than 10,000,000 names of the partition's files, if the extra numbers that can follow the name format in these names have more than 200,000,000 digits together, or if the ETags of these files have more than 400,000,000 characters together (decisions [0111](docs/decisions/0111-when-storage-gives-wrong-answers-or-lists-without-an-end.md) and [0130](docs/decisions/0130-more-exact-rules-for-reading-files-from-storage.md)).
+Only a build with a special compiler flag, for the project's own trial runs, has a way in to it. In [one run on Azure](spikes/results/rust-first-read-run.md), an earlier version gave the events of two partitions' files, each once and in order.
 
 **Both libraries have these parts too:** signing in to storage, asking it for one page of the list of files,
 the rules for trying a request again, those for file names, those for telling a folder from a file, making an event from the
