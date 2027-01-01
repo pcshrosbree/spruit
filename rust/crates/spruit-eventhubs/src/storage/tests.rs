@@ -12,6 +12,7 @@ mod library_log_tests;
 mod list_page_tests;
 mod lookup_tests;
 mod machine;
+mod markers_tests;
 mod page_bounds_tests;
 mod page_case_tests;
 mod page_shape_tests;

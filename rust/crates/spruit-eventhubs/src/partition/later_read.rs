@@ -27,7 +27,7 @@ pub(crate) struct Behind {
 #[derive(Debug)]
 pub(crate) enum LaterStep<F> {
     /// Fetch this file, whole, and say with [`LaterRead::fetched`] what came of it. That is asked for once.
-    Fetch(F),
+    Fetch(FileInTheList<F>),
     /// Hand this to the program.
     Give(Item),
     /// The read ends with this.
@@ -37,31 +37,17 @@ pub(crate) enum LaterStep<F> {
 }
 
 /// Goes over new files, in their order. After an error it is at its end.
-pub(crate) struct LaterRead<F> {
-    files: Vec<LaterFile<F>>,
-    /// The place of the file that was opened last.
+pub(crate) struct LaterRead {
+    /// Their places in the list that they came with.
+    files: Vec<usize>,
+    /// Which of them was opened last.
     open: usize,
     walk: Walk<'static>,
     limits: Limits,
 }
 
-struct LaterFile<F> {
-    name: String,
-    order: FileOrder,
-    /// `None` once it was asked for.
-    fetch: Option<F>,
-}
-
-impl<F> LaterRead<F> {
-    pub(crate) fn new(files: Vec<FileInTheList<F>>, behind: Behind, limits: Limits) -> Self {
-        let files: Vec<_> = files
-            .into_iter()
-            .map(|file| LaterFile {
-                name: file.name,
-                order: file.order,
-                fetch: Some(file.file),
-            })
-            .collect();
+impl LaterRead {
+    pub(crate) fn new(files: Vec<usize>, behind: Behind, limits: Limits) -> Self {
         Self {
             walk: Walk::behind(behind, files.len()),
             files,
@@ -70,20 +56,31 @@ impl<F> LaterRead<F> {
         }
     }
 
-    /// The next step. The program has had what was given before, or it wouldn't ask for more.
-    pub(crate) fn next(&mut self) -> LaterStep<F> {
+    /// The next step. The program has had what was given before, or it wouldn't ask for more. `list` is the one that the files came with, and no other one comes before
+    /// this read has ended. `name_of` is for an error.
+    pub(crate) fn next<F: Clone>(
+        &mut self,
+        list: &[FileInTheList<F>],
+        name_of: impl Fn(&FileOrder) -> String,
+    ) -> LaterStep<F> {
         self.walk.is_asked();
         loop {
-            let files = &mut self.files;
-            let name = |file: usize| files.get(file).map_or("", |file| file.name.as_str());
+            let files = &self.files;
+            let listed = |file: usize| files.get(file).and_then(|place| list.get(*place));
+            let name = |file: usize| {
+                listed(file)
+                    .map_or_else(String::new, |file| name_of(&file.order))
+                    .into()
+            };
             match self.walk.next(name) {
                 Next::Open(file) => {
                     self.open = file;
-                    let Some(fetch) = files.get_mut(file).and_then(|file| file.fetch.take()) else {
-                        debug_assert!(false, "each file is asked for once");
+                    let Some(file) = listed(file) else {
+                        debug_assert!(false, "the walk knows how many there are");
                         return LaterStep::End;
                     };
-                    return LaterStep::Fetch(fetch);
+                    // clone: the list stays, to be compared with the next one.
+                    return LaterStep::Fetch(file.clone());
                 }
                 Next::Block => self.walk.reads_block(),
                 Next::Give(item) => return LaterStep::Give(item),
@@ -116,8 +113,8 @@ impl<F> LaterRead<F> {
         self.walk.holds_something()
     }
 
-    /// The file out of which the last item came.
-    pub(crate) fn file(&self) -> Option<&FileOrder> {
-        self.files.get(self.open).map(|file| &file.order)
+    /// The file out of which the last item came, as its place in the list.
+    pub(crate) fn file(&self) -> Option<usize> {
+        self.files.get(self.open).copied()
     }
 }

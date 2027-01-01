@@ -19,14 +19,13 @@ use crate::live::hub_question::HubQuestion;
 use crate::live::live_read::{HubAtTheCheckpoint, LiveRead, LiveReadError};
 use crate::live::reader::LiveError;
 use crate::live::steps::LiveStart;
-use crate::names::partition_names::FileOrder;
 use crate::partition::behind_the_files::{Ahead, BehindTheFiles, Checked, Due, Reason, WaitTimes};
 use crate::partition::file_source::{self, FileList, FileSource};
 use crate::partition::files_error::FilesError;
 use crate::partition::join::Known;
 use crate::partition::later_read::{Behind, LaterRead, LaterStep};
 use crate::partition::listed_file::Unavailable;
-use crate::partition::new_files::{HasChanged, KnownFiles};
+use crate::partition::new_files::{KnownFiles, NoNewFiles};
 use crate::partition::resume::Side;
 use crate::partition::{GapReason, Item};
 use crate::storage::partition_files::{ListedEntry, NotFetched};
@@ -34,19 +33,17 @@ use crate::storage::partition_files::{ListedEntry, NotFetched};
 /// Where the read gets the files that come later, and what it knows of those that it has.
 pub(crate) struct LaterFiles {
     source: Box<dyn FileSource>,
-    known: KnownFiles,
-    /// Of the files that the read begins with, in their order.
-    first: Vec<FileOrder>,
+    /// Until the files are listed anew, those that the read begins with.
+    known: KnownFiles<ListedEntry>,
     limits: Limits,
 }
 
 impl LaterFiles {
     /// `first` is the list of the files that the read begins with.
-    pub(crate) fn new(source: Box<dyn FileSource>, first: &FileList, limits: Limits) -> Self {
+    pub(crate) fn new(source: Box<dyn FileSource>, first: FileList, limits: Limits) -> Self {
         Self {
             source,
             known: KnownFiles::of(first),
-            first: first.iter().map(|file| file.order.clone()).collect(),
             limits,
         }
     }
@@ -60,7 +57,7 @@ impl LaterFiles {
 
 /// New files that are being read.
 pub(super) struct NewFiles {
-    read: LaterRead<ListedEntry>,
+    read: LaterRead,
     /// The file that is asked for.
     fetch: Option<file_source::Asked<Result<Vec<u8>, Unavailable>>>,
     /// What has come of that.
@@ -149,7 +146,7 @@ where
     /// The files of the first list have run out. `file` is the place in that list of the one with this last event.
     pub(super) fn comes_to_the_end(&mut self, last: Last, file: Option<usize>, waits: WaitTimes) {
         let number = last.event.position.sequence_number;
-        if let Some(file) = file.and_then(|file| self.later.first.get(file)) {
+        if let Some(file) = file.and_then(|file| self.later.known.file(file)) {
             let file = file.clone();
             if self.last_sequence_number == Some(number) {
                 self.later.known.gave_an_event(file);
@@ -231,9 +228,13 @@ where
         };
         let new = match self.later.known.new_ones(list) {
             Ok(new) => new,
-            Err(HasChanged { name }) => {
+            Err(NoNewFiles::HasChanged(file)) => {
+                let name = self.later.source.name_of(&file);
                 let error = FilesError::unavailable(Unavailable::Changed);
                 return self.fails(error.described(&name, self.last_sequence_number, None));
+            }
+            Err(NoNewFiles::NoMemory(error)) => {
+                return self.fails(JoinedReadError::Storage(error.into()));
             }
         };
         if new.is_empty() {
@@ -290,7 +291,8 @@ where
             }
             Some(Err(_)) | None => {}
         }
-        match files.read.next() {
+        let list = self.later.known.files();
+        match (files.read).next(list, |file| self.later.source.name_of(file)) {
             LaterStep::Fetch(file) => {
                 files.fetch = Some(self.later.source.fetches(file));
                 self.phase = Phase::ReadsNewFiles { files, hub };
@@ -304,8 +306,10 @@ where
                     // The files can go on by themselves, so the receiver isn't needed any more.
                     hub = None;
                     files.has_come = true;
-                    if let Some(file) = files.read.file() {
-                        self.later.known.gave_an_event(file.clone());
+                    let known = &mut self.later.known;
+                    if let Some(file) = files.read.file().and_then(|file| known.file(file)).cloned()
+                    {
+                        known.gave_an_event(file);
                     }
                 }
                 self.phase = Phase::ReadsNewFiles { files, hub };

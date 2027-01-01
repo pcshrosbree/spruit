@@ -21,8 +21,7 @@ use crate::storage::first_read::{
     FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, reads,
 };
 use crate::storage::partition_files::{
-    FilesInStorage, MOST_BYTES, MOST_FILES, MOST_PAGES, MOST_TEXT, NotFetched, PartitionFiles,
-    Storage, TheseFiles, WhichFiles,
+    FilesInStorage, ListBounds, MOST_BYTES, NotFetched, PartitionFiles, Storage, WhichFiles,
 };
 
 const WHICH: WhichFiles<'_> = WhichFiles {
@@ -67,6 +66,7 @@ fn storage_at(server: &Server) -> Storage {
         hub,
         strategy: Shared::of(Tries::at_most(1)),
         limit: None,
+        bounds: ListBounds::default(),
     }
 }
 
@@ -177,27 +177,24 @@ async fn of_a_later_list_only_what_is_new_is_fetched() {
         answer_with(&fourth, "0x5"),
     ])
     .await;
-    let which = TheseFiles {
-        format: WHICH.format.to_owned(),
-        namespace: WHICH.namespace.to_owned(),
-        hub: WHICH.hub.to_owned(),
-        partition: WHICH.partition.to_owned(),
-    };
-    let files = FilesInStorage::new(Arc::new(storage_at(&server)), which);
+    let files = FilesInStorage::new(Arc::new(storage_at(&server)), WHICH.names().unwrap());
     let list = files.lists().await.unwrap();
     assert_eq!(list.len(), 1, "the folder is no file");
-    let mut known = KnownFiles::of(&list);
-    known.gave_an_event(list[0].order.clone());
+    let last = list[0].order.clone();
+    let mut known = KnownFiles::of(list);
+    known.gave_an_event(last);
 
     let list = files.lists().await.unwrap();
     assert_eq!(list.len(), 4);
     let new = known.new_ones(list).unwrap();
-    let names: Vec<_> = new.iter().map(|file| file.name.clone()).collect();
+    let new: Vec<_> = new.iter().map(|place| &known.files()[*place]).collect();
+    let names: Vec<_> = new.iter().map(|file| files.name_of(&file.order)).collect();
     assert_eq!(names, [name(2), name(3)]);
     assert_eq!(known.stay_out(), 2);
     assert_eq!(server.requests().len(), 3, "nothing is fetched yet");
     for (file, bytes) in new.into_iter().zip([third, fourth]) {
-        assert_eq!(files.fetches(file.file).await.unwrap().unwrap(), bytes);
+        let fetched = files.fetches(file.clone()).await.unwrap();
+        assert_eq!(fetched.unwrap(), bytes);
     }
     let requests = server.requests();
     assert_eq!(requests.len(), 5);
@@ -455,104 +452,147 @@ async fn too_many_bytes_together_are_not_asked_for() {
     assert_eq!(server.requests().len(), 2);
 }
 
-/// The bound is for the partition's files. Any number of others can be beside them.
-#[tokio::test]
-async fn too_many_files_end_it_with_an_error() {
-    let entries = |of_a_page: usize, on_it: usize| {
-        let one = |number: usize| {
-            let all = of_a_page * 1_000 + number;
-            let (minute, second) = (all / 60, all % 60);
-            let (hour, minute) = (minute / 60, minute % 60);
-            let name = format!("contoso/readings/3/2026/12/30/{hour:02}/{minute:02}/{second:02}");
-            listed(&format!("{name}.avro"), 1, all)
-        };
-        (0..on_it).map(one).collect::<String>()
+/// The list of these pages, by these bounds.
+async fn listed_by(
+    pages: &[(String, &str)],
+    bounds: ListBounds,
+) -> (Result<usize, NotFetched>, usize) {
+    let answers = pages.iter();
+    let answers = answers.map(|(entries, next)| answer("200 OK", &page(entries, next)));
+    let server = answering(answers.collect()).await;
+    let storage = Storage {
+        bounds,
+        ..storage_at(&server)
     };
-    let others: String = (0..1_000)
-        .map(|number| listed(&format!("other/{number}"), 1, number))
+    let list = storage.list_of(&WHICH.names().unwrap()).await;
+    let count = list.map(|list| list.files.len());
+    (count, server.requests().len())
+}
+
+/// The bounds of records 0111, point 5, and 0130, point 1.
+#[test]
+fn a_list_can_have_ten_million_files() {
+    const FILES: usize = 10_000_000;
+    const DIGITS: usize = 200_000_000;
+    const ETAGS: usize = 400_000_000;
+    let bounds = ListBounds::default();
+    assert!(bounds.hold(FILES, DIGITS, ETAGS).is_ok());
+    assert!(matches!(
+        bounds.hold(FILES + 1, 0, 0),
+        Err(NotFetched::TooManyFiles { most: FILES })
+    ));
+    assert!(matches!(
+        bounds.hold(0, DIGITS + 1, 0),
+        Err(NotFetched::TooManyDigits { most: DIGITS })
+    ));
+    assert!(matches!(
+        bounds.hold(0, 0, ETAGS + 1),
+        Err(NotFetched::TooManyEtagCharacters { most: ETAGS })
+    ));
+    assert_eq!(bounds.pages_with_fingerprints, 100_000);
+}
+
+/// Neither so many files nor so many pages end it.
+#[tokio::test]
+async fn a_list_of_more_than_ten_thousand_files_on_many_pages_is_read() {
+    let pages: Vec<_> = (0..1_100_usize)
+        .map(|number| {
+            let of_the_page = |on_it: usize| {
+                let second = number * 10 + on_it;
+                let (hour, minute) = (second / 3_600, second / 60 % 60);
+                let second = second % 60;
+                let name =
+                    format!("contoso/readings/3/2026/12/30/{hour:02}/{minute:02}/{second:02}.avro");
+                listed(&name, 1, 1)
+            };
+            let entries: String = (0..10).map(of_the_page).collect();
+            (entries, format!("m{number}"))
+        })
         .collect();
-    for (behind, is_too_many) in [(1, true), (0, false)] {
-        let last = [entries(MOST_FILES / 1_000, behind), others.clone()];
-        let last = if behind > 0 { &last[0] } else { &last[1] };
-        let mut answers: Vec<_> = (0..MOST_FILES / 1_000)
-            .map(|number| {
-                answer(
-                    "200 OK",
-                    &page(&entries(number, 1_000), &format!("m{number}")),
-                )
-            })
-            .collect();
-        answers.push(answer("200 OK", &page(last, "")));
-        let pages = answers.len();
-        let server = answering(answers).await;
-        let error = error_of(&server).await;
-        if is_too_many {
-            assert!(matches!(error, NotFetched::TooManyFiles { most } if most == MOST_FILES));
-            assert_eq!(server.requests().len(), pages);
-        } else {
-            // The first file is asked for, and refused.
-            assert!(matches!(error, NotFetched::Answer(_)), "{error:?}");
-            assert_eq!(server.requests().len(), pages + 1);
-        }
-    }
+    let mut pages: Vec<_> = pages
+        .iter()
+        .map(|(entries, next)| (entries.clone(), next.as_str()))
+        .collect();
+    pages.last_mut().unwrap().1 = "";
+    let (count, requests) = listed_by(&pages, ListBounds::default()).await;
+    assert_eq!((count.unwrap(), requests), (11_000, 1_100));
 }
 
+/// Each bound by itself: what it allows, and one more. A file counts each time that it is listed, and so does a folder. Other names count for nothing.
 #[tokio::test]
-async fn too_many_pages_end_it_with_an_error() {
-    // The page behind the last one that may come would be the end.
-    let server = Server::with(|number| {
-        let marker = (number < MOST_PAGES).then(|| format!("m{number}"));
-        let page = page("", &marker.unwrap_or_default());
-        vec![Step::Send(answer("200 OK", &page))]
-    })
-    .await;
-    let error = error_of(&server).await;
-    assert!(matches!(error, NotFetched::TooManyPages { most } if most == MOST_PAGES));
-    assert_eq!(server.requests().len(), MOST_PAGES);
-}
-
-/// A server can put millions of characters into one ETag.
-#[tokio::test]
-async fn too_much_text_in_the_list_ends_it_with_an_error() {
-    let with_an_etag = |second: usize, of: usize| {
-        let etag = "a".repeat(of);
+async fn each_bound_of_the_list_holds_by_itself() {
+    const ENOUGH: usize = 1_000;
+    let with = |ending: &str, etag: &str| {
+        let name = format!("contoso/readings/3/2026/12/30/01/00/00{ending}.avro");
         let properties = format!("<Content-Length>1</Content-Length><Etag>{etag}</Etag>");
-        entry(&name(second), &properties)
+        entry(&name, &properties)
     };
-    let a_third = MOST_TEXT / 3;
-    for (more, is_too_much) in [(1, true), (0, false)] {
-        let rest = MOST_TEXT - 2 * a_third - 4 * name(0).len() - 1 + more;
-        let pages = [
-            [with_an_etag(0, 1), with_an_etag(1, a_third)].concat(),
-            with_an_etag(2, a_third),
-            with_an_etag(3, rest),
-        ];
-        let next = ["a", "b", ""];
-        let answers = pages.iter().zip(next);
-        let answers = answers.map(|(entries, next)| answer("200 OK", &page(entries, next)));
-        let server = answering(answers.collect()).await;
-        let error = error_of(&server).await;
-        if is_too_much {
-            assert!(matches!(error, NotFetched::TooMuchText { most } if most == MOST_TEXT));
-            assert_eq!(server.requests().len(), 3);
-        } else {
-            // The first file is asked for, and refused.
-            assert!(matches!(error, NotFetched::Answer(answer) if answer.why == Unusable::Refused));
-            let requests = server.requests();
-            assert!(requests.len() == 4 && requests[3].contains("00.avro"));
-        }
+    let others = [
+        listed("other/2026", 1, 1),
+        listed("contoso/readings/4/2026/12/30/01/00/00_123456.avro", 1, 1),
+    ]
+    .concat();
+    // Three files by three names, five digits, and seven characters. The quotes don't count.
+    let entries = [with("", "\"ab\""), with("_123", "abc"), with("_45", "ab")].concat();
+    let pages = [
+        (others, "next"),
+        (entries.clone(), "last"),
+        (String::new(), ""),
+    ];
+    type Is = fn(&NotFetched) -> bool;
+    let is_files: Is = |error| matches!(error, NotFetched::TooManyFiles { most: 2 });
+    let is_digits: Is = |error| matches!(error, NotFetched::TooManyDigits { most: 4 });
+    let is_etags: Is = |error| matches!(error, NotFetched::TooManyEtagCharacters { most: 6 });
+    for (enough, too_few, is_it) in [
+        ([3, ENOUGH, ENOUGH], [2, ENOUGH, ENOUGH], is_files),
+        ([ENOUGH, 5, ENOUGH], [ENOUGH, 4, ENOUGH], is_digits),
+        ([ENOUGH, ENOUGH, 7], [ENOUGH, ENOUGH, 6], is_etags),
+    ] {
+        let bounds =
+            |[files, digits, etags]: [usize; 3]| ListBounds::for_a_test(files, digits, etags);
+        let (count, requests) = listed_by(&pages, bounds(enough)).await;
+        assert_eq!((count.unwrap(), requests), (3, 3));
+        let (error, requests) = listed_by(&pages, bounds(too_few)).await;
+        let error = error.unwrap_err();
+        assert!(is_it(&error), "{error:?}");
+        assert_eq!(requests, 2);
     }
+    // The same file on two pages: its digits and its ETag count twice.
+    let once = || with("_123", "\"ab\"");
+    let twice = [(once(), "next"), (once(), "")];
+    let (count, _) = listed_by(&twice, ListBounds::for_a_test(2, 6, 4)).await;
+    assert_eq!(count.unwrap(), 1);
+    for (digits, etags) in [(5, 4), (6, 3)] {
+        let (error, _) = listed_by(&twice, ListBounds::for_a_test(2, digits, etags)).await;
+        let error = error.unwrap_err();
+        let expected = if digits == 5 {
+            matches!(error, NotFetched::TooManyDigits { most: 5 })
+        } else {
+            matches!(error, NotFetched::TooManyEtagCharacters { most: 3 })
+        };
+        assert!(expected, "{error:?}");
+    }
+    // The same file twice, and a folder.
+    let twice = [with("", "a"), with("", "a"), listed(&name(5), 0, 1)].concat();
+    let bounds = ListBounds::for_a_test(2, ENOUGH, ENOUGH);
+    let (error, _) = listed_by(&[(twice, "")], bounds).await;
+    assert!(is_files(&error.unwrap_err()));
 }
 
-/// The list would end after that. What should have come behind the marker is missing then.
+/// The list would end after that. What should have come behind the marker is missing then. Only of the first two pages a marker is known for good here.
 #[tokio::test]
 async fn a_marker_that_comes_again_ends_it_with_an_error() {
-    let next = ["a", "b", "a", ""];
-    let answers = next.map(|marker| answer("200 OK", &page("", marker)));
-    let server = answering(answers.to_vec()).await;
-    let error = error_of(&server).await;
-    assert!(matches!(error, NotFetched::Circle), "{error:?}");
-    assert_eq!(server.requests().len(), 3);
+    for (next, requests) in [
+        (&["a", "b", "a", ""][..], 3),
+        (&["a", "b", "c", "d", "b", ""], 5),
+        (&["a", "b", "c", "d", "e", "d", ""], 6),
+    ] {
+        let pages: Vec<_> = next.iter().map(|marker| (String::new(), *marker)).collect();
+        let (error, asked) = listed_by(&pages, ListBounds::for_a_test(9, 9, 9)).await;
+        let error = error.unwrap_err();
+        assert!(matches!(error, NotFetched::Circle), "{next:?}: {error:?}");
+        assert_eq!(asked, requests, "{next:?}");
+    }
 }
 
 /// Nothing is asked for then.

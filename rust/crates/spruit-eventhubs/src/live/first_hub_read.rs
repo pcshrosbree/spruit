@@ -35,7 +35,6 @@ use crate::date_clock::since_1970;
 use crate::event::EventHubsEvent;
 use crate::event::position::EventPosition;
 use crate::event::time;
-use crate::names::format::DEFAULT;
 use crate::partition::Item;
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::joined_read::at_the_end::LaterFiles;
@@ -46,7 +45,7 @@ use crate::question::PartitionRange;
 use crate::retry::backoff::Backoff;
 use crate::retry::programs_own::Shared;
 use crate::storage::first_read::{FirstReadError, FirstReadSource, files_of, kind_of, storage_of};
-use crate::storage::partition_files::{FilesInStorage, TheseFiles};
+use crate::storage::partition_files::FilesInStorage;
 use crate::storage::token_keeper::TokenKeeper;
 
 /// So many messages and bytes wait at most. They are this trial's own.
@@ -368,19 +367,13 @@ pub async fn first_joined_read(
         Ok(storage) => Arc::new(storage),
         Err(error) => return ended_at_once(error.into()),
     };
-    let fetched = match files_of(&storage, files).await {
+    let mut fetched = match files_of(&storage, files).await {
         Ok(fetched) => fetched,
         Err(error) => return ended_at_once(error.into()),
     };
-    let which = TheseFiles {
-        format: DEFAULT.to_owned(),
-        namespace: files.namespace.to_owned(),
-        hub: files.hub.to_owned(),
-        partition: files.partition.to_owned(),
-    };
     let limits = Limits::default();
-    let source = Box::new(FilesInStorage::new(storage, which));
-    let later = LaterFiles::new(source, &fetched.list, limits);
+    let source = Box::new(FilesInStorage::new(storage, Arc::clone(&fetched.names)));
+    let later = LaterFiles::new(source, std::mem::take(&mut fetched.list), limits);
     let listed = fetched.listed();
     let files = MemoryRead::from_the_earliest(&listed, limits);
     let start = LiveStart::Earliest;

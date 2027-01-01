@@ -1,5 +1,9 @@
 //! Tells the names of one partition's files from all others.
 
+use std::cmp::Ordering;
+use std::collections::TryReserveError;
+use std::fmt::Write as _;
+
 use super::format::{Field, NameFormat, Part};
 use super::machine::{BehindSecond, Ending, Machine};
 
@@ -24,15 +28,41 @@ pub(crate) struct FileName<'n> {
     ending: &'n str,
 }
 
-/// The place of a file among those of its partition, to be kept without its name. Two files have the same place only if they have the same name. It says nothing
-/// about files of another partition, or in another format of names, though such places can be compared too.
-#[cfg(feature = "storage")]
+/// The place of a file among those of its partition: by the date and time, and within a second by the number, where a file without one is the first.
+///
+/// Two files have the same place only if they have the same name, and [`PartitionNames::name_of`] gives that name. It says nothing about files of another partition, or
+/// in another format of names, though such places can be compared too.
+///
+/// A list can have ten million files, so this is small, and has memory of its own only for a number that no file of Capture's has.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct FileOrder {
     time: u64,
-    /// A longer number is greater.
-    ending_length: usize,
-    ending: String,
+    further: Further,
+}
+
+/// Which file of its second it is. The order of the two cases counts.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Further {
+    /// 0 stands for the first one, whose name has no number: none has a 0 there.
+    Number(u64),
+    /// The digits of a number that is greater than each of those.
+    Long(LongNumber),
+}
+
+/// It has no leading zero, so a longer one is greater.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LongNumber(Box<str>);
+
+impl Ord for LongNumber {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.0.len(), &self.0).cmp(&(other.0.len(), &other.0))
+    }
+}
+
+impl PartialOrd for LongNumber {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 #[cfg(all(test, feature = "storage"))]
@@ -41,29 +71,41 @@ impl FileOrder {
     pub(crate) fn of_a_second(second: u64) -> Self {
         Self {
             time: second,
-            ending_length: 0,
-            ending: String::new(),
+            further: Further::Number(0),
         }
+    }
+
+    pub(crate) fn second(&self) -> u64 {
+        self.time
+    }
+}
+
+impl FileOrder {
+    /// # Errors
+    ///
+    /// There is no memory for a very long number.
+    pub(crate) fn of(name: FileName<'_>) -> Result<Self, TryReserveError> {
+        let digits = name.ending.strip_prefix('_').unwrap_or("0");
+        let further = if let Ok(number) = digits.parse() {
+            Further::Number(number)
+        } else {
+            let mut copy = String::new();
+            copy.try_reserve_exact(digits.len())?;
+            copy.push_str(digits);
+            Further::Long(LongNumber(copy.into_boxed_str()))
+        };
+        Ok(Self {
+            time: name.time,
+            further,
+        })
     }
 }
 
 #[cfg(feature = "storage")]
-impl From<FileName<'_>> for FileOrder {
-    fn from(name: FileName<'_>) -> Self {
-        let (time, ending_length, ending) = name.order();
-        Self {
-            time,
-            ending_length,
-            ending: ending.to_owned(),
-        }
-    }
-}
-
-impl<'n> FileName<'n> {
-    /// By this, the files of a partition are ordered: by the date and time, and within a second by the number, where a file without
-    /// one is the first. The number has no upper limit. It has no leading zero, so a longer one is greater.
-    pub(super) fn order(&self) -> (u64, usize, &'n str) {
-        (self.time, self.ending.len(), self.ending)
+impl FileName<'_> {
+    /// How many digits the number behind the time has. 0 if there is none.
+    pub(crate) fn digits(&self) -> usize {
+        self.ending.strip_prefix('_').map_or(0, str::len)
     }
 }
 
@@ -125,6 +167,48 @@ impl PartitionNames {
         }
     }
 
+    /// The name of the file with this place, byte for byte as it was listed. The place has to come from a name that these names have judged.
+    ///
+    /// The fields can stand in any order, and their numbers need not make a date.
+    ///
+    /// # Errors
+    ///
+    /// There is no memory for it.
+    pub(crate) fn name_of(&self, place: &FileOrder) -> Result<String, TryReserveError> {
+        let mut name = String::new();
+        for part in self.format.parts() {
+            match part {
+                Part::Text(text) => adds(&mut name, text)?,
+                Part::Field(Field::Namespace) => adds(&mut name, self.format.namespace())?,
+                Part::Field(Field::EventHub) => adds(&mut name, self.format.hub())?,
+                Part::Field(Field::PartitionId) => adds(&mut name, &self.partition)?,
+                Part::Field(field) => {
+                    let above = (place.time.checked_div(unit(*field))).unwrap_or_default();
+                    // The year is the first field of the time, so nothing stands above it.
+                    let value = if *field == Field::Year {
+                        above
+                    } else {
+                        above % 100
+                    };
+                    adds_number(&mut name, value, field.digits())?;
+                }
+            }
+        }
+        match &place.further {
+            Further::Number(0) => {}
+            Further::Number(number) => {
+                adds(&mut name, "_")?;
+                adds_number(&mut name, *number, 1)?;
+            }
+            Further::Long(LongNumber(number)) => {
+                adds(&mut name, "_")?;
+                adds(&mut name, number)?;
+            }
+        }
+        adds(&mut name, ".avro")?;
+        Ok(name)
+    }
+
     /// If the name begins with the format, filled in for this partition: what follows, and the date and time as one number, from the
     /// year down to the second.
     fn begin<'n>(&self, name: &'n str) -> Option<(&'n str, u64)> {
@@ -163,6 +247,23 @@ impl PartitionNames {
             _ => false,
         }
     }
+}
+
+fn adds(name: &mut String, text: &str) -> Result<(), TryReserveError> {
+    name.try_reserve(text.len())?;
+    name.push_str(text);
+    Ok(())
+}
+
+/// With zeros in front, if it has fewer digits than `least`.
+fn adds_number(name: &mut String, number: u64, least: usize) -> Result<(), TryReserveError> {
+    /// No number has more.
+    const MOST_DIGITS: usize = 20;
+
+    name.try_reserve(MOST_DIGITS.max(least))?;
+    let written = write!(name, "{number:0least$}");
+    debug_assert!(written.is_ok(), "a text takes whatever comes");
+    Ok(())
 }
 
 /// What a field counts in the date and time as one number, which has two digits for each field behind the year.

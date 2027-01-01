@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use proptest::prelude::*;
 use proptest::sample::{select, subsequence};
@@ -10,6 +11,7 @@ use serde_json::Value;
 use super::format::{DEFAULT, Field, FormatFault, NameFormat};
 use super::listing::Listing;
 use super::machine::{BehindSecond, Ending, Machine};
+use super::partition_names::FileOrder;
 use super::partition_names::{FileName, NameKind, PartitionNames};
 use crate::canonical_form::json_of;
 
@@ -79,7 +81,7 @@ fn a_case_gives_its_files_in_order_and_the_names_that_almost_fit() {
                 NameKind::Other => {}
             }
         }
-        files.sort_by_key(FileName::order);
+        files.sort_by_key(|file| place(*file));
 
         let found: Vec<&str> = files.iter().map(|file| file.name).collect();
         assert_eq!(found, names_of(case, "files"), "{about}");
@@ -88,10 +90,10 @@ fn a_case_gives_its_files_in_order_and_the_names_that_almost_fit() {
         if case.get("read").is_some() {
             let read = names_of(case, "read");
             let last = files.iter().rfind(|file| read.contains(&file.name));
-            let last = last.unwrap().order();
+            let last = place(*last.unwrap());
             let late: Vec<&str> = files
                 .iter()
-                .filter(|file| !read.contains(&file.name) && file.order() < last)
+                .filter(|file| !read.contains(&file.name) && place(**file) < last)
                 .map(|file| file.name)
                 .collect();
             assert_eq!(late, names_of(case, "late"), "{about}");
@@ -212,10 +214,9 @@ proptest! {
         else {
             panic!("both are files: {one_name}, {other_name}");
         };
-        let number = |ending: &str| ending.strip_prefix('_').map_or(0, |n| n.parse::<u128>().unwrap());
         prop_assert_eq!(
-            one_file.order().cmp(&other_file.order()),
-            (one.0, number(one.1)).cmp(&(other.0, number(other.1)))
+            place(one_file).cmp(&place(other_file)),
+            (one.0, number_of(one.1)).cmp(&(other.0, number_of(other.1)))
         );
     }
 
@@ -231,6 +232,94 @@ proptest! {
             prop_assert_eq!(file.name, name.as_str());
         }
     }
+}
+
+fn place(file: FileName<'_>) -> FileOrder {
+    FileOrder::of(file).unwrap()
+}
+
+/// The number at the end of a name. None is 0, and no name has that one.
+fn number_of(ending: &str) -> u128 {
+    ending
+        .strip_prefix('_')
+        .map_or(0, |number| number.parse().unwrap())
+}
+
+/// Any four digits for the year and two for each other field, also if they make no date.
+fn any_digits() -> impl Strategy<Value = [u16; 6]> {
+    let two_digits = prop_oneof![Just(0_u16), Just(99), 0_u16..100];
+    (
+        prop_oneof![Just(0_u16), Just(9_999), 0_u16..10_000],
+        prop::array::uniform5(two_digits),
+    )
+        .prop_map(|(year, [month, day, hour, minute, second])| {
+            [year, month, day, hour, minute, second]
+        })
+}
+
+/// The greatest number that a place holds as one, its neighbours, and numbers of 19 to 22 digits.
+fn any_ending() -> impl Strategy<Value = String> {
+    prop_oneof![
+        select(&ENDINGS[..]).prop_map(str::to_owned),
+        select(
+            &[
+                "_18446744073709551614",
+                "_18446744073709551615",
+                "_18446744073709551616",
+                "_184467440737095516150",
+            ][..]
+        )
+        .prop_map(str::to_owned),
+        "_[1-9][0-9]{18,21}",
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(5_000))]
+
+    /// A list keeps no names, so each has to come back from its place, byte for byte.
+    #[test]
+    fn a_name_comes_back_from_its_place(
+        text in formats(Field::ALL.to_vec()),
+        source in sources(),
+        time in any_digits(),
+        ending in any_ending(),
+    ) {
+        if let Ok(format) = NameFormat::new(&text, NAMESPACE, source.0) {
+            let partition = PartitionNames::new(format, source.1);
+            let name = filled(&text, source, time, &ending);
+            let NameKind::File(file) = partition.judge(&name) else {
+                panic!("it is a file: {name}");
+            };
+            prop_assert_eq!(partition.name_of(&place(file)).unwrap(), name);
+        }
+    }
+
+    /// Two places are the same only if the names are. They are ordered by the time, and then by the number.
+    #[test]
+    fn places_are_ordered_as_their_names(
+        one in (any_digits(), any_ending()),
+        other in (any_digits(), any_ending()),
+        have_one_time in any::<bool>(),
+    ) {
+        let names = PartitionNames::new(NameFormat::new(DEFAULT, NAMESPACE, "orders").unwrap(), "3");
+        let times = [one.0, if have_one_time { one.0 } else { other.0 }];
+        let [one_name, other_name] = [(times[0], &one.1), (times[1], &other.1)]
+            .map(|(time, ending)| filled(DEFAULT, ("orders", "3"), time, ending));
+        let (NameKind::File(one_file), NameKind::File(other_file)) = (names.judge(&one_name), names.judge(&other_name)) else {
+            panic!("both are files: {one_name}, {other_name}");
+        };
+        let places = [one_file, other_file].map(place);
+        let expected = (times[0], number_of(&one.1)).cmp(&(times[1], number_of(&other.1)));
+        prop_assert_eq!(places[0].cmp(&places[1]), expected);
+        prop_assert_eq!(places[0] == places[1], one_name == other_name);
+    }
+}
+
+/// So that ten million files have room.
+#[test]
+fn a_place_is_small() {
+    assert!(size_of::<FileOrder>() <= 24);
 }
 
 proptest! {
@@ -426,50 +515,70 @@ fn a_case_gives_the_names_in_doubt_and_the_files_without_the_folders() {
     for case in &cases {
         let about = text_of(case, "name");
         let partition = PartitionNames::new(format_of(case).unwrap(), text_of(case, "partition"));
-        let mut listing = Listing::new(partition);
-        for entry in case["listed"].as_array().unwrap() {
-            listing.add(text_of(entry, "name"), entry["length"].as_u64());
-        }
-        // A name that is asked about twice would stand here twice.
-        let mut asked = listing.in_doubt();
-        let folders = names_of(case, "folders");
-        for name in &asked {
-            if folders.contains(name) {
-                listing.is_a_folder(name);
-            }
-        }
+        let listed = case["listed"].as_array().unwrap().iter();
+        let listed = listed.map(|entry| (text_of(entry, "name"), entry["length"].as_u64()));
+        let (mut asked, files) = settled(partition, listed, &names_of(case, "folders"));
 
+        // A name that is asked about twice would stand here twice.
         asked.sort_unstable();
         let mut expected = names_of(case, "asked");
         expected.sort_unstable();
         assert_eq!(asked, expected, "{about}");
-        let files: Vec<&str> = listing.files().into_iter().map(|(name, _)| name).collect();
+        let files: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(files, names_of(case, "files"), "{about}");
     }
+}
+
+/// The names that are in doubt, and the files with the places of their entries in the listing, counted from zero, if these names are folders.
+fn settled<'n>(
+    names: PartitionNames,
+    listed: impl IntoIterator<Item = (&'n str, Option<u64>)>,
+    folders: &[&str],
+) -> (Vec<String>, Vec<(String, usize)>) {
+    let names = Arc::new(names);
+    let mut listing = Listing::new(Arc::clone(&names));
+    for (place, (name, length)) in listed.into_iter().enumerate() {
+        listing.add(name, length, || place).unwrap();
+    }
+    let (mut listing, mut asked) = (listing.in_order(), Vec::new());
+    while let Some(name) = listing.next_in_doubt().unwrap() {
+        if folders.contains(&name.as_str()) {
+            listing.is_a_folder();
+        } else {
+            listing.is_a_file().unwrap();
+        }
+        asked.push(name);
+    }
+    let files = listing.files();
+    let files = files.map(|(order, place)| (names.name_of(&order).unwrap(), place));
+    (asked, files.collect())
+}
+
+fn file(name: &str, place: usize) -> (String, usize) {
+    (name.to_owned(), place)
 }
 
 /// Its version and its tier are those of the last entry (decision 0108, point 4), and its place leads there. Entries with other names count too.
 #[test]
 fn the_last_entry_of_a_name_counts() {
     let (first, second) = (HOUR.to_owned() + "14.avro", HOUR.to_owned() + "15.avro");
-    let mut listing = Listing::new(partition_zero());
-    for name in [&first, "something else", &second, &first] {
-        listing.add(name, Some(508));
-    }
-    assert!(listing.in_doubt().is_empty());
-    assert_eq!(listing.files(), [(first.as_str(), 3), (second.as_str(), 2)]);
+    let listed = [&first, "something else", &second, &first].map(|name| (name, Some(508)));
+    let (asked, files) = settled(partition_zero(), listed, &[]);
+    assert!(asked.is_empty());
+    assert_eq!(files, [file(&first, 3), file(&second, 2)]);
 }
 
-/// The answer also holds for an entry that is added behind it.
+/// The last entry can be a folder. If it is one, the last one that can't counts, and all others are out.
 #[test]
-fn a_folder_that_is_known_early_stays_out() {
+fn an_entry_with_a_length_counts_beside_a_folder() {
     let name = HOUR.to_owned() + "14.avro";
-    let mut listing = Listing::new(partition_zero());
-    listing.add(&name, Some(0));
-    assert_eq!(listing.in_doubt(), [&name]);
-    listing.is_a_folder(&name);
-    listing.add(&name, None);
-    assert_eq!(listing.files(), []);
+    let lengths = [Some(0), Some(508), None, Some(509), Some(0), None];
+    let listed = || lengths.map(|length| (name.as_str(), length));
+    for (folders, place) in [(&[name.as_str()][..], 3), (&[], 5)] {
+        let (asked, files) = settled(partition_zero(), listed(), folders);
+        assert_eq!(asked, [name.as_str()]);
+        assert_eq!(files, [file(&name, place)]);
+    }
 }
 
 /// By the number behind the time, and not by the letters of the name.
@@ -479,20 +588,21 @@ fn the_tenth_file_of_a_second_comes_behind_the_second_one() {
         HOUR.to_owned() + "14_10.avro",
         HOUR.to_owned() + "14_2.avro",
     );
-    let mut listing = Listing::new(partition_zero());
-    for name in [&tenth, &second] {
-        listing.add(name, Some(508));
-    }
-    assert_eq!(listing.files(), [(second.as_str(), 1), (tenth.as_str(), 0)]);
+    let listed = [&tenth, &second].map(|name| (name.as_str(), Some(508)));
+    let (_, files) = settled(partition_zero(), listed, &[]);
+    assert_eq!(files, [file(&second, 1), file(&tenth, 0)]);
 }
 
 #[test]
 fn a_name_that_almost_fits_is_not_in_doubt() {
     let name = HOUR.to_owned() + "14";
-    let mut listing = Listing::new(partition_zero());
-    assert_eq!(listing.add(&name, Some(0)), NameKind::AlmostFits);
-    assert!(listing.in_doubt().is_empty());
-    assert_eq!(listing.files(), []);
+    let mut listing = Listing::new(Arc::new(partition_zero()));
+    let kind = listing.add(&name, Some(0), || ());
+    assert_eq!(kind, Ok(NameKind::AlmostFits));
+    assert_eq!(listing.len(), 0);
+    let mut listing = listing.in_order();
+    assert_eq!(listing.next_in_doubt(), Ok(None));
+    assert_eq!(listing.files().count(), 0);
 }
 
 const HOUR: &str = "contoso/orders/0/2026/12/17/22/21/";
@@ -510,21 +620,17 @@ proptest! {
         folders in prop::collection::btree_set(0_usize..6, 0..6),
     ) {
         let names: Vec<String> = (0..6).map(|second| format!("{HOUR}0{second}.avro")).collect();
-        let mut listing = Listing::new(partition_zero());
-        for (which, length) in &listed {
-            listing.add(&names[*which], *length);
-        }
-        let mut asked = Vec::new();
+        let mut expected_to_be_asked = Vec::new();
         for (which, name) in names.iter().enumerate() {
             let last = listed.iter().rfind(|(one, _)| *one == which);
             if last.is_some_and(|(_, length)| length.unwrap_or(0) == 0) {
-                asked.push(name.as_str());
+                expected_to_be_asked.push(name.as_str());
             }
         }
-        prop_assert_eq!(listing.in_doubt(), asked);
-        for which in &folders {
-            listing.is_a_folder(&names[*which]);
-        }
+        let folder_names: Vec<&str> = folders.iter().map(|which| names[*which].as_str()).collect();
+        let entries = listed.iter().map(|(which, length)| (names[*which].as_str(), *length));
+        let (asked, files) = settled(partition_zero(), entries, &folder_names);
+        prop_assert_eq!(asked, expected_to_be_asked);
 
         let expected: Vec<(&str, usize)> = (0..6)
             .filter_map(|name| {
@@ -532,6 +638,7 @@ proptest! {
                 last.map(|place| (names[name].as_str(), place))
             })
             .collect();
-        prop_assert_eq!(listing.files(), expected);
+        let files: Vec<_> = files.iter().map(|(name, place)| (name.as_str(), *place)).collect();
+        prop_assert_eq!(files, expected);
     }
 }

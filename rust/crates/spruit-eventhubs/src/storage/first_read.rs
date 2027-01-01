@@ -11,7 +11,7 @@ use azure_core::credentials::TokenCredential;
 use super::answer_head::AnswerHead;
 use super::container::{Container, NoContainer};
 use super::file_part::NotAsked;
-use super::partition_files::{NotFetched, PartitionFiles, Storage, WhichFiles};
+use super::partition_files::{ListBounds, NotFetched, PartitionFiles, Storage, WhichFiles};
 use super::token_keeper::TokenKeeper;
 use crate::capture::limits::Limits;
 use crate::date_clock::since_1970;
@@ -158,6 +158,7 @@ pub(crate) fn storage_of(
         hub,
         strategy: Shared::of(strategy),
         limit: Some(LIMIT),
+        bounds: ListBounds::default(),
     })
 }
 
@@ -227,10 +228,13 @@ pub(crate) async fn files_of(
 fn of(error: &NotFetched) -> FirstReadError {
     match error {
         NotFetched::Format(_) => FirstReadError::of("name-format", None),
-        NotFetched::TooManyPages { .. } => FirstReadError::of("too-many-pages", None),
         NotFetched::Circle => FirstReadError::of("list-in-a-circle", None),
+        NotFetched::NoMemory(_) => FirstReadError::of("out-of-memory", None),
         NotFetched::TooManyFiles { .. } => FirstReadError::of("too-many-files", None),
-        NotFetched::TooMuchText { .. } => FirstReadError::of("too-much-text", None),
+        NotFetched::TooManyDigits { .. } => FirstReadError::of("too-many-digits", None),
+        NotFetched::TooManyEtagCharacters { .. } => {
+            FirstReadError::of("too-many-etag-characters", None)
+        }
         NotFetched::TooManyBytes { .. } => FirstReadError::of("too-many-bytes", None),
         NotFetched::NotAsked(why) => FirstReadError::of(
             match why {

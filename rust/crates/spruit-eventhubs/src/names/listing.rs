@@ -1,91 +1,154 @@
 //! Which entries of a listing are a partition's files, and which of them storage has to be asked about.
+//!
+//! A listing can have ten million of them. So no name is kept: each is made anew from the file's place when somebody needs it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Reverse;
+use std::collections::TryReserveError;
+use std::sync::Arc;
 
-use super::partition_names::{FileName, NameKind, PartitionNames};
+use super::partition_names::{FileOrder, NameKind, PartitionNames};
 
-/// The entries of one listing, over all its pages. A listing shows a folder like a file without a byte, so whoever uses this asks storage
-/// about each name in doubt, and says here which ones are folders.
-pub(crate) struct Listing<'n> {
-    names: PartitionNames,
-    entries: Vec<Entry<'n>>,
-    /// How many entries have come, also those with other names.
-    count: usize,
-    folders: BTreeSet<&'n str>,
+/// The entries of one listing, over all its pages, as they come. `T` is what the caller keeps of each.
+pub(crate) struct Listing<T> {
+    names: Arc<PartitionNames>,
+    entries: Vec<Entry<T>>,
 }
 
 /// An entry with the name of a file of the partition.
-struct Entry<'n> {
-    file: FileName<'n>,
-    place: usize,
-    can_be_a_folder: bool,
+struct Entry<T> {
+    order: FileOrder,
+    /// Among these entries, from the first one that came.
+    came: u32,
+    state: State,
+    file: T,
 }
 
-impl<'n> Listing<'n> {
-    pub(crate) const fn new(names: PartitionNames) -> Self {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    IsAFile,
+    /// A listing shows a folder like a file without a byte. It may also leave the length out (decision 0122, point 2).
+    CanBeAFolder,
+    /// It doesn't count.
+    IsOut,
+}
+
+/// The same entries in the order of the files. Of each name there is the last entry. If that one can be a folder, the last one that can't comes right behind it, if there
+/// is one, and counts if it is.
+pub(crate) struct FilesInOrder<T> {
+    names: Arc<PartitionNames>,
+    entries: Vec<Entry<T>>,
+    /// All in front of this are settled.
+    settled: usize,
+}
+
+impl<T> Listing<T> {
+    pub(crate) const fn new(names: Arc<PartitionNames>) -> Self {
         Self {
             names,
             entries: Vec::new(),
-            count: 0,
-            folders: BTreeSet::new(),
         }
     }
 
-    /// Takes the next entry, and says what its name is.
-    pub(crate) fn add(&mut self, name: &'n str, length: Option<u64>) -> NameKind<'n> {
-        let place = self.count;
-        self.count = self.count.saturating_add(1);
+    /// Takes the next entry, and says what its name is. `file` is asked for only if that is a file of the partition.
+    ///
+    /// # Errors
+    ///
+    /// There is no memory for it.
+    pub(crate) fn add<'n>(
+        &mut self,
+        name: &'n str,
+        length: Option<u64>,
+        file: impl FnOnce() -> T,
+    ) -> Result<NameKind<'n>, TryReserveError> {
         let kind = self.names.judge(name);
-        let NameKind::File(file) = kind else {
-            return kind;
+        let NameKind::File(found) = kind else {
+            return Ok(kind);
         };
-        // A greater length shows that it is a file. A listing may leave the length out (decision 0122, point 2).
-        let can_be_a_folder = length.is_none_or(|length| length == 0);
+        self.entries.try_reserve(1)?;
         self.entries.push(Entry {
-            file,
-            place,
-            can_be_a_folder,
+            order: FileOrder::of(found)?,
+            came: u32::try_from(self.entries.len()).unwrap_or(u32::MAX),
+            // A length above 0 shows that it is a file.
+            state: if length.is_none_or(|length| length == 0) {
+                State::CanBeAFolder
+            } else {
+                State::IsAFile
+            },
+            file: file(),
         });
-        kind
+        Ok(kind)
     }
 
-    /// The names of which storage has to be asked whether they are a folder, each once. The answer holds for all entries of the name that could be one. If the last
-    /// entry has a length above 0, it is a file and counts, whatever stands before it, and nobody has to ask.
-    pub(crate) fn in_doubt(&self) -> Vec<&'n str> {
-        let entries = self.entries.iter();
-        let last: BTreeMap<_, _> = entries
-            .map(|entry| (entry.file.name, entry.can_be_a_folder))
-            .collect();
-        let in_doubt = last
-            .into_iter()
-            .filter(|(_, can_be_a_folder)| *can_be_a_folder);
-        in_doubt.map(|(name, _)| name).collect()
+    /// So many entries have the name of a file of the partition. A name counts each time that it comes.
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
     }
 
-    /// Storage has said that this name is a folder.
-    pub(crate) fn is_a_folder(&mut self, name: &'n str) {
-        self.folders.insert(name);
+    /// The listing is whole. Two entries have the same place only if they have the same name, and then the last one counts (decision 0108, point 4).
+    pub(crate) fn in_order(mut self) -> FilesInOrder<T> {
+        // The last one comes first. This needs no other memory.
+        (self.entries).sort_unstable_by(|one, other| {
+            (&one.order, Reverse(one.came)).cmp(&(&other.order, Reverse(other.came)))
+        });
+        self.entries.dedup_by(|older, kept| {
+            // The answer for the last entry holds for all entries of the name that could be a folder, so one of them is enough.
+            older.order == kept.order
+                && (kept.state == State::IsAFile || older.state == State::CanBeAFolder)
+        });
+        FilesInOrder {
+            names: self.names,
+            entries: self.entries,
+            settled: 0,
+        }
     }
+}
 
-    /// The partition's files in the order in which they are read, each name once, with the place of its entry in the listing, counted from
-    /// zero.
-    #[cfg(test)]
-    pub(crate) fn files(&self) -> Vec<(&'n str, usize)> {
-        let files = self.files_in_order().into_iter();
-        files.map(|(file, place)| (file.name, place)).collect()
-    }
-
-    /// The same with what is known of each name.
-    pub(crate) fn files_in_order(&self) -> Vec<(FileName<'n>, usize)> {
-        // Folders go out first. Otherwise one that is listed last would take the place of a file.
-        let files = self
-            .entries
+impl<T> FilesInOrder<T> {
+    /// The next name of which storage has to be asked whether it is a folder, each once. If the last entry of a name has a length above 0, it is a file and counts, whatever
+    /// stands before it, and nobody has to ask. [`Self::is_a_folder`] or [`Self::is_a_file`] has to follow.
+    ///
+    /// # Errors
+    ///
+    /// There is no memory for the name.
+    pub(crate) fn next_in_doubt(&mut self) -> Result<Option<String>, TryReserveError> {
+        let rest = self.entries.get(self.settled..).unwrap_or_default();
+        let next = rest
             .iter()
-            .filter(|entry| !(entry.can_be_a_folder && self.folders.contains(entry.file.name)));
-        // Two entries have the same place in the order only if they have the same name. Then the last one counts (decision 0108, point 4).
-        let by_order: BTreeMap<_, _> = files
-            .map(|entry| (entry.file.order(), (entry.file, entry.place)))
-            .collect();
-        by_order.into_values().collect()
+            .position(|entry| entry.state == State::CanBeAFolder);
+        self.settled = self.settled.saturating_add(next.unwrap_or(rest.len()));
+        let entry = self.entries.get(self.settled);
+        entry
+            .map(|entry| self.names.name_of(&entry.order))
+            .transpose()
+    }
+
+    /// Storage has said that the name asked about last is a folder. An entry of it with a length is a file all the same.
+    pub(crate) fn is_a_folder(&mut self) {
+        if let Some(entry) = self.entries.get_mut(self.settled) {
+            entry.state = State::IsOut;
+        }
+        self.settled = self.settled.saturating_add(1);
+    }
+
+    /// Storage has said that it is a file, or that nobody can have it. This is what the caller keeps of it.
+    pub(crate) fn is_a_file(&mut self) -> Option<&mut T> {
+        let (_, rest) = self.entries.split_at_mut_checked(self.settled)?;
+        let (entry, behind) = rest.split_first_mut()?;
+        entry.state = State::IsAFile;
+        if let Some(older) = behind.first_mut()
+            && older.order == entry.order
+        {
+            older.state = State::IsOut;
+        }
+        self.settled = self.settled.saturating_add(1);
+        Some(&mut entry.file)
+    }
+
+    /// The partition's files in the order in which they are read, each once. Each name in doubt has been settled before.
+    pub(crate) fn files(self) -> impl Iterator<Item = (FileOrder, T)> {
+        let files = self.entries.into_iter();
+        files
+            .filter(|entry| entry.state != State::IsOut)
+            .map(|entry| (entry.order, entry.file))
     }
 }
