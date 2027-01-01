@@ -1,4 +1,4 @@
-//! Where a read that goes on gets the files that have come since.
+//! Where a read gets its files: those that it begins with, and those that have come since.
 
 use std::pin::Pin;
 

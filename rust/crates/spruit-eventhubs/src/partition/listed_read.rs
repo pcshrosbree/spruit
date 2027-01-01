@@ -1,7 +1,7 @@
-//! Reads files that have come since the read began, behind the last event that it had.
+//! Reads the files of a list one after the other, each fetched in its turn: all of them from the earliest event, or those that have come since behind the last event.
 //!
 //! The rules are those of any step from one file to the next (`steps.rs`). What is different: each file belongs to the read, is fetched only once the one
-//! before it is over, and goes when it is over itself. So a read that goes on for days never has more than one of them.
+//! before it is over, and goes when it is over itself. So a read never has more than one of them, however many there are.
 
 use super::Item;
 use super::files_error::FilesError;
@@ -25,8 +25,8 @@ pub(crate) struct Behind {
 
 /// What is to be done now.
 #[derive(Debug)]
-pub(crate) enum LaterStep<F> {
-    /// Fetch this file, whole, and say with [`LaterRead::fetched`] what came of it. That is asked for once.
+pub(crate) enum ListedStep<F> {
+    /// Fetch this file, whole, and say with [`ListedRead::fetched`] what came of it. That is asked for once.
     Fetch(FileInTheList<F>),
     /// Hand this to the program.
     Give(Item),
@@ -36,21 +36,47 @@ pub(crate) enum LaterStep<F> {
     End,
 }
 
-/// Goes over new files, in their order. After an error it is at its end.
-pub(crate) struct LaterRead {
-    /// Their places in the list that they came with.
-    files: Vec<usize>,
+/// Which files of the list are read.
+enum Places {
+    All,
+    These(Vec<usize>),
+}
+
+impl Places {
+    /// The place of the file that is read as this one. The walk asks only for as many as there are.
+    fn get(&self, which: usize) -> Option<usize> {
+        match self {
+            Self::All => Some(which),
+            Self::These(places) => places.get(which).copied(),
+        }
+    }
+}
+
+/// Goes over files of a list, in their order. After an error it is at its end.
+pub(crate) struct ListedRead {
+    files: Places,
     /// Which of them was opened last.
     open: usize,
     walk: Walk<'static>,
     limits: Limits,
 }
 
-impl LaterRead {
-    pub(crate) fn new(files: Vec<usize>, behind: Behind, limits: Limits) -> Self {
+impl ListedRead {
+    /// Over all files of a list with so many. It starts at the first event.
+    pub(crate) fn from_the_earliest(count: usize, limits: Limits) -> Self {
+        Self {
+            walk: Walk::from_the_earliest(count),
+            files: Places::All,
+            open: 0,
+            limits,
+        }
+    }
+
+    /// Over the files at these places of a list. It goes on behind this event.
+    pub(crate) fn behind(behind: Behind, files: Vec<usize>, limits: Limits) -> Self {
         Self {
             walk: Walk::behind(behind, files.len()),
-            files,
+            files: Places::These(files),
             open: 0,
             limits,
         }
@@ -62,11 +88,11 @@ impl LaterRead {
         &mut self,
         list: &[FileInTheList<F>],
         name_of: impl Fn(&FileOrder) -> String,
-    ) -> LaterStep<F> {
+    ) -> ListedStep<F> {
         self.walk.is_asked();
         loop {
             let files = &self.files;
-            let listed = |file: usize| files.get(file).and_then(|place| list.get(*place));
+            let listed = |file: usize| files.get(file).and_then(|place| list.get(place));
             let name = |file: usize| {
                 listed(file)
                     .map_or_else(String::new, |file| name_of(&file.order))
@@ -77,15 +103,15 @@ impl LaterRead {
                     self.open = file;
                     let Some(file) = listed(file) else {
                         debug_assert!(false, "the walk knows how many there are");
-                        return LaterStep::End;
+                        return ListedStep::End;
                     };
                     // clone: the list stays, to be compared with the next one.
-                    return LaterStep::Fetch(file.clone());
+                    return ListedStep::Fetch(file.clone());
                 }
                 Next::Block => self.walk.reads_block(),
-                Next::Give(item) => return LaterStep::Give(item),
-                Next::Fail(error) => return LaterStep::Fail(error),
-                Next::End => return LaterStep::End,
+                Next::Give(item) => return ListedStep::Give(item),
+                Next::Fail(error) => return ListedStep::Fail(error),
+                Next::End => return ListedStep::End,
             }
         }
     }
@@ -115,6 +141,6 @@ impl LaterRead {
 
     /// The file out of which the last item came, as its place in the list.
     pub(crate) fn file(&self) -> Option<usize> {
-        self.files.get(self.open).copied()
+        self.files.get(self.open)
     }
 }

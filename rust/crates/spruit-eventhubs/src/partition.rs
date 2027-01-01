@@ -7,6 +7,8 @@
 #[cfg(feature = "storage")]
 pub(crate) mod behind_the_files;
 #[cfg(feature = "storage")]
+pub(crate) mod fetched_files;
+#[cfg(feature = "storage")]
 pub(crate) mod file_source;
 pub(crate) mod files_error;
 #[cfg(feature = "storage")]
@@ -14,9 +16,9 @@ mod join;
 #[cfg(feature = "storage")]
 pub(crate) mod joined_read;
 pub(crate) mod known_events;
-#[cfg(feature = "storage")]
-pub(crate) mod later_read;
 pub(crate) mod listed_file;
+#[cfg(feature = "storage")]
+pub(crate) mod listed_read;
 pub(crate) mod memory_read;
 #[cfg(feature = "storage")]
 pub(crate) mod new_files;

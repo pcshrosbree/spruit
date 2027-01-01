@@ -20,10 +20,10 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::behind_the_files::{BehindTheFiles, WaitTimes};
+use super::fetched_files::{FetchedFiles, FilesNext, NoMoreFiles};
 use super::files_error::{FilesError, copied};
 use super::join::{Beginning, beginning};
 use super::known_events::{KnownEvent, KnownEvents};
-use super::memory_read::MemoryRead;
 use super::resume::{Reference, Resume};
 use super::search::LastInTheFiles;
 use super::{FilesRead, Gap, GapReason, Item};
@@ -99,7 +99,7 @@ pub(crate) struct ModeChange {
 pub(crate) enum JoinedReadError {
     #[error(transparent)]
     Files(#[from] FilesError),
-    /// New files were looked for, or one was to be fetched.
+    /// Files were looked for, or one was to be fetched.
     #[error(transparent)]
     Storage(NotFetched),
     #[error(transparent)]
@@ -184,23 +184,46 @@ struct Asked<P: HubPartition> {
 }
 
 /// The files, by where the read of them began.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "each phase has it in a box of its own, so none takes the room of the larger one"
+)]
 enum FilesPart<'f> {
-    FromTheEarliest(MemoryRead<'f>),
+    /// Each is fetched in its turn.
+    FromTheEarliest(FetchedFiles),
+    /// Their bytes are in memory.
     FromAPlace(FilesRead<'f>),
 }
 
-impl Iterator for FilesPart<'_> {
-    type Item = Result<Item, FilesError>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::FromTheEarliest(files) => files.next(),
-            Self::FromAPlace(files) => files.next(),
+impl From<NoMoreFiles> for JoinedReadError {
+    fn from(why: NoMoreFiles) -> Self {
+        match why {
+            NoMoreFiles::File(error) => Self::Files(error),
+            NoMoreFiles::Request(error) => Self::Storage(error),
         }
     }
 }
 
 impl FilesPart<'_> {
+    /// Comes back once the next step can be done. If the future is dropped, nothing is lost.
+    async fn are_there(&mut self) {
+        match self {
+            Self::FromTheEarliest(files) => files.are_there().await,
+            Self::FromAPlace(_) => {}
+        }
+    }
+
+    fn next(&mut self, later: &LaterFiles) -> FilesNext {
+        match self {
+            Self::FromTheEarliest(files) => later.next_of(files),
+            Self::FromAPlace(files) => match files.next() {
+                Some(Ok(item)) => FilesNext::Give(item),
+                Some(Err(error)) => FilesNext::Fail(NoMoreFiles::File(error)),
+                None => FilesNext::End,
+            },
+        }
+    }
+
     fn last_event_in(&self) -> Option<usize> {
         match self {
             Self::FromTheEarliest(files) => files.last_event_in(),
@@ -362,18 +385,18 @@ impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
 where
     P::Receiver: 'static,
 {
-    /// `files` begins at the earliest event. The hub has the answer time to give its first event, at the beginning and at the switch, and as long again
+    /// The read begins at the earliest event of the files that `later` has listed. The hub has the answer time to give its first event, at the beginning and at the switch, and as long again
     /// to answer at a jump in its numbers.
     pub(crate) fn new(
-        files: MemoryRead<'f>,
         later: LaterFiles,
         partition: P,
         max_map_entries: u64,
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = files.file_count();
-        let phase = Phase::NotBegun(Box::new(FilesPart::FromTheEarliest(files)));
+        let file_count = later.file_count();
+        let files = FilesPart::FromTheEarliest(later.all_files());
+        let phase = Phase::NotBegun(Box::new(files));
         Self::begins_with(
             phase,
             file_count,
@@ -575,10 +598,12 @@ where
                     }
                     continue;
                 }
-                Phase::NotBegun(_)
-                | Phase::NotBegunAtANumber { .. }
+                Phase::NotBegun(files) | Phase::InTheFiles(files) => {
+                    files.are_there().await;
+                    true
+                }
+                Phase::NotBegunAtANumber { .. }
                 | Phase::NotBegunAtACheckpoint { .. }
-                | Phase::InTheFiles(_)
                 | Phase::Over => false,
             };
             self.goes_on(has_answered);
@@ -701,19 +726,22 @@ where
     }
 
     fn begins(&mut self, mut files: Box<FilesPart<'f>>) {
-        match files.next() {
-            Some(Ok(Item::Events(first))) => {
+        match files.next(&self.later) {
+            FilesNext::AfterAFile => self.phase = Phase::NotBegun(files),
+            FilesNext::Give(Item::Events(first)) => {
                 let hub = self.asks_for_the_first_event(LiveStart::Earliest);
                 let first = Box::new(first);
                 self.phase = Phase::LooksAtTheHub { files, first, hub };
             }
-            Some(Ok(Item::Gap(gap))) => {
+            FilesNext::Give(Item::Gap(gap)) => {
                 self.ready.push_back(Ok(JoinedItem::Gap(gap)));
                 self.phase = Phase::NotBegun(files);
             }
-            Some(Err(error)) => self.fails(error),
+            FilesNext::Fail(why) => self.fails(why),
             // No file has an event, so there is nothing to compare with.
-            None => self.phase = Phase::InTheHub(Box::new(self.asks(LiveStart::Earliest))),
+            FilesNext::End => {
+                self.phase = Phase::InTheHub(Box::new(self.asks(LiveStart::Earliest)))
+            }
         }
     }
 
@@ -781,13 +809,14 @@ where
     }
 
     fn goes_on_in(&mut self, mut files: Box<FilesPart<'f>>) {
-        match files.next() {
-            Some(Ok(item)) => {
+        match files.next(&self.later) {
+            FilesNext::AfterAFile => self.phase = Phase::InTheFiles(files),
+            FilesNext::Give(item) => {
                 self.phase = Phase::InTheFiles(files);
                 self.gives(Origin::Files, item);
             }
-            Some(Err(error)) => self.fails(error),
-            None => {
+            FilesNext::Fail(why) => self.fails(why),
+            FilesNext::End => {
                 let Some(last) = self.last_of_the_files.take() else {
                     // The files have given an event, or the read would not be in them.
                     self.phase = Phase::InTheHub(Box::new(self.asks(LiveStart::Earliest)));

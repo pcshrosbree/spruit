@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// Below `crates/spruit-eventhubs/src/`: what waits, sends, reads files or looks at a clock, and a few that only the tests use. Every other file counts as one with rules, so a
 /// new one is checked without a word here. Such a file can decide something too, and nobody looks at that here. So whoever adds a name keeps the rules in another file.
-const NOT_RULES: [&str; 47] = [
+const NOT_RULES: [&str; 48] = [
     "canonical_form.rs",
     "capture_file/file_events.rs",
     "credential_call.rs",
@@ -39,6 +39,8 @@ const NOT_RULES: [&str; 47] = [
     "local_capture_file/disk.rs",
     "local_capture_file/disk_source.rs",
     "local_capture_file/opened_file.rs",
+    // It waits for the file whose turn it is. Which one that is, `partition/listed_read.rs` decides.
+    "partition/fetched_files.rs",
     "partition/joined_read.rs",
     "partition/joined_read/at_a_number.rs",
     // It waits for the hub, a listing and a new file side by side.

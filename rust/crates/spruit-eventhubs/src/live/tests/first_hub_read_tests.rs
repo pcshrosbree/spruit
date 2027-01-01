@@ -110,7 +110,7 @@ impl Trial {
     /// Reads until so many items have come. Without a number, until the read ends by itself.
     async fn goes(
         &mut self,
-        files: Option<(MemoryRead<'_>, LaterFiles)>,
+        files: Option<LaterFiles>,
         start: FirstHubStart<'_>,
         most: Option<usize>,
     ) -> FirstHubOutcome {
@@ -243,10 +243,9 @@ async fn the_files_and_the_hub_give_one_stream() {
         content: Content::Bytes(&file),
     }];
     let mut trial = Trial::with(beside(&file, [4]));
-    let files = MemoryRead::from_the_earliest(&listed, Limits::default());
     let outcome = trial
         .goes(
-            Some((files, Shelf::with(&listed).later())),
+            Some(Shelf::with(&listed).later()),
             FirstHubStart::Earliest,
             Some(5),
         )
@@ -394,7 +393,6 @@ impl Trial {
             name: "a",
             content: Content::Bytes(file),
         }];
-        let files = MemoryRead::from_the_earliest(&listed, Limits::default());
         let (stop, stopped) = oneshot::channel::<()>();
         let mut stop = Some(stop);
         let each = |item: FirstHubItem<'_>| {
@@ -409,7 +407,7 @@ impl Trial {
         let start = LiveStart::Earliest;
         reads(
             self.partition_over(dial),
-            Some((files, Shelf::with(&listed).later())),
+            Some(Shelf::with(&listed).later()),
             start,
             each,
             stops,

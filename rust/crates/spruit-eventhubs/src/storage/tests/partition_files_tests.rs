@@ -21,7 +21,7 @@ use crate::storage::first_read::{
     FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, reads,
 };
 use crate::storage::partition_files::{
-    FilesInStorage, ListBounds, MOST_BYTES, NotFetched, PartitionFiles, Storage, WhichFiles,
+    FilesInStorage, ListBounds, NotFetched, Storage, WhichFiles,
 };
 
 const WHICH: WhichFiles<'_> = WhichFiles {
@@ -70,8 +70,43 @@ fn storage_at(server: &Server) -> Storage {
     }
 }
 
-async fn files_of(server: &Server) -> Result<PartitionFiles, NotFetched> {
-    storage_at(server).files_of(WHICH).await
+/// What came of a list, and of the fetch of each of its files.
+struct Fetched {
+    files: Vec<(String, Result<Vec<u8>, Unavailable>)>,
+    pages: usize,
+    almost_fit: usize,
+}
+
+impl Fetched {
+    fn listed(&self) -> Vec<ListedFile<'_>> {
+        let files = self.files.iter();
+        files
+            .map(|(name, content)| ListedFile {
+                name,
+                content: match content {
+                    Ok(bytes) => Content::Bytes(bytes),
+                    Err(why) => Content::Unavailable(*why),
+                },
+            })
+            .collect()
+    }
+}
+
+/// Lists the files and fetches each, one after the other.
+async fn files_of(server: &Server) -> Result<Fetched, NotFetched> {
+    let (storage, names) = (Arc::new(storage_at(server)), WHICH.names()?);
+    let list = storage.list_of(&names).await?;
+    let source = FilesInStorage::new(storage, names);
+    let mut files = Vec::new();
+    for file in list.files {
+        let name = source.name_of(&file.order);
+        files.push((name, source.fetches(file).await?));
+    }
+    Ok(Fetched {
+        files,
+        pages: list.pages,
+        almost_fit: list.almost_fit,
+    })
 }
 
 /// The error, without what the server wrote.
@@ -373,7 +408,7 @@ async fn a_name_that_is_listed_last_without_a_byte_is_asked_about() {
     }
 }
 
-/// No event comes out then, also not of the file before it.
+/// After any other refusal, somebody has to act.
 #[tokio::test]
 async fn any_other_refusal_ends_it_with_an_error() {
     let file = numbered(&[&[1]]);
@@ -426,30 +461,21 @@ async fn a_file_that_is_listed_without_a_length_ends_it_with_an_error() {
     }
 }
 
-/// The lengths in the list decide, before the first byte of a file is asked for.
+/// The files together may have any number of bytes, since only one is held at a time. The first one is asked for, and refused.
 #[tokio::test]
-async fn too_many_bytes_together_are_not_asked_for() {
-    let entries = |last: u64| {
-        let full = (0..4).map(|second| listed(&name(second), LONGEST_FILE, second));
-        let last = (last > 0).then(|| listed(&name(9), last, 9));
-        full.chain(last).collect::<String>()
-    };
-    let server = answering(vec![answer("200 OK", &page(&entries(1), ""))]).await;
-    let error = error_of(&server).await;
-    assert_eq!(server.requests().len(), 1);
-    let NotFetched::TooManyBytes { bytes, most } = error else {
-        panic!("{error:?}")
-    };
-    assert_eq!((bytes, most), (MOST_BYTES + 1, MOST_BYTES));
-    let shown = error.to_string();
+async fn files_with_very_many_bytes_together_are_asked_for() {
+    let entries: String = (0..60)
+        .map(|second| listed(&name(second), LONGEST_FILE, second))
+        .collect();
+    let server = answering(vec![answer("200 OK", &page(&entries, ""))]).await;
+    let (_, end) = first_run(&server).await;
+    let error = end.unwrap_err();
+    assert_eq!((error.status, error.counts.files), (Some(403), 60));
+    let requests = server.requests();
     assert!(
-        shown.contains("268435457") && shown.contains("268435456"),
-        "{shown}"
+        requests.len() == 2 && requests[1].starts_with("GET ") && requests[1].contains("00.avro"),
+        "{requests:?}"
     );
-    // Exactly as many as there may be: the first one is asked for, and refused.
-    let server = answering(vec![answer("200 OK", &page(&entries(0), ""))]).await;
-    assert!(matches!(error_of(&server).await, NotFetched::Answer(_)));
-    assert_eq!(server.requests().len(), 2);
 }
 
 /// The list of these pages, by these bounds.
@@ -603,7 +629,7 @@ async fn a_name_format_that_is_refused_ends_it_at_once() {
         format: "{Namespace}",
         ..WHICH
     };
-    let error = storage_at(&server).files_of(which).await.err().unwrap();
+    let error = NotFetched::from(which.names().err().unwrap());
     assert!(matches!(error, NotFetched::Format(_)), "{error:?}");
     assert!(server.requests().is_empty());
 }
@@ -617,8 +643,8 @@ async fn first_run(server: &Server) -> (Vec<String>, Result<FirstReadCounts, Fir
         partition: WHICH.partition,
     };
     let mut heard = Vec::new();
-    let storage = storage_at(server);
-    let end = reads(&storage, source, |item| {
+    let storage = Arc::new(storage_at(server));
+    let end = reads(storage, source, |item| {
         heard.push(match item {
             FirstReadItem::Event { event, offset } => {
                 format!("{} at {offset}", event.sequence_number())
@@ -680,6 +706,20 @@ async fn the_trial_run_hears_the_kind_of_an_error_and_nothing_that_storage_wrote
         (error.status, error.code.as_deref()),
         (Some(403), Some("AuthorizationFailure"))
     );
+    // The same at the second file. The event before it has come out.
+    let server = answering(vec![
+        list.clone(),
+        answer_with(&file, "0x0"),
+        refusal.as_bytes().to_vec(),
+    ])
+    .await;
+    let (heard, end) = first_run(&server).await;
+    assert_eq!(heard, ["1 at 100"]);
+    let error = end.unwrap_err();
+    assert_eq!(
+        (error.kind.as_str(), error.counts.events, error.counts.files),
+        ("answer: Refused", 1, 2)
+    );
     // An unknown code is a text of the server's.
     let server = answering(vec![list.clone()]).await;
     let (_, end) = first_run(&server).await;
@@ -706,7 +746,7 @@ async fn the_trial_run_hears_the_kind_of_an_error_and_nothing_that_storage_wrote
 #[tokio::test]
 async fn the_trial_run_takes_no_partition_that_is_not_written_as_a_number() {
     let server = answering(Vec::new()).await;
-    let storage = storage_at(&server);
+    let storage = Arc::new(storage_at(&server));
     for partition in ["", "03", "+3", "3 ", "x"] {
         let source = FirstReadSource {
             container: "",
@@ -714,7 +754,9 @@ async fn the_trial_run_takes_no_partition_that_is_not_written_as_a_number() {
             hub: WHICH.hub,
             partition,
         };
-        let error = reads(&storage, source, |_| {}).await.unwrap_err();
+        let error = reads(Arc::clone(&storage), source, |_| {})
+            .await
+            .unwrap_err();
         assert_eq!(error.kind, "partition");
     }
     assert!(server.requests().is_empty());

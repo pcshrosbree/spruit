@@ -1,8 +1,6 @@
-//! All files of one partition, from the list in storage, each fetched whole, for the reader that goes over several files.
+//! The files of one partition in storage: their list, and each one fetched whole when its turn comes.
 //!
-//! This only joins the parts that are there: the requests, the rules for names, and the reader's own input. **All files that a read begins with are in memory together,** so
-//! if they have more than [`MOST_BYTES`], that ends with an error before the first one is asked for. This goes once files are read in parts. The list has the bounds of the
-//! specification ([`ListBounds`]).
+//! This only joins the parts that are there: the requests and the rules for names. The list has the bounds of the specification ([`ListBounds`]).
 
 use std::collections::TryReserveError;
 use std::sync::Arc;
@@ -20,7 +18,7 @@ use crate::names::format::{FormatFault, NameFormat};
 use crate::names::listing::Listing;
 use crate::names::partition_names::{FileOrder, NameKind, PartitionNames};
 use crate::partition::file_source::{Asked, FileList, FileSource};
-use crate::partition::listed_file::{Content, ListedFile, Unavailable};
+use crate::partition::listed_file::Unavailable;
 use crate::partition::new_files::{FileInTheList, FileVersion};
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{NoRuntime, Request, RequestError, Sender, next_request_number, start};
@@ -51,9 +49,6 @@ impl Default for ListBounds {
         }
     }
 }
-
-/// Of all files together, by their lengths in the list.
-pub(super) const MOST_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Which files.
 #[derive(Clone, Copy)]
@@ -88,24 +83,6 @@ pub(crate) struct Storage {
     pub(crate) bounds: ListBounds,
 }
 
-/// The files, in the order in which they are read.
-pub(crate) struct PartitionFiles {
-    files: Vec<Fetched>,
-    /// The list that they are from.
-    pub(crate) list: FileList,
-    /// The names of this partition, for a read that goes on and asks again later.
-    pub(crate) names: Arc<PartitionNames>,
-    /// How many pages the list had.
-    pub(crate) pages: usize,
-    /// How many names in the list are almost those of the partition's files.
-    pub(crate) almost_fit: usize,
-}
-
-struct Fetched {
-    name: String,
-    content: Result<Vec<u8>, Unavailable>,
-}
-
 /// Why there are no files to read. It has nothing that storage wrote.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum NotFetched {
@@ -122,10 +99,6 @@ pub(crate) enum NotFetched {
     TooManyDigits { most: usize },
     #[error("the ETags of the partition's files have more than {most} characters together")]
     TooManyEtagCharacters { most: usize },
-    #[error(
-        "the files of the partition have {bytes} bytes together, and Spruit reads at most {most}"
-    )]
-    TooManyBytes { bytes: u64, most: u64 },
     #[error(transparent)]
     NotAsked(#[from] NotAsked),
     #[error("storage did not give what was asked for")]
@@ -164,8 +137,10 @@ pub(crate) struct ListedEntry {
 pub(crate) struct WholeList {
     /// In the order in which they are read, without the folders.
     pub(crate) files: FileList,
-    pages: usize,
-    almost_fit: usize,
+    /// How many pages the list had.
+    pub(crate) pages: usize,
+    /// How many names in the list are almost those of the partition's files.
+    pub(crate) almost_fit: usize,
 }
 
 /// What a file of the list needs.
@@ -189,25 +164,6 @@ impl Planned {
                 is_archived: false,
             })?)
         })
-    }
-}
-
-impl PartitionFiles {
-    /// As the reader takes them. A name can hold a secret, and the reader keeps that out of its errors.
-    pub(crate) fn listed(&self) -> Vec<ListedFile<'_>> {
-        self.files.iter().map(ListedFile::from).collect()
-    }
-}
-
-impl<'f> From<&'f Fetched> for ListedFile<'f> {
-    fn from(file: &'f Fetched) -> Self {
-        Self {
-            name: &file.name,
-            content: match &file.content {
-                Ok(bytes) => Content::Bytes(bytes),
-                Err(why) => Content::Unavailable(*why),
-            },
-        }
     }
 }
 
@@ -236,43 +192,6 @@ impl FileSource for FilesInStorage {
 }
 
 impl Storage {
-    /// Lists the files and fetches each, one after the other. A file that has changed since, is gone or is in the archive tier is there without its bytes: the
-    /// reader has the rules for it. Every other failure ends this with an error, and then no event comes out, also none of the files before it.
-    pub(crate) async fn files_of(
-        &self,
-        which: WhichFiles<'_>,
-    ) -> Result<PartitionFiles, NotFetched> {
-        let names = which.names()?;
-        let list = self.list_of(&names).await?;
-        // All bounds come before the first byte of a file is asked for. No plan is kept, since there can be ten million.
-        let mut bytes = 0_u64;
-        for file in &list.files {
-            if let Planned::Ask(part) = Planned::of(file, &names)? {
-                bytes = bytes.saturating_add(part.length);
-            }
-        }
-        if bytes > MOST_BYTES {
-            return Err(NotFetched::TooManyBytes {
-                bytes,
-                most: MOST_BYTES,
-            });
-        }
-        let mut files = Vec::new();
-        files.try_reserve_exact(list.files.len())?;
-        for file in &list.files {
-            let content = self.fetches(Planned::of(file, &names)?).await?;
-            let name = names.name_of(&file.order)?;
-            files.push(Fetched { name, content });
-        }
-        Ok(PartitionFiles {
-            files,
-            names,
-            list: list.files,
-            pages: list.pages,
-            almost_fit: list.almost_fit,
-        })
-    }
-
     /// Lists the files, and fetches none. It asks storage about each name whose last entry can be a folder, at every list anew.
     pub(crate) async fn list_of(
         &self,

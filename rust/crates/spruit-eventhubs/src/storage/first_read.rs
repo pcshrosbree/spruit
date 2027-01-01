@@ -11,15 +11,18 @@ use azure_core::credentials::TokenCredential;
 use super::answer_head::AnswerHead;
 use super::container::{Container, NoContainer};
 use super::file_part::NotAsked;
-use super::partition_files::{ListBounds, NotFetched, PartitionFiles, Storage, WhichFiles};
+use super::partition_files::{
+    FilesInStorage, ListBounds, NotFetched, Storage, WhichFiles, WholeList,
+};
 use super::token_keeper::TokenKeeper;
 use crate::capture::limits::Limits;
 use crate::date_clock::since_1970;
 use crate::event::EventHubsEvent;
 use crate::names::format::DEFAULT;
+use crate::names::partition_names::PartitionNames;
 use crate::partition::Item;
+use crate::partition::fetched_files::{FetchedFiles, FilesNext, NoMoreFiles};
 use crate::partition::files_error::FilesError;
-use crate::partition::memory_read::MemoryRead;
 use crate::read_error::ReadError;
 use crate::retry::StorageMemory;
 use crate::retry::backoff::Backoff;
@@ -101,7 +104,7 @@ pub struct FirstReadError {
     pub status: Option<u16>,
     /// Storage's error code, if Spruit knows it.
     pub code: Option<String>,
-    /// What had come before it. All are zero if the files could not be listed or fetched.
+    /// What had come before it. All are zero if the files could not be listed.
     pub counts: FirstReadCounts,
 }
 
@@ -126,14 +129,14 @@ impl FirstReadError {
 ///
 /// # Errors
 ///
-/// If the files can't be listed, fetched or read, or if they go over one of the bounds for files that are held in memory as a whole.
+/// If the files can't be listed, fetched or read, or if one is too long to be held in memory as a whole.
 pub async fn first_read(
     source: FirstReadSource<'_>,
     credential: Arc<dyn TokenCredential>,
     each: impl FnMut(FirstReadItem<'_>),
 ) -> Result<FirstReadCounts, FirstReadError> {
-    let storage = storage_of(source.container, credential)?;
-    reads(&storage, source, each).await
+    let storage = Arc::new(storage_of(source.container, credential)?);
+    reads(storage, source, each).await
 }
 
 /// Storage as a program gets it that chooses nothing.
@@ -164,46 +167,52 @@ pub(crate) fn storage_of(
 
 /// The same for a server in a test.
 pub(super) async fn reads(
-    storage: &Storage,
+    storage: Arc<Storage>,
     source: FirstReadSource<'_>,
     mut each: impl FnMut(FirstReadItem<'_>),
 ) -> Result<FirstReadCounts, FirstReadError> {
-    let files = files_of(storage, source).await?;
-    let listed = files.listed();
+    let (list, names) = list_of(&storage, source).await?;
     let mut counts = FirstReadCounts {
-        files: listed.len(),
-        almost_fit: files.almost_fit,
-        pages: files.pages,
+        files: list.files.len(),
+        almost_fit: list.almost_fit,
+        pages: list.pages,
         ..FirstReadCounts::default()
     };
-    for item in MemoryRead::from_the_earliest(&listed, Limits::default()) {
-        match item {
-            Ok(Item::Events(events)) => {
+    let source = FilesInStorage::new(storage, names);
+    let mut files = FetchedFiles::from_the_earliest(list.files.len(), Limits::default());
+    loop {
+        files.are_there().await;
+        match files.next(&source, &list.files) {
+            FilesNext::AfterAFile => {}
+            FilesNext::Give(Item::Events(events)) => {
                 for event in events.events() {
                     counts.events = counts.events.saturating_add(1);
                     let offset = event.offset();
                     each(FirstReadItem::Event { event, offset });
                 }
             }
-            Ok(Item::Gap(gap)) => {
+            FilesNext::Give(Item::Gap(gap)) => {
                 counts.gaps = counts.gaps.saturating_add(1);
                 each(FirstReadItem::Gap(gap.reason.word()));
             }
-            Err(error) => {
-                let mut told = FirstReadError::of(&kind_of(&error), None);
+            FilesNext::Fail(why) => {
+                let mut told = match why {
+                    NoMoreFiles::File(error) => FirstReadError::of(&kind_of(&error), None),
+                    NoMoreFiles::Request(error) => of(&error),
+                };
                 told.counts = counts;
                 return Err(told);
             }
+            FilesNext::End => return Ok(counts),
         }
     }
-    Ok(counts)
 }
 
-/// Fetches the files of the partition.
-pub(crate) async fn files_of(
+/// Lists the files of the partition. The names are those by which they are fetched.
+pub(crate) async fn list_of(
     storage: &Storage,
     source: FirstReadSource<'_>,
-) -> Result<PartitionFiles, FirstReadError> {
+) -> Result<(WholeList, Arc<PartitionNames>), FirstReadError> {
     // With another name, the read would look like that of an empty partition.
     check_namespace(source.namespace)
         .map_err(|fault| FirstReadError::of_setting("namespace", fault))?;
@@ -222,7 +231,9 @@ pub(crate) async fn files_of(
         hub: source.hub,
         partition: source.partition,
     };
-    storage.files_of(which).await.map_err(|error| of(&error))
+    let names = which.names().map_err(|error| of(&error.into()))?;
+    let list = storage.list_of(&names).await.map_err(|error| of(&error))?;
+    Ok((list, names))
 }
 
 fn of(error: &NotFetched) -> FirstReadError {
@@ -235,7 +246,6 @@ fn of(error: &NotFetched) -> FirstReadError {
         NotFetched::TooManyEtagCharacters { .. } => {
             FirstReadError::of("too-many-etag-characters", None)
         }
-        NotFetched::TooManyBytes { .. } => FirstReadError::of("too-many-bytes", None),
         NotFetched::NotAsked(why) => FirstReadError::of(
             match why {
                 NotAsked::NoAddress => "file-without-address",

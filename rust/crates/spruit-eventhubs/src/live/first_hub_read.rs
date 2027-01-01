@@ -39,12 +39,11 @@ use crate::partition::Item;
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin};
-use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::{Reference, Side};
 use crate::question::PartitionRange;
 use crate::retry::backoff::Backoff;
 use crate::retry::programs_own::Shared;
-use crate::storage::first_read::{FirstReadError, FirstReadSource, files_of, kind_of, storage_of};
+use crate::storage::first_read::{FirstReadError, FirstReadSource, kind_of, list_of, storage_of};
 use crate::storage::partition_files::FilesInStorage;
 use crate::storage::token_keeper::TokenKeeper;
 
@@ -341,7 +340,7 @@ pub async fn first_hub_read(
 ///
 /// Both sources have to name the same partition. The namespace of the files is the first part of the hub's host name.
 ///
-/// The files are fetched as a whole before the first event comes out. `stop` counts only after that.
+/// The files are listed before the first event comes out. `stop` counts only after that.
 pub async fn first_joined_read(
     files: FirstReadSource<'_>,
     source: FirstHubSource<'_>,
@@ -366,17 +365,13 @@ pub async fn first_joined_read(
         Ok(storage) => Arc::new(storage),
         Err(error) => return ended_at_once(error.into()),
     };
-    let mut fetched = match files_of(&storage, files).await {
-        Ok(fetched) => fetched,
+    let (list, names) = match list_of(&storage, files).await {
+        Ok(listed) => listed,
         Err(error) => return ended_at_once(error.into()),
     };
-    let limits = Limits::default();
-    let source = Box::new(FilesInStorage::new(storage, Arc::clone(&fetched.names)));
-    let later = LaterFiles::new(source, std::mem::take(&mut fetched.list), limits);
-    let listed = fetched.listed();
-    let files = MemoryRead::from_the_earliest(&listed, limits);
-    let start = LiveStart::Earliest;
-    reads(hub, Some((files, later)), start, each, stop).await
+    let source = Box::new(FilesInStorage::new(storage, names));
+    let files = LaterFiles::new(source, list.files, Limits::default());
+    reads(hub, Some(files), LiveStart::Earliest, each, stop).await
 }
 
 fn ended_at_once(end: FirstHubEnd) -> FirstHubOutcome {
@@ -550,7 +545,7 @@ where
 /// The same for a hub in a test. Without `files`, it is a read of the hub alone, and `start` says where that begins.
 pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
     hub: TrialPartition<D, Q>,
-    files: Option<(MemoryRead<'_>, LaterFiles)>,
+    files: Option<LaterFiles>,
     start: LiveStart,
     mut each: impl FnMut(FirstHubItem<'_>),
     stop: impl Future<Output = ()>,
@@ -558,7 +553,7 @@ pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
     let connections = Arc::clone(&hub.connections);
     let max_map_entries = Limits::default().max_map_entries;
     let mut outcome = FirstHubOutcome {
-        files: files.as_ref().map_or(0, |(files, _)| files.file_count()),
+        files: files.as_ref().map_or(0, LaterFiles::file_count),
         ..FirstHubOutcome::default()
     };
     // What a program gets that sets nothing.
@@ -576,9 +571,8 @@ pub(super) async fn reads<D: Dial, Q: HubQuestion + Clone>(
             ANSWER_TIME,
             access,
         ))),
-        Some((files, later)) => Read::OfBoth(Box::new(JoinedRead::new(
+        Some(files) => Read::OfBoth(Box::new(JoinedRead::new(
             files,
-            later,
             hub,
             max_map_entries,
             JoinedTimes {
