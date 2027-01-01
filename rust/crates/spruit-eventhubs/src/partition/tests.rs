@@ -15,6 +15,8 @@ mod joined_checkpoint_tests;
 #[cfg(feature = "storage")]
 mod joined_number_tests;
 #[cfg(feature = "storage")]
+mod joined_offset_tests;
+#[cfg(feature = "storage")]
 mod known_events_tests;
 #[cfg(feature = "storage")]
 mod later_read_tests;

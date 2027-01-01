@@ -21,10 +21,10 @@ use crate::capture::limits::Limits;
 use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step};
 use crate::live::hub_question::{HubQuestion, NoRange};
 use crate::live::hub_tries::HubAccess;
-use crate::live::live_read::LiveReadError;
+use crate::live::live_read::{LiveReadError, OffsetStart};
 use crate::live::number_start::SoughtStart;
 use crate::live::tests::hub_question_tests::a_panic;
-use crate::live::tests::live_case_tests::Hub;
+use crate::live::tests::live_case_tests::{Hub, offset_of};
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
@@ -35,6 +35,7 @@ use crate::partition::join::{Beginning, Known, Remembered, beginning};
 use crate::partition::joined_read::{
     JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
 };
+use crate::partition::listed_file::ListedFile;
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::resume::Reference;
 use crate::partition::search::Start;
@@ -51,6 +52,20 @@ const TIMES: JoinedTimes = JoinedTimes {
         silence: Duration::from_secs(30),
     },
 };
+
+pub(super) fn at_offset(offset: &str, sequence_number: Option<i64>) -> Start {
+    Start::AtOffset {
+        offset: offset.to_owned(),
+        sequence_number,
+    }
+}
+
+pub(super) fn after_offset(offset: &str, sequence_number: Option<i64>) -> Start {
+    Start::AfterOffset {
+        offset: offset.to_owned(),
+        sequence_number,
+    }
+}
 
 pub(super) fn at(sequence_number: i64, milliseconds: i64) -> EventPosition {
     EventPosition {
@@ -201,10 +216,8 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 35] = [
+const LEFT_OUT: [(&str, &str); 30] = [
     ("a-file-comes-behind-the-remembered-event", KNOWN_EVENT),
-    ("after-an-offset-that-the-hub-gives-to-another-event", START),
-    ("an-offset-that-neither-hub-nor-file-has", START),
     (
         "at-a-time-ahead-and-the-hub-has-another-newest-event",
         START,
@@ -231,14 +244,11 @@ const LEFT_OUT: [(&str, &str); 35] = [
     ("at-a-time-that-only-the-hub-reaches", START),
     ("at-a-time-that-only-the-hub-still-holds", START),
     ("at-a-time-when-the-hub-ends-inside-the-files-block", START),
-    ("at-an-offset-and-a-check-finds-another-event", START),
+    ("at-an-offset-and-a-check-finds-another-event", KNOWN_EVENT),
     (
         "at-an-offset-and-the-file-lacks-the-hubs-other-event",
-        START,
+        KNOWN_EVENT,
     ),
-    ("at-an-offset-and-the-hubs-other-event-is-unreadable", START),
-    ("at-an-offset-that-the-hub-gives-to-another-event", START),
-    ("at-an-offset-that-the-hub-has-removed", START),
     ("live-first-and-both-hold-the-start", LIVE_FIRST),
     ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
     ("newest-when-the-files-hold-events-too", START),
@@ -262,7 +272,7 @@ const LEFT_OUT: [(&str, &str); 35] = [
         WAY_BACK,
     ),
 ];
-const START: &str = "it begins at no time and no offset, and not at the newest event";
+const START: &str = "it begins at no time, and not at the newest event";
 const KNOWN_EVENT: &str = "it ends with an error where the item known-event-missing is due";
 const LIVE_FIRST: &str = "it knows no read that is live first";
 const WAY_BACK: &str = "a live read doesn't go back to the files";
@@ -290,6 +300,7 @@ fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
         JoinedReadError::Hub(LiveReadError::PositionMismatch(both)) => {
             ("position-mismatch", Some(&both.found))
         }
+        JoinedReadError::OffsetNotFound { .. } => ("offset-not-found", None),
         JoinedReadError::Files(_)
         | JoinedReadError::Storage(_)
         | JoinedReadError::Hub(_)
@@ -341,6 +352,18 @@ fn goes_on_with(
                     .get("other_event")
                     .map(crate::canonical_form::reference);
                 assert_eq!(hub, other.as_ref());
+                if let JoinedReadError::OffsetNotFound { files, .. } = &error {
+                    assert_eq!(asked["unread"], json!([]), "no case has such files here");
+                    let FilesError::OffsetNotFound {
+                        count: 0,
+                        other_number,
+                        ..
+                    } = files
+                    else {
+                        panic!("{files}");
+                    };
+                    assert_eq!(json!(other_number), asked["other_number"]);
+                }
                 lines.push(json!({ "end": { "error": name } }));
             }
         }
@@ -385,12 +408,8 @@ async fn after_the_silence(
     panic!("{name}: the silence does not end");
 }
 
-async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
-    let name = format!("{}, {hands_over:?}", folder.display());
-    let files = Files::of_case(folder, asked);
-    let listed = files.listed();
-    let shelf = Shelf::with(&listed);
-    let mut hub = Hub::of_case(folder, asked, hands_over);
+/// The read of a case, by its start.
+fn begun<'f>(listed: &'f [ListedFile<'f>], shelf: &Shelf, hub: &Hub, asked: &Value) -> Read<'f> {
     let limits = Limits::default();
     let (stand_in, entries) = (hub.stand_in.clone(), limits.max_map_entries);
     let start = &asked["start"];
@@ -400,11 +419,23 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
     let resume = start
         .as_object()
         .filter(|start| start.keys().any(|kind| kind.ends_with("_event")));
-    let mut read = if resume.is_some() {
-        let Start::Resume(resume) = start_of(asked) else {
-            panic!("{name}");
+    let offset = ["at_offset", "after_offset"].map(|kind| start.get(kind).map(offset_of));
+    if let [Some((offset, number)), _] | [_, Some((offset, number))] = offset {
+        let (start, hub) = if start.get("at_offset").is_some() {
+            let hub = OffsetStart::at(offset.clone(), number);
+            (at_offset(&offset, number), hub)
+        } else {
+            let hub = OffsetStart::after(offset.clone(), number);
+            (after_offset(&offset, number), hub)
         };
-        let files = FilesRead::new(&listed, Start::Earliest, limits);
+        let files = FilesRead::new(listed, start, limits);
+        let later = shelf.later();
+        JoinedRead::at_an_offset(files, later, hub, stand_in, entries, TIMES, at_once())
+    } else if resume.is_some() {
+        let Start::Resume(resume) = start_of(asked) else {
+            panic!("{start}");
+        };
+        let files = FilesRead::new(listed, Start::Earliest, limits);
         JoinedRead::from_a_checkpoint(
             files,
             shelf.later(),
@@ -415,7 +446,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
             at_once(),
         )
     } else if let Some(number) = number {
-        let files = FilesRead::new(&listed, Start::AtNumber(number), limits);
+        let files = FilesRead::new(listed, Start::AtNumber(number), limits);
         let number = SoughtStart::at(Some(number)).unwrap();
         JoinedRead::at_a_number(
             files,
@@ -427,9 +458,18 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
             at_once(),
         )
     } else {
-        let files = MemoryRead::from_the_earliest(&listed, limits);
+        let files = MemoryRead::from_the_earliest(listed, limits);
         JoinedRead::new(files, shelf.later(), stand_in, entries, TIMES, at_once())
-    };
+    }
+}
+
+async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
+    let name = format!("{}, {hands_over:?}", folder.display());
+    let files = Files::of_case(folder, asked);
+    let listed = files.listed();
+    let shelf = Shelf::with(&listed);
+    let mut hub = Hub::of_case(folder, asked, hands_over);
+    let mut read = begun(&listed, &shelf, &hub, asked);
     let (mut lines, mut at_rest) = (Vec::new(), Vec::new());
     let mut rests = takes(&mut read, asked, &mut lines);
     let mut steps = asked["steps"].as_array().unwrap().iter();
@@ -484,7 +524,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 49, "{played}");
+    assert!(played >= 56, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].

@@ -9,12 +9,13 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{LiveRead, LiveReadError, Trouble, copy_of};
+use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, HubOffset, HubPartition, Place};
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
-use crate::live::reader::{event_of, number_and_offset_of};
+use crate::live::reader::{LiveError, event_of, number_and_offset_of};
 use crate::live::steps::{LiveStart, LiveSteps};
-use crate::partition::resume::Side;
+use crate::partition::resume::{Reference, Side};
 use crate::retry::clock::passes;
 
 /// An event that is named by its offset. The text can be anything that the program gives, so there is no `Debug`.
@@ -44,6 +45,53 @@ impl OffsetStart {
             is_behind: true,
             ..Self::at(offset, sequence_number)
         }
+    }
+}
+
+/// The hub's first event at the offset, for whoever has files too.
+pub(crate) enum FirstAtTheOffset {
+    /// It is the one that is meant. The read of the hub goes on with it.
+    TheOne { event: Reference, side: Side },
+    /// The read of the hub is over.
+    AnotherOne(OtherEvent),
+}
+
+/// An event of the hub that isn't the one that is meant.
+pub(crate) struct OtherEvent {
+    pub(crate) number: i64,
+    /// Why it can't be used, if its time can't be.
+    pub(crate) place: Result<EventPosition, LiveReadError>,
+    /// `None` if any of its three fields can't be used.
+    pub(crate) event: Option<Reference>,
+}
+
+impl OtherEvent {
+    /// # Errors
+    ///
+    /// There is no memory for a copy of its offset.
+    fn of(number: i64, message: &[u8]) -> Result<Self, LiveReadError> {
+        let (place, event) = match event_of(message) {
+            Ok(event) => (Ok(event.position), Some(event)),
+            Err(error @ LiveError::Memory(_)) => return Err(error.into()),
+            // Its offset can't be used, but it says where the event is.
+            Err(LiveError::Event {
+                sequence_number: Some(sequence_number),
+                enqueued_time: Some(enqueued_time),
+                ..
+            }) => {
+                let place = EventPosition {
+                    sequence_number,
+                    enqueued_time,
+                };
+                (Ok(place), None)
+            }
+            Err(error @ LiveError::Event { .. }) => (Err(error.into()), None),
+        };
+        Ok(Self {
+            number,
+            place,
+            event,
+        })
     }
 }
 
@@ -104,6 +152,18 @@ where
         read
     }
 
+    /// Comes back once the hub has given its first event at the offset, or the read has ended. If the future is dropped, nothing is lost, and the time runs on.
+    pub(crate) async fn meets_the_offset(&mut self) {
+        while self.sought_offset.is_some() {
+            self.goes_on().await;
+        }
+    }
+
+    /// Takes what the hub has given at the offset. `None` if nothing has come.
+    pub(crate) fn take_first_at_the_offset(&mut self) -> Option<FirstAtTheOffset> {
+        self.first_at_the_offset.take()
+    }
+
     /// Does the next thing that brings the look on, until its time is over. If the future is dropped, nothing is lost, and the time runs on.
     pub(super) async fn looks_for_the_offset(&mut self) {
         let Some(start) = &mut self.sought_offset else {
@@ -142,8 +202,13 @@ where
             (start.sequence_number.zip(number)).is_some_and(|(wanted, number)| wanted != number);
         let has_the_offset = offset.map(|offset| offset == start.offset);
         // Another event is another one, also if its time can't be used. Without a number, nobody could say later which one it was.
-        if number.is_some() && (has_another_number || has_the_offset == Some(false)) {
-            let with_the_offset = number.filter(|_| has_the_offset == Some(true));
+        if let Some(number) = number
+            && (has_another_number || has_the_offset == Some(false))
+        {
+            self.first_at_the_offset = Some(FirstAtTheOffset::AnotherOne(OtherEvent::of(
+                number, message,
+            )?));
+            let with_the_offset = has_the_offset.and_then(|has_it| has_it.then_some(number));
             let word = HubsWord::AnotherEvent { with_the_offset };
             return Err(LiveReadError::OffsetNotFound(word));
         }
@@ -156,6 +221,10 @@ where
             Side::At
         };
         self.kept.named = Some(copy_of(&event)?);
+        self.first_at_the_offset = Some(FirstAtTheOffset::TheOne {
+            event: copy_of(&event)?,
+            side,
+        });
         let start = LiveStart::Event { event, side };
         self.place = start.place();
         self.steps = LiveSteps::new(start);

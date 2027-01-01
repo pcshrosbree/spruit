@@ -292,8 +292,11 @@ impl World {
                 (number <= self.last_given).then_some(number)
             }
             Place::AtOffset(ref offset) => {
-                let had = self.offsets.iter().find(|(_, had)| had == offset.text());
-                Some(had.expect("the table does not have this place").0)
+                let had = || self.offsets.iter().filter(|(_, had)| had == offset.text());
+                // The first one that it still holds goes before one that it has removed.
+                let held = had().find(|(number, _)| self.held.contains_key(number));
+                let its = held.or_else(|| had().next());
+                Some(its.expect("the table does not have this place").0)
             }
             Place::BehindTime(time) => {
                 let time_of = |message: &[u8]| match position_of(message) {

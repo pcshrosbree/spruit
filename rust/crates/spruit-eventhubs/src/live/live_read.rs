@@ -51,7 +51,7 @@ use crate::retry::steps::RequestEnd;
 pub(crate) use at_a_checkpoint::{HubAtTheCheckpoint, NextOfTheHub};
 use at_a_number::{FirstEvent, hears};
 use at_an_offset::not_reached;
-pub(crate) use at_an_offset::{HubsWord, OffsetStart};
+pub(crate) use at_an_offset::{FirstAtTheOffset, HubsWord, OffsetStart, OtherEvent};
 
 /// After so long with an open receiver at the right place, the connection counts as repaired, also if nothing new has come (decision 0110, point 3).
 const REPAIRED_AFTER: Duration = Duration::from_secs(30);
@@ -308,6 +308,8 @@ pub(crate) struct LiveRead<P: HubPartition> {
     sought_start: Option<SoughtHubStart>,
     /// A start at an offset, until the hub has given its first event.
     sought_offset: Option<OffsetStart>,
+    /// What it has given there. It stays when the read is over, for whoever looks in the files next.
+    first_at_the_offset: Option<FirstAtTheOffset>,
     /// What there is only at a start at a number, at the newest event or at a time, from then on until its first event has come out.
     number: Option<HubStart>,
     /// What follows from that event. It waits like the one behind a jump.
@@ -391,6 +393,7 @@ where
             held: None,
             sought_start: None,
             sought_offset: None,
+            first_at_the_offset: None,
             number: None,
             first_event: None,
             jumps: JumpCheck::new(answer_time),

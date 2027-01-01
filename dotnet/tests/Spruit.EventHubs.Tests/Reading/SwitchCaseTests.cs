@@ -36,8 +36,19 @@ public sealed class SwitchCaseTests
         ["the-files-fall-silent-and-the-hub-holds-nothing"] = "a gap item after a second silent receiver (row D)",
     };
 
+    private const string NeedsTheFilesFirst =
+        "a look into the files, once the hub has shown the event at the start's offset (0055, point 11)";
+
+    private static readonly string[] s_staysInTheHub =
+    [
+        "after-an-offset-that-hub-and-files-hold",
+        "at-an-offset-that-hub-and-files-hold",
+    ];
+
     private static readonly Dictionary<string, string> s_notPlayed = new(s_endsAtTheSwitch, StringComparer.Ordinal)
     {
+        ["after-an-offset-that-hub-and-files-hold"] = NeedsTheFilesFirst,
+        ["at-an-offset-that-hub-and-files-hold"] = NeedsTheFilesFirst,
         ["at-an-offset-and-a-check-finds-another-event"] = NeedsAGapInAFile,
         ["at-an-offset-and-the-file-lacks-the-hubs-other-event"] = NeedsAGapInABlock,
         ["live-first-and-both-hold-the-start"] = NeedsLiveFirst,
@@ -88,6 +99,62 @@ public sealed class SwitchCaseTests
         {
             await PlayAsync(name, most);
         }
+    }
+
+    public static TheoryData<string> CasesThatStayInTheHub() => [.. s_staysInTheHub];
+
+    /// <summary>
+    /// At a start at an offset that the hub has, the read goes on in the hub, also if the files hold that event too. So it gives the events of the case, but all of them live, and no mode change. Once the reader looks
+    /// into the files there, this fails, and the case has to be played as it is.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CasesThatStayInTheHub))]
+    public async Task Read_AStartAtAnOffsetThatTheHubHas_GoesOnInTheHub(string name)
+    {
+        string folder = Path.Combine(LiveCaseTests.s_root, name);
+        JsonElement question = LiveCaseTests.JsonOf(folder, "case.json");
+        HubStandIn hub = HubOf(folder);
+        List<JsonNode> lines = [];
+        List<JsonNode> expected = [];
+        string[] given = await File.ReadAllLinesAsync(
+            Path.Combine(folder, "expected.jsonl"),
+            TestContext.Current.CancellationToken
+        );
+        foreach (string line in given)
+        {
+            JsonNode node = JsonNode.Parse(line).ShouldNotBeNull();
+            if (node["event"] is { } found)
+            {
+                found["origin"] = "live";
+                expected.Add(node);
+            }
+        }
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        PartitionRead how = new()
+        {
+            Start = LiveCaseTests.StartOf(question),
+            Stop = stop.Token,
+            HubStrategy = LiveCaseTests.OneMoreTry(),
+            HubQuestion = hub,
+        };
+        await StoredPartition.JoinAsync(FilesOf(folder), how, hub, most: 100, new SetClock(), async (found, _) =>
+        {
+            Task reading = ReadAllAsync(
+                found.ShouldNotBeNull(),
+                lines,
+                question.GetProperty("include_offset").GetBoolean()
+            );
+            await SignInStage.UntilAsync(() =>
+                (LiveCaseTests.CountOf(lines) >= expected.Count && hub.OpenCalls == 1) || reading.IsCompleted
+            );
+            await stop.CancelAsync();
+            await Should.ThrowAsync<OperationCanceledException>(() => SignInStage.SoonAsync(reading));
+        });
+
+        lines.Count.ShouldBe(expected.Count, string.Join('\n', lines));
+        lines.Zip(expected).ShouldAllBe(static pair => JsonNode.DeepEquals(pair.First, pair.Second));
     }
 
     public static TheoryData<string> CasesThatEndAtTheSwitch() => [.. s_endsAtTheSwitch.Keys];

@@ -441,6 +441,9 @@ class Model:
             self.after = event["seq"] - (kind == "at_offset")
             if kind == "after_offset":
                 self.first = {"after_undelivered_event": self.named(event)}
+            if self.files:
+                self.begin_where_both_hold(event, kind == "at_offset")
+                return
         elif kind in ("after_event", "at_event", "after_undelivered_event"):
             self.first = self.start
             self.reference, self.had = value, value if kind == "after_event" else None
@@ -552,6 +555,18 @@ class Model:
         behind = [seq for seq in self.held if seq >= gone[0]]
         need(behind, "the model has no rule for an offset behind which the hub holds nothing")
         return behind[0]
+
+    def begin_where_both_hold(self, event, at):
+        """The hub has the event with the offset. If the files have it too, a read that is files first begins there (decision 0055, point 11)."""
+        need(self.case["read"] == "files-first", "the model has a rule for an offset only if the read is files first")
+        own = [i for i, one in enumerate(self.files) if one["seq"] == event["seq"]]
+        need(
+            own and self.named(self.files[own[0]]) == self.named(event),
+            "the model has a rule only if the files hold the same event",
+        )
+        ahead = self.files[own[0] + (not at) :]
+        need(ahead, "the model has no rule for files that end with the event")
+        self.give_files(ahead)
 
     def look_in_files(self, offset, number, at, other):
         """The hub gave another event than the one that is meant (ITEM-19, decision 0119)."""

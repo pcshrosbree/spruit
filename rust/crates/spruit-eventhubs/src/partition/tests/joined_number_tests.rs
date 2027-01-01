@@ -227,6 +227,7 @@ fn kind_of(error: &JoinedReadError) -> &'static str {
         JoinedReadError::HubBehindTheFiles { .. } => "hub-behind",
         JoinedReadError::WouldMiss { .. } => "would-miss",
         JoinedReadError::PastUnreadable => "past-unreadable",
+        JoinedReadError::OffsetNotFound { .. } => "not-found",
     }
 }
 

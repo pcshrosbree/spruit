@@ -1,0 +1,16 @@
+{
+  "about": "The hub's first event at the offset is the one, and the files hold it too. This read is files first, so it begins in the files, and goes live when they have run out.",
+  "rules": ["ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins in the hub, since that was asked first",
+    "Gives event 2 twice"
+  ],
+  "read": "files-first",
+  "include_offset": true,
+  "start": {"at_offset": "200"},
+  "first_checkpoint": {"at_event": {"seq": 2, "offset": "200", "enqueued": "2026-12-17T09:00:02.014Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": [5]
+}
