@@ -20,9 +20,11 @@ public sealed class StorageServerTests
     private static StorageServer Answering(bool keepsOpen) =>
         new(_ => ServerAnswer.Of(200, "x") with { KeepsOpen = keepsOpen });
 
-    private static async Task<Socket> AskAsync(StorageServer server)
+    /// <param name="server">Whom it asks.</param>
+    /// <param name="key">The line that shows whose request it is. Null for the server's own.</param>
+    private static async Task<Socket> AskAsync(StorageServer server, string? key = null)
     {
-        byte[] request = "GET / HTTP/1.1\r\n\r\n"u8.ToArray();
+        byte[] request = Encoding.ASCII.GetBytes($"GET / HTTP/1.1\r\n{key ?? server.KeyLine}\r\n");
         Socket client = new(SocketType.Stream, ProtocolType.Tcp);
         bool isSent = false;
         try
@@ -56,11 +58,92 @@ public sealed class StorageServerTests
         }
     }
 
+    /// <summary>The server closes the connection without a byte. It hasn't read what the caller has sent, so some systems break the connection off.</summary>
+    internal static async Task ShouldHearNothingAsync(Socket caller)
+    {
+        int heard = 0;
+        try
+        {
+            heard = await caller.ReceiveAsync(new byte[1], Cancel).AsTask().WaitAsync(s_longEnough, Cancel);
+        }
+        catch (SocketException error)
+            when (error.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted)
+        {
+            // That is nothing, too.
+        }
+        heard.ShouldBe(0);
+    }
+
     /// <summary>Every system then breaks the connection off, and says no goodbye.</summary>
     private static void BreakOff(Socket client)
     {
         client.LingerState = new LingerOption(enable: true, seconds: 0);
         client.Close();
+    }
+
+    /// <summary>Another program calls first. It gets nothing, and the test's own request is the first one, over the first connection.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("x-key-of-the-tests-server: another\r\n")]
+    public async Task Requests_SomebodyElseCalls_AreTheTestsOwn(string key)
+    {
+        await using StorageServer server = Answering(keepsOpen: false);
+        using Socket other = await AskAsync(server, key);
+        (await other.ReceiveAsync(new byte[1], Cancel).AsTask().WaitAsync(s_longEnough, Cancel)).ShouldBe(0);
+        (server.Requests.Count, server.Connections).ShouldBe((0, 0));
+
+        using Socket client = await AskAsync(server);
+        await ReadAsync(client);
+
+        ServerRequest request = server.Requests.ShouldHaveSingleItem();
+        request.Connection.ShouldBe(1);
+        request.Headers.ShouldBeEmpty("the key is no part of what the client has sent");
+        server.Connections.ShouldBe(1);
+        server.TurnedAway.ShouldContain("GET /", StringComparer.Ordinal);
+    }
+
+    /// <summary>A request of the test's own client that makes no sense fails the test, as the test's own answer says so.</summary>
+    [Fact]
+    public async Task DisposeAsync_AnOwnRequestMakesNoSense_Fails()
+    {
+        StorageServer server = new(static request => throw new InvalidDataException(request.Target));
+        using Socket client = await AskAsync(server);
+        (await client.ReceiveAsync(new byte[1], Cancel).AsTask().WaitAsync(s_longEnough, Cancel)).ShouldBe(0);
+
+        InvalidDataException error = await Should.ThrowAsync<InvalidDataException>(() =>
+            server.DisposeAsync().AsTask()
+        );
+
+        error.Message.ShouldBe("/");
+        StorageServer.KeyOf(server.Port).ShouldBeNull("the server has to clean up all the same");
+    }
+
+    /// <summary>An address in a certificate has the key in front: nobody can give the system's request a header.</summary>
+    [Fact]
+    public async Task Requests_TheAddressShowsTheKey_AreTheTestsOwn()
+    {
+        await using StorageServer server = Answering(keepsOpen: false);
+        using SocketsHttpHandler handler = new() { UseProxy = false };
+        using HttpClient client = new(handler);
+
+        string target = $"/{StorageServer.KeyOf(server.Port)}/between.cer";
+        (await client.GetStringAsync(new Uri($"http://127.0.0.1:{server.Port}{target}"), Cancel)).ShouldBe("x");
+
+        server.Requests.ShouldHaveSingleItem().Target.ShouldBe(target);
+    }
+
+    /// <summary>With a certificate, a caller that doesn't speak TLS isn't the test's own.</summary>
+    [Fact]
+    public async Task Connections_SomebodyElseCallsWithoutTls_AreTheTestsOwn()
+    {
+        using MadeUpChain chain = new(port: 1);
+        await using StorageServer server = new(static _ => null, chain.Server, [chain.Between]);
+
+        using Socket other = await AskAsync(server);
+        await ShouldHearNothingAsync(other);
+
+        server.Connections.ShouldBe(0);
+        server.TurnedAway.ShouldNotBeEmpty();
     }
 
     [Fact]

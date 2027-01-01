@@ -36,7 +36,16 @@ public sealed class TcpConnectionTests
 
         await GiveUpAsync(PortOf(listener));
 
-        listener.Pending().ShouldBeFalse();
+        while (listener.Pending())
+        {
+            using Socket caller = await listener.AcceptSocketAsync(Cancel);
+            // Another program on the machine can call any port, and then it says what it wants. The one under test never writes.
+            int heard = await caller
+                .ReceiveAsync(new byte[1], Cancel)
+                .AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(30), Cancel);
+            heard.ShouldBe(1, "it has connected");
+        }
     }
 
     /// <summary>

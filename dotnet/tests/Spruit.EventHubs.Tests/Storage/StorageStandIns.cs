@@ -62,6 +62,7 @@ internal sealed class ToServer(int port, HttpMessageHandler handler, string host
             Host = host,
             Port = port,
         }.Uri;
+        StorageServer.Mark(request, port);
         return base.SendAsync(request, cancellationToken);
     }
 }

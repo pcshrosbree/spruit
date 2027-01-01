@@ -87,6 +87,7 @@ public sealed class HttpsQuestionTests
                 Host = "127.0.0.1",
                 Port = port,
             }.Uri;
+            StorageServer.Mark(request, port);
             return base.SendAsync(request, cancellationToken);
         }
     }

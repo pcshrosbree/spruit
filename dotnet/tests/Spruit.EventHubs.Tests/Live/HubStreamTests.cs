@@ -313,6 +313,33 @@ public sealed class HubStreamTests
         (await opening).Ending.ShouldBe(new HubEnding(HubEndingKind.GivenUp, HubStep.Tcp));
     }
 
+    /// <summary>The tests here go by what the peer hears, so another program that calls must not count.</summary>
+    [Fact]
+    public async Task Peer_SomebodyElseCallsWithoutTls_HearsNothing()
+    {
+        await using RawPeer peer = new();
+        using Socket other = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await other.ConnectAsync(IPAddress.Loopback, peer.Port, Cancel);
+
+        await other.SendAsync("GET / HTTP/1.1\r\n\r\n"u8.ToArray(), Cancel);
+
+        await StorageServerTests.ShouldHearNothingAsync(other);
+        (peer.Connections, peer.Reached.IsCompleted, peer.Closed.IsCompleted).ShouldBe((0, false, false));
+    }
+
+    /// <summary>Nobody can tell whose it is. So it counts, or a test wouldn't see a connection that its own client leaves open.</summary>
+    [Fact]
+    public async Task Peer_SomebodyConnectsAndStaysSilent_Counts()
+    {
+        await using RawPeer peer = new();
+        using Socket other = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await other.ConnectAsync(IPAddress.Loopback, peer.Port, Cancel);
+
+        await SignInStage.UntilAsync(() => peer.Connections > 0);
+
+        peer.Connections.ShouldBe(1);
+    }
+
     [Fact]
     public async Task Open_GivenUpBefore_ConnectsToNobody()
     {
