@@ -35,7 +35,7 @@ Spruit can't send events yet. For the first release, we plan that it writes an i
 
 ## Networks
 
-In both libraries, AMQP over TCP is *built, not yet exposed*, and so is HTTPS for storage and for questions to the hub. In [one run on Azure](../../../../spikes/results/rust-first-read-run.md), Rust read files from a real storage account. It has read no event from a real hub over AMQP yet, and its questions to the hub have met only the stand-ins of our own tests. WebSockets, proxies, private endpoints and gateways are *designed*. We haven't tried them yet. [Decision 0101](../../../decisions/0101-how-spruit-connects.md) has the details.
+In both libraries, AMQP over TCP is *built, not yet exposed*, and so is HTTPS for storage and for questions to the hub. In [one run on Azure](../../../../spikes/results/rust-first-read-run.md), Rust read files from a real storage account. In a [second one](../../../../spikes/results/rust-second-read-run.md), it read events from a real hub over AMQP. So far, only our own tests have shown its questions to the hub over HTTPS at work. WebSockets, proxies, private endpoints and gateways are *designed*. We haven't tried them yet. [Decision 0101](../../../decisions/0101-how-spruit-connects.md) has the details.
 
 | Question | Answer |
 | --- | --- |

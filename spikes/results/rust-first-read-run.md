@@ -1,6 +1,6 @@
 # First read run for Rust: it reads Capture's files, and its receiver does not open
 
-> *One Standard namespace, 31 December 2026 (UTC). It was the first Azure run of the readers in Spruit's Rust library. **From Capture's files, Rust read both partitions:** 12,145 events, each once, in order, and equal to those of a separate decoder. **From the hub, it read nothing.** Its receiver did not open in any of four tries, because the library refused one value in the hub's answer. So the reads from the hub, from the files into the hub, and past the end of a token failed. The library takes that value now, and a later run has to show it on a real hub.*
+> *One Standard namespace, 31 December 2026 (UTC). It was the first Azure run of the readers in Spruit's Rust library. **From Capture's files, Rust read both partitions:** 12,145 events, each once, in order, and equal to those of a separate decoder. **From the hub, it read nothing.** Its receiver did not open in any of four tries, because the library refused one value in the hub's answer. So the reads from the hub, from the files into the hub, and past the end of a token failed. The library takes that value now, and in [the second run](rust-second-read-run.md), the receiver opened.*
 
 The code was the Rust library at commit [`734e7b02`](https://github.com/pcshrosbree/spruit/commit/734e7b020a221b45a1ba415fb328140c1fee246e), compiled into a small test program. The library has no public way in to these readers yet. The programs and the raw records of this run are not published. What was expected was written down before the run.
 
@@ -26,7 +26,7 @@ An AMQP receiver and the hub agree on how messages are settled when a link opens
 - **.NET's receiver asks for settled messages,** so [its first run](first-read-run.md) could not show this. The simulated hub in the Rust library's tests answered with mode 0, as Rust had asked, and one test even expected Rust to refuse mode 1.
 - **The read from the files into the hub** gave no event either, though it had its files: it asks the hub for its first event before it gives anything.
 
-The library has been changed since ([#656](https://github.com/pcshrosbree/spruit/pull/656)): it asks for settled messages, and takes them either way. When this page was written, that had met only the hub of our own tests.
+The library has been changed since ([#656](https://github.com/pcshrosbree/spruit/pull/656)): it asks for settled messages, and takes them either way. When this page was written, that had met only the hub of our own tests. In [the second run](rust-second-read-run.md), a real hub settled its messages again, and Rust took them.
 
 **Before that, all had worked:** the test program signed in with a certificate, and the hub took the first token on each of the four connections.
 
