@@ -196,6 +196,11 @@ impl Shelf {
         LaterFiles::new(Box::new(self.clone()), self.list(), limits)
     }
 
+    /// The same for a read that begins without a list.
+    pub(crate) fn unlisted(&self) -> LaterFiles {
+        LaterFiles::new(Box::new(self.clone()), FileList::new(), Limits::default())
+    }
+
     /// `is_held` says whether this request has to wait.
     async fn answers(self, is_held: impl Fn(&State) -> bool) -> Result<Self, NotFetched> {
         loop {

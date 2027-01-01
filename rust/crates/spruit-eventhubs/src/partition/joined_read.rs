@@ -334,7 +334,8 @@ pub(crate) struct JoinedRead<'f, P: HubPartition> {
     times: JoinedTimes,
     access: HubAccess,
     max_map_entries: u64,
-    file_count: usize,
+    /// `None` if nobody has listed the files.
+    file_count: Option<usize>,
     phase: Phase<'f, P>,
     /// The events that the read knows of and hasn't given. Once it is live, the read of the hub has them.
     known: KnownEvents,
@@ -395,7 +396,7 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = later.file_count();
+        let file_count = Some(later.file_count());
         let files = FilesPart::FromTheEarliest(later.all_files());
         let phase = Phase::NotBegun(Box::new(files));
         Self::begins_with(
@@ -409,9 +410,35 @@ where
         )
     }
 
-    /// The read starts at a sequence number (ITEM-19). `files` begins at the same one. A start at the newest event is none for this: it begins in the hub, whatever
-    /// the files hold. The rest is as at [`Self::new`], and the hub has as long to answer
-    /// each question about the start.
+    /// The read starts at the newest event (ITEM-19). It begins in the hub, whatever the files hold. So nobody lists them for it, and a list that can't be had ends no
+    /// such read. `later` has no first list then. The rest is as at [`Self::at_a_number`].
+    pub(crate) fn at_the_newest(
+        later: LaterFiles,
+        partition: P,
+        max_map_entries: u64,
+        times: JoinedTimes,
+        access: HubAccess,
+    ) -> Self {
+        let hub = LiveRead::at_a_number(
+            partition.clone(),
+            SoughtStart::newest(),
+            max_map_entries,
+            times.answer,
+            access.clone(),
+        );
+        Self::begins_with(
+            Phase::InTheHub(Box::new(hub)),
+            None,
+            later,
+            partition,
+            max_map_entries,
+            times,
+            access,
+        )
+    }
+
+    /// The read starts at a sequence number (ITEM-19). `files` begins at the same one. A start at the newest event is none for this: see [`Self::at_the_newest`]. The rest
+    /// is as at [`Self::new`], and the hub has as long to answer each question about the start.
     pub(crate) fn at_a_number(
         files: FilesRead<'f>,
         later: LaterFiles,
@@ -421,7 +448,7 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = files.file_count();
+        let file_count = Some(files.file_count());
         let phase = Phase::NotBegunAtANumber {
             files: Box::new(files),
             start: SoughtHubStart::Number(start),
@@ -448,7 +475,7 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = files.file_count();
+        let file_count = Some(files.file_count());
         let phase = Phase::NotBegunAtANumber {
             files: Box::new(files),
             start: SoughtHubStart::Time(time),
@@ -474,7 +501,7 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = files.file_count();
+        let file_count = Some(files.file_count());
         let phase = Phase::NotBegunAtACheckpoint {
             files: Box::new(files),
             resume: Box::new(resume),
@@ -501,7 +528,7 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = files.file_count();
+        let file_count = Some(files.file_count());
         let hub = LiveRead::at_an_offset(
             partition.clone(),
             start,
@@ -526,7 +553,7 @@ where
 
     fn begins_with(
         phase: Phase<'f, P>,
-        file_count: usize,
+        file_count: Option<usize>,
         later: LaterFiles,
         partition: P,
         max_map_entries: u64,
@@ -719,8 +746,9 @@ where
         }
     }
 
-    /// How many files the list had. Without any, the read is one of the hub alone, and nothing in the stream says so.
-    pub(crate) fn file_count(&self) -> usize {
+    /// How many files the list had. Without any, the read is one of the hub alone, and nothing in the stream says so. `None` if nobody has listed them: at a start at the
+    /// newest event, they can't hold the first event.
+    pub(crate) fn file_count(&self) -> Option<usize> {
         self.file_count
     }
 

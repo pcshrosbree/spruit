@@ -147,7 +147,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 18] = [
+const LEFT_OUT: [(&str, &str); 17] = [
     (
         "events-go-behind-the-files-and-a-file-holds-them",
         LIVE_FIRST,
@@ -158,7 +158,6 @@ const LEFT_OUT: [(&str, &str); 18] = [
     ),
     ("live-first-and-both-hold-the-start", LIVE_FIRST),
     ("live-first-and-the-hub-lacks-the-start", LIVE_FIRST),
-    ("newest-when-the-files-hold-events-too", START),
     (
         "the-files-end-before-an-event-that-the-hub-never-gives",
         LIVE_FIRST,
@@ -200,7 +199,6 @@ const LEFT_OUT: [(&str, &str); 18] = [
     ),
     ("the-link-breaks-and-the-hub-was-made-again", WAY_BACK),
 ];
-const START: &str = "it doesn't begin at the newest event";
 const LIVE_FIRST: &str = "it knows no read that is live first";
 const WAY_BACK: &str = "a live read doesn't go back to the files";
 
@@ -369,6 +367,10 @@ fn begun<'f>(listed: &'f [ListedFile<'f>], shelf: &Shelf, hub: &Hub, asked: &Val
     let limits = Limits::default();
     let (stand_in, entries) = (hub.stand_in.clone(), limits.max_map_entries);
     let start = &asked["start"];
+    if start == "newest" {
+        let later = shelf.unlisted();
+        return JoinedRead::at_the_newest(later, stand_in, entries, TIMES, at_once());
+    }
     let number = start["at_sequence_number"]
         .as_i64()
         .or_else(|| Some(start["after_sequence_number"].as_i64()? + 1));
@@ -490,7 +492,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 103, "{played}");
+    assert!(played >= 104, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
@@ -1213,13 +1215,34 @@ async fn a_remembered_event_that_is_back_hides_no_lost_place() {
     });
 }
 
+/// The files can't hold the first event. So nobody needs them, and a storage that fails ends no such read.
+#[tokio::test(start_paused = true)]
+async fn a_read_from_the_newest_event_never_lists_the_files() {
+    let hub = hub_with(HandsOver::All, [3, 4]);
+    let files = files_with(&[&[1, 2, 3]]);
+    let shelf = Shelf::with(&files.listed());
+    shelf.fails();
+    let later = shelf.unlisted();
+    let mut read = JoinedRead::at_the_newest(later, hub.clone(), 10, TIMES, at_once());
+    assert_eq!(read.file_count(), None);
+    assert_eq!(all(&mut read).0, "");
+    gets(&hub, [5]);
+    assert_eq!(all(&mut read).0, "5l ");
+    // Long after the silence of any file.
+    let more = time::timeout(TIMES.waits.silence * 3, read.next()).await;
+    assert!(more.is_err(), "{more:?}");
+    gets(&hub, [6]);
+    assert_eq!(all(&mut read).0, "6l ");
+    assert_eq!((shelf.listings(), shelf.fetched().len()), (0, 0));
+}
+
 #[test]
 fn the_count_of_the_files_says_whether_the_list_had_any() {
     for (blocks, count) in [(&[][..], 0), (&[&[1][..], &[2]], 2)] {
         let hub = hub_with(HandsOver::All, []);
         assert_eq!(
             with(&files_with(blocks), &hub, |read| read.file_count()),
-            count
+            Some(count)
         );
     }
 }

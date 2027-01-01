@@ -1152,7 +1152,7 @@ async fn what_the_hub_has_said_of_a_start_behind_the_files_still_counts_in_the_h
 #[test]
 fn the_count_of_the_files_is_that_of_the_list() {
     let stage = Stage::new(3, &[&[1, 2], &[5, 6]], [0, 6]);
-    assert_eq!(stage.read.file_count(), 2);
+    assert_eq!(stage.read.file_count(), Some(2));
 }
 
 // A question after a silence that fails beside an event with which the stream would go past a known one.
