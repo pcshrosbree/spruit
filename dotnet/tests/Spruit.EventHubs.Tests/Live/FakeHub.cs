@@ -110,6 +110,12 @@ internal sealed class FakeHub : IAsyncDisposable
         Socket client = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         await client.ConnectAsync(listener.LocalEndpoint);
         Socket served = await listener.AcceptSocketAsync();
+        while (!Equals(served.RemoteEndPoint, client.LocalEndPoint))
+        {
+            // Another program on the machine was faster.
+            served.Dispose();
+            served = await listener.AcceptSocketAsync();
+        }
         FakeHub hub = new(
             greeting ?? new FakeGreeting(),
             new NetworkStream(client, ownsSocket: true),

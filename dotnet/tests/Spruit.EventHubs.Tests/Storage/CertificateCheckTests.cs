@@ -103,8 +103,11 @@ internal sealed class MadeUpChain : IDisposable
 
     private CertificateRequest Named(CertificateRequest request, int port, string issuer, X509Certificate2 above)
     {
-        // A system can remember what an address has answered. So no two chains share one.
-        string address = string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{port}/{_own}");
+        // A system can remember what an address has answered. So no two chains share one. The server knows a call by its key.
+        string address = string.Create(
+            CultureInfo.InvariantCulture,
+            $"http://127.0.0.1:{port}/{StorageServer.KeyOf(port) ?? "nobody"}/{_own}"
+        );
         request.CertificateExtensions.Add(
             X509AuthorityKeyIdentifierExtension.CreateFromCertificate(
                 above,

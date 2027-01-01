@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using Xunit;
 
 namespace Spruit.EventHubs.Tests.Storage;
 
@@ -70,11 +71,24 @@ internal enum ClientEnd
 /// A server on this machine that takes the place of storage. It writes what the test says, byte for byte, also what no sound server would.
 /// It closes a connection after an answer that does not say otherwise, and without one if the test has none.
 /// </summary>
+/// <remarks>
+/// Other programs on the machine can call any local port. So the server has a key, which the test's own callers show: in a header that <see cref="Mark"/> adds, or as the first folder of the address. With a certificate, it is
+/// enough that they speak TLS. Whoever shows none gets no answer, and counts neither as a request nor as a connection. A request that shows the key goes to the test, however wrong the rest of it is.
+/// </remarks>
 internal sealed class StorageServer : IAsyncDisposable
 {
+    private const string KeyHeader = "x-key-of-the-tests-server";
+
+    /// <summary>What a TLS connection begins with: the type of a handshake record.</summary>
+    private const byte Handshake = 0x16;
+
+    private static readonly ConcurrentDictionary<int, string> s_keys = new();
+
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentQueue<ServerRequest> _requests = new();
+    private readonly ConcurrentQueue<string> _turnedAway = new();
+    private readonly string _key = Guid.NewGuid().ToString("N");
     private readonly Func<ServerRequest, ServerAnswer?> _answer;
     private readonly SslStreamCertificateContext? _certificate;
     private readonly Task _begins;
@@ -86,7 +100,11 @@ internal sealed class StorageServer : IAsyncDisposable
 
     /// <summary>By its number: is over once the server has done with a connection.</summary>
     private readonly ConcurrentDictionary<int, TaskCompletionSource> _over = new();
+    private readonly Lock _counts = new();
     private int _connections;
+
+    /// <summary>So many are open and have not shown yet whose they are.</summary>
+    private int _undecided;
 
     /// <param name="answer">Gives the answer to a request. Null closes the connection without one.</param>
     /// <param name="certificate">With one, the server speaks TLS.</param>
@@ -107,13 +125,42 @@ internal sealed class StorageServer : IAsyncDisposable
             : SslStreamCertificateContext.Create(certificate, between, offline: true);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        s_keys[Port] = _key;
         _running = RunAsync();
     }
 
     public int Port { get; }
 
     /// <summary>How many connections have been opened so far, also those without a request.</summary>
-    public int Connections => Volatile.Read(ref _connections);
+    public int Connections
+    {
+        get
+        {
+            lock (_counts)
+            {
+                return _connections + _undecided;
+            }
+        }
+    }
+
+    /// <summary>What others than the test's own callers have asked for.</summary>
+    public IReadOnlyList<string> TurnedAway => [.. _turnedAway];
+
+    /// <summary>The key of the server at this port. Null if there is none.</summary>
+    public static string? KeyOf(int port) => s_keys.GetValueOrDefault(port);
+
+    /// <summary>Shows the server at this port that the request is the test's own. If no such server is there, the request goes without a key.</summary>
+    public static void Mark(HttpRequestMessage request, int port)
+    {
+        request.Headers.Remove(KeyHeader);
+        if (KeyOf(port) is { } key)
+        {
+            request.Headers.Add(KeyHeader, key);
+        }
+    }
+
+    /// <summary>The same for a test that writes its request itself: a line for its headers.</summary>
+    public string KeyLine => $"{KeyHeader}: {_key}\r\n";
 
     /// <summary>Is over once the client has closed a connection that the server would have kept.</summary>
     /// <param name="longest">After that, the test fails.</param>
@@ -156,11 +203,23 @@ internal sealed class StorageServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
+        try
+        {
 #pragma warning disable VSTHRD003 // This class has started it.
-        await _running;
+            await _running;
 #pragma warning restore VSTHRD003
-        _listener.Dispose();
-        _stop.Dispose();
+        }
+        finally
+        {
+            // Above all if the test fails: then somebody wants to know who else has called.
+            _listener.Dispose();
+            _stop.Dispose();
+            s_keys.TryRemove(new KeyValuePair<int, string>(Port, _key));
+            foreach (string call in _turnedAway)
+            {
+                TestContext.Current.TestOutputHelper?.WriteLine($"Somebody else called the test's server: {call}");
+            }
+        }
     }
 
     private async Task RunAsync()
@@ -178,7 +237,11 @@ internal sealed class StorageServer : IAsyncDisposable
 #pragma warning restore IDISP001
                 // Each piece goes out at once. Otherwise a small one waits until the client's system has confirmed the one before it.
                 client.NoDelay = true;
-                open.Add(ServeAsync(client, Interlocked.Increment(ref _connections)));
+                lock (_counts)
+                {
+                    _undecided++;
+                }
+                open.Add(ServeAsync(client));
             }
         }
         catch (Exception exception)
@@ -188,7 +251,57 @@ internal sealed class StorageServer : IAsyncDisposable
         }
     }
 
-    private async Task ServeAsync(TcpClient client, int number)
+    /// <summary>The connection is one of the test's own.</summary>
+    /// <returns>Its number.</returns>
+    private int Count()
+    {
+        lock (_counts)
+        {
+            _undecided--;
+            _states[++_connections] = "is open";
+            return _connections;
+        }
+    }
+
+    private void TurnAway(string call)
+    {
+        _turnedAway.Enqueue(call);
+        lock (_counts)
+        {
+            _undecided--;
+        }
+    }
+
+    private bool IsOwn(ServerRequest request) =>
+        (request.Headers.TryGetValue(KeyHeader, out string? key) && string.Equals(key, _key, StringComparison.Ordinal))
+        || request.Target.StartsWith($"/{_key}/", StringComparison.Ordinal);
+
+    /// <summary>As the client has sent it, without the key.</summary>
+    private static ServerRequest Bare(ServerRequest request, int number) =>
+        request with
+        {
+            Connection = number,
+            Headers = request
+                .Headers.Where(static one => !one.Key.Equals(KeyHeader, StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(StringComparer.OrdinalIgnoreCase),
+        };
+
+    /// <summary>Whether the client speaks TLS, or has gone without a word. That takes nothing from the stream.</summary>
+    internal static async Task<bool> SpeaksTlsAsync(Socket client, CancellationToken stop)
+    {
+        byte[] one = new byte[1];
+        try
+        {
+            return await client.ReceiveAsync(one, SocketFlags.Peek, stop) == 0 || one[0] == Handshake;
+        }
+        catch (SocketException)
+        {
+            // The stream hears of that too, and says it in its own way.
+            return true;
+        }
+    }
+
+    private async Task ServeAsync(TcpClient client)
     {
 #pragma warning disable IDISP007 // Nobody else has it.
         using (client)
@@ -197,12 +310,28 @@ internal sealed class StorageServer : IAsyncDisposable
             bool goesOn = true;
             // Only there does an error speak of the client, and not in what the test runs in between.
             StrongBox<bool> isAtTheSocket = new();
-            _states[number] = "is open";
+            bool isOwn = true;
+            int number = 0;
+            // Also one that goes without a request.
+            int Number() => number = number > 0 ? number : Count();
             try
             {
-                await using Stream stream = await StreamOfAsync(client);
-                while (goesOn && await ReadAsync(stream, number, isAtTheSocket) is { } request)
+                if (_certificate is not null && !await SpeaksTlsAsync(client.Client, _stop.Token))
                 {
+                    isOwn = false;
+                    TurnAway("it doesn't speak TLS");
+                    return;
+                }
+                await using Stream stream = await StreamOfAsync(client);
+                while (goesOn && await ReadAsync(stream, isAtTheSocket) is { } sent)
+                {
+                    if (number == 0 && _certificate is null && !IsOwn(sent))
+                    {
+                        isOwn = false;
+                        TurnAway($"{sent.Method} {sent.Target}");
+                        return;
+                    }
+                    ServerRequest request = Bare(sent, Number());
                     _requests.Enqueue(request);
                     ServerAnswer? answer = _answer(request);
                     goesOn = answer is { KeepsOpen: true };
@@ -211,7 +340,7 @@ internal sealed class StorageServer : IAsyncDisposable
                         await WriteAsync(stream, answer, isAtTheSocket);
                     }
                 }
-                _states[number] = goesOn ? "was closed by the client" : "was closed by the server";
+                _states[Number()] = goesOn ? "was closed by the client" : "was closed by the server";
                 if (goesOn)
                 {
                     _isLeft.TrySetResult(ClientEnd.InOrder);
@@ -220,7 +349,7 @@ internal sealed class StorageServer : IAsyncDisposable
             catch (IOException exception)
                 when (goesOn && isAtTheSocket.Value && !_stop.IsCancellationRequested && IsBrokenOff(exception))
             {
-                _states[number] = "was broken off by the client";
+                _states[Number()] = "was broken off by the client";
                 _isLeft.TrySetResult(ClientEnd.Reset);
             }
             catch (Exception exception)
@@ -232,11 +361,14 @@ internal sealed class StorageServer : IAsyncDisposable
             {
                 // The client has gone away, or the test is over.
                 SocketError? why = (exception.InnerException as SocketException)?.SocketErrorCode;
-                _states[number] = $"ended with {exception.GetType().Name} {why}";
+                _states[Number()] = $"ended with {exception.GetType().Name} {why}";
             }
             finally
             {
-                Over(number).TrySetResult();
+                if (isOwn)
+                {
+                    Over(Number()).TrySetResult();
+                }
             }
         }
     }
@@ -286,7 +418,7 @@ internal sealed class StorageServer : IAsyncDisposable
         return secure;
     }
 
-    private async Task<ServerRequest?> ReadAsync(Stream stream, int connection, StrongBox<bool> isAtTheSocket)
+    private async Task<ServerRequest?> ReadAsync(Stream stream, StrongBox<bool> isAtTheSocket)
     {
         StringBuilder text = new();
         byte[] one = new byte[1];
@@ -310,7 +442,7 @@ internal sealed class StorageServer : IAsyncDisposable
             headers[parts[0]] = headers.TryGetValue(parts[0], out string? before) ? $"{before}, {value}" : value;
         }
         string[] first = lines[0].Split(' ');
-        return new ServerRequest(first[0], first[1], headers, connection);
+        return new ServerRequest(first[0], first[1], headers, Connection: 0);
     }
 
     private async Task WriteAsync(Stream stream, ServerAnswer answer, StrongBox<bool> isAtTheSocket)

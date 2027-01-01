@@ -3,6 +3,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using Spruit.EventHubs.Tests.Storage;
 
 #pragma warning disable VSTHRD003 // No thread that waits here has to do the work: this class or the test does it.
 
@@ -10,7 +11,7 @@ namespace Spruit.EventHubs.Tests.Live;
 
 /// <summary>
 /// A server on this machine that does with each connection what the test says, down to the bytes. When that is done, it reads until the client
-/// has closed, and then says so.
+/// has closed, and then says so. Each test's own client speaks TLS, so its first bytes come first. Another program on the machine can call any port: if one does and doesn't speak TLS, it gets nothing, and doesn't count.
 /// </summary>
 internal sealed class RawPeer : IAsyncDisposable
 {
@@ -85,6 +86,7 @@ internal sealed class RawPeer : IAsyncDisposable
 #pragma warning disable IDISP001 // Whoever serves it disposes of it.
                 TcpClient client = await _listener.AcceptTcpClientAsync(_stop.Token);
 #pragma warning restore IDISP001
+                // It counts until it shows that it is somebody else's. So one that stays silent counts.
                 Interlocked.Increment(ref _connections);
                 open.Add(ServeAsync(client));
             }
@@ -104,6 +106,11 @@ internal sealed class RawPeer : IAsyncDisposable
         {
             try
             {
+                if (!await StorageServer.SpeaksTlsAsync(client.Client, _stop.Token))
+                {
+                    Interlocked.Decrement(ref _connections);
+                    return;
+                }
                 await using NetworkStream stream = client.GetStream();
                 try
                 {
