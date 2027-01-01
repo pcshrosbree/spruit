@@ -61,8 +61,9 @@ or the read ends with an error ([invariant 7](invariants.md)). [ITEM-18](../../s
 has the exact rules, and what is still open.
 
 A live reader that has lost its place looks in both sources. If the files hold the last event it delivered,
-it normally continues there, even if it must wait for the next file. Otherwise, after a stalled link, it stays live if a new
-receiver returns that event and a later one in time. If neither source holds its place, it continues with the
+it normally continues there, even if it must wait for the next file. But if the hub's next event has a lower
+number than the files' one, it normally stays live ([decision 0194](../decisions/0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md)). If the files don't hold that last event, and the link
+has stalled, it stays live if a new receiver returns the last event and a later one in time. If neither source holds its place, it continues with the
 earliest later event it finds. If the hub is too slow, this can skip events that the hub still holds. If neither
 source has its place or a later event, it reports the break once and waits live ([decision 0057](../decisions/0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md)).
 
@@ -201,7 +202,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   stalled Capture. In the [renewal run](../../spikes/results/renewal-run.md#does-asking-take-a-receivers-place) and the [hub run](../../spikes/results/hub-run.md#a-partitions-range-over-amqp), such requests took no receiver slot. If one is
   refused, the reader goes on with the blobs, and may not notice a stall.
 - Return to the files only when lag behind the partition's newest event exceeds a few Capture
-  windows, when the hub no longer retains the position (see [States](#states)), or when the live
+  windows, when the reader has lost its place in the hub (see [States](#states)), or when the live
   link has stalled or its connection has broken (next two points). The lag threshold stops the reader switching back and forth
   between sources when it is only slightly behind.
 - **By choice, the reader leaves a source only for one in which it can go on**
@@ -277,7 +278,7 @@ differ with a second region, and one named exception ([invariant 8](invariants.m
   The seam check compares offset and enqueued time as well as sequence number, to catch a
   number that now names a different event. If only the offset differs, it is probably the same event: the reader goes on, and a gap item says that this is unproven
   ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)). In [one run](../../spikes/results/geo-replication-run.md#lost-events-and-reused-numbers) with three forced promotions, every one of 373,329 events that got a used number
-  had another offset and another time. That is no promise. Decision 0098 leaves two cases open here: a live reader that compares the hub with itself, and a switch to the files after a broken or silent link. If two events agree in all three, the check cannot tell them apart.
+  had another offset and another time. That is no promise. One case is still open here: a live reader that compares the hub with itself. If two events agree in all three, the check cannot tell them apart.
   Whether a promotion needs another safeguard is open ([#15](https://github.com/pcshrosbree/spruit/issues/15)).
 - Another event under the same number, after a promotion, with a wrong container in the settings, or with a checkpoint from another hub ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 
