@@ -1,4 +1,5 @@
-//! A read of files that have come since. Behind any file of a list, it has to give what a read of the whole list gives from there on.
+//! A read of files that are fetched one after the other. Of a whole list, it has to give what a read of the same files in memory gives, and behind any file of it, what
+//! that gives from there on.
 
 use std::fs;
 use std::path::Path;
@@ -13,8 +14,8 @@ use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::names::partition_names::FileOrder;
 use crate::partition::files_error::FilesError;
-use crate::partition::later_read::{Behind, LaterRead, LaterStep};
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
+use crate::partition::listed_read::{Behind, ListedRead, ListedStep};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::new_files::{FileInTheList, FileVersion};
 use crate::partition::resume::{AtTheCheckpoint, Reference, Resume, Side};
@@ -41,7 +42,7 @@ fn found(files: &[ListedFile<'_>]) -> Vec<FileInTheList<Fetched>> {
 }
 
 /// Everything that comes out. Whenever a file is asked for, nothing of the one before it is there any more.
-fn all_of(read: &mut LaterRead, files: &[ListedFile<'_>]) -> Vec<Result<Item, FilesError>> {
+fn all_of(read: &mut ListedRead, files: &[ListedFile<'_>]) -> Vec<Result<Item, FilesError>> {
     let list = found(files);
     // Each file's place is its second.
     let name_of = |file: &FileOrder| {
@@ -51,13 +52,13 @@ fn all_of(read: &mut LaterRead, files: &[ListedFile<'_>]) -> Vec<Result<Item, Fi
     let mut items = Vec::new();
     loop {
         match read.next(&list, name_of) {
-            LaterStep::Fetch(file) => {
+            ListedStep::Fetch(file) => {
                 assert!(!read.holds_a_file());
                 read.fetched(file.file);
             }
-            LaterStep::Give(item) => items.push(Ok(item)),
-            LaterStep::Fail(error) => items.push(Err(error)),
-            LaterStep::End => return items,
+            ListedStep::Give(item) => items.push(Ok(item)),
+            ListedStep::Fail(error) => items.push(Err(error)),
+            ListedStep::End => return items,
         }
     }
 }
@@ -80,10 +81,13 @@ fn behind(items: &[Result<Item, FilesError>]) -> Option<Behind> {
     last
 }
 
-/// How often the list could be cut in two behind an event, without an error in front of the cut.
+/// First the whole list. Then: how often it could be cut in two behind an event, without an error in front of the cut.
 fn each_cut_gives_the_same(files: &Files, limits: Limits, name: &str) -> usize {
     let listed = files.listed();
     let whole = shown(MemoryRead::from_the_earliest(&listed, limits));
+    let mut read = ListedRead::from_the_earliest(listed.len(), limits);
+    let fetched = shown(all_of(&mut read, &listed).into_iter());
+    assert_eq!(fetched, whole, "{name}, each file in its turn");
     let mut cuts = 0;
     for cut in 1..=listed.len() {
         let (first, later) = listed.split_at_checked(cut).unwrap();
@@ -91,13 +95,13 @@ fn each_cut_gives_the_same(files: &Files, limits: Limits, name: &str) -> usize {
         let Some(behind) = behind(&first) else {
             continue;
         };
-        let mut read = LaterRead::new((0..later.len()).collect(), behind, limits);
+        let mut read = ListedRead::behind(behind, (0..later.len()).collect(), limits);
         let mut both = shown(first.into_iter());
         both.extend(shown(all_of(&mut read, later).into_iter()));
         assert_eq!(both, whole, "{name}, cut behind file {cut}");
         assert!(!read.holds_a_file());
         let end = read.next(&found(later), |_| String::new());
-        assert!(matches!(end, LaterStep::End));
+        assert!(matches!(end, ListedStep::End));
         cuts += 1;
     }
     cuts
@@ -147,7 +151,7 @@ fn an_error_names_the_last_event_only_if_the_program_has_had_it_from_this_read()
             merge_time: None,
             has_come_out,
         };
-        let mut read = LaterRead::new(vec![0], behind, Limits::default());
+        let mut read = ListedRead::behind(behind, vec![0], Limits::default());
         let items = all_of(&mut read, &files.listed());
         let [Err(FilesError::Read(crate::ReadError::Capture(error)))] = items.as_slice() else {
             panic!("{items:?}");
@@ -175,14 +179,14 @@ fn the_file_of_an_item_is_known() {
         has_come_out: true,
     };
     let list = found(&files.listed());
-    let mut read = LaterRead::new(vec![0, 2, 3], behind, Limits::default());
+    let mut read = ListedRead::behind(behind, vec![0, 2, 3], Limits::default());
     let mut from = Vec::new();
     loop {
         match read.next(&list, |_| String::new()) {
-            LaterStep::Fetch(file) => read.fetched(file.file),
-            LaterStep::Give(_) => from.push(read.file()),
-            LaterStep::Fail(error) => panic!("{error:?}"),
-            LaterStep::End => break,
+            ListedStep::Fetch(file) => read.fetched(file.file),
+            ListedStep::Give(_) => from.push(read.file()),
+            ListedStep::Fail(error) => panic!("{error:?}"),
+            ListedStep::End => break,
         }
     }
     assert_eq!(from, [2, 2, 3].map(Some));

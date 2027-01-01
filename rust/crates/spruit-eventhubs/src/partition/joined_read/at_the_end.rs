@@ -20,17 +20,18 @@ use crate::live::live_read::{HubAtTheCheckpoint, LiveRead, LiveReadError};
 use crate::live::reader::LiveError;
 use crate::live::steps::LiveStart;
 use crate::partition::behind_the_files::{Ahead, BehindTheFiles, Checked, Due, Reason, WaitTimes};
+use crate::partition::fetched_files::{FetchedFiles, FilesNext};
 use crate::partition::file_source::{self, FileList, FileSource};
 use crate::partition::files_error::FilesError;
 use crate::partition::known_events::{KnownEvent, KnownEvents};
-use crate::partition::later_read::{Behind, LaterRead, LaterStep};
 use crate::partition::listed_file::Unavailable;
+use crate::partition::listed_read::Behind;
 use crate::partition::new_files::{KnownFiles, NoNewFiles};
 use crate::partition::resume::Side;
 use crate::partition::{GapReason, Item};
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
-/// Where the read gets the files that come later, and what it knows of those that it has.
+/// Where the read gets its files, the first ones and those that come later, and what it knows of those that are listed.
 pub(crate) struct LaterFiles {
     source: Box<dyn FileSource>,
     /// Until the files are listed anew, those that the read begins with.
@@ -48,6 +49,21 @@ impl LaterFiles {
         }
     }
 
+    /// How many files the last list has.
+    pub(crate) fn file_count(&self) -> usize {
+        self.known.files().len()
+    }
+
+    /// A read of all files of the first list.
+    pub(super) fn all_files(&self) -> FetchedFiles {
+        FetchedFiles::from_the_earliest(self.file_count(), self.limits)
+    }
+
+    /// The next step in files of the last list.
+    pub(super) fn next_of(&self, files: &mut FetchedFiles) -> FilesNext {
+        files.next(self.source.as_ref(), self.known.files())
+    }
+
     /// So many files have stayed out. The program is to be warned of them.
     #[cfg(test)]
     fn stay_out(&self) -> usize {
@@ -57,22 +73,15 @@ impl LaterFiles {
 
 /// New files that are being read.
 pub(super) struct NewFiles {
-    read: LaterRead,
-    /// The file that is asked for.
-    fetch: Option<file_source::Asked<Result<Vec<u8>, Unavailable>>>,
-    /// What has come of that.
-    bytes: Option<Result<Result<Vec<u8>, Unavailable>, NotFetched>>,
+    files: FetchedFiles,
     /// Whether an event has come out of them.
     has_come: bool,
 }
 
 impl NewFiles {
-    /// Comes back once the next step can be done. If the future is dropped, the fetch goes on with the next call.
+    /// As [`FetchedFiles::are_there`].
     pub(super) async fn are_there(&mut self) {
-        if let Some(fetch) = &mut self.fetch {
-            self.bytes = Some(fetch.as_mut().await);
-            self.fetch = None;
-        }
+        self.files.are_there().await;
     }
 }
 
@@ -246,13 +255,11 @@ where
             merge_time: last.merge_time,
             has_come_out: self.last_sequence_number == Some(position.sequence_number),
         };
-        let read = LaterRead::new(new, behind, self.later.limits);
+        let files = FetchedFiles::behind(behind, new, self.later.limits);
         self.last_of_the_files = Some(*last);
         self.reads_new_files(
             Box::new(NewFiles {
-                read,
-                fetch: None,
-                bytes: None,
+                files,
                 has_come: false,
             }),
             hub,
@@ -284,20 +291,9 @@ where
         mut files: Box<NewFiles>,
         mut hub: Option<Box<Asked<P>>>,
     ) {
-        match files.bytes.take() {
-            Some(Ok(bytes)) => files.read.fetched(bytes),
-            Some(Err(error)) if !files.read.has_only_searched() => {
-                return self.fails(JoinedReadError::Storage(error));
-            }
-            Some(Err(_)) | None => {}
-        }
-        let list = self.later.known.files();
-        match (files.read).next(list, |file| self.later.source.name_of(file)) {
-            LaterStep::Fetch(file) => {
-                files.fetch = Some(self.later.source.fetches(file));
-                self.phase = Phase::ReadsNewFiles { files, hub };
-            }
-            LaterStep::Give(item) => {
+        match self.later.next_of(&mut files.files) {
+            FilesNext::AfterAFile => self.phase = Phase::ReadsNewFiles { files, hub },
+            FilesNext::Give(item) => {
                 // An item for a break between two files has an event of the next one behind it, so it ends a switch too.
                 if let Some(hub) = hub.take_if(|hub| hub.read.is_deciding()) {
                     self.gives_up_the_switch(&hub.read);
@@ -307,16 +303,16 @@ where
                     hub = None;
                     files.has_come = true;
                     let known = &mut self.later.known;
-                    if let Some(file) = files.read.file().and_then(|file| known.file(file)).cloned()
-                    {
+                    let file = files.files.last_event_in();
+                    if let Some(file) = file.and_then(|file| known.file(file)).cloned() {
                         known.gave_an_event(file);
                     }
                 }
                 self.phase = Phase::ReadsNewFiles { files, hub };
                 self.gives(Origin::Files, item);
             }
-            LaterStep::Fail(error) => self.fails(error),
-            LaterStep::End => {
+            FilesNext::Fail(why) => self.fails(why),
+            FilesNext::End => {
                 let Some(last) = self.last_of_the_files.take() else {
                     debug_assert!(false, "it was put there before the first step");
                     return;

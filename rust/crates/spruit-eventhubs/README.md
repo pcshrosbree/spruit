@@ -95,13 +95,13 @@ damaged files, errors, asynchronous programs and tests.
 **Built, not yet exposed:** some parts of the reader are in this crate already, with tests, and no program can call them yet. There is code that
 
 - reads a partition's files one after the other from memory;
-- signs in to Azure Storage, renews the token in time, and gets the files of a small partition from there, at most 64 MiB each and 256 MiB together;
+- signs in to Azure Storage, renews the token in time, and gets the files of a partition from there, one after the other and at most 64 MiB each;
 - makes an event from the bytes of a live message;
 - asks a hub over HTTPS how far a partition goes, and reads the answer;
 - opens an encrypted connection to a hub, with AMQP on it;
 - gets a token for the hub from your credential, hands it to the hub on that connection, and tries to renew it before it runs out;
 - receives the messages of one partition from a hub, and tries to open the hub again after a break;
-- turns the live messages of a partition into events and gap items, by themselves or behind Capture files. A read of both begins with files in memory, and gets later ones from storage.
+- turns the live messages of a partition into events and gap items, by themselves or behind Capture files. From the earliest event, a read of both gets its files from storage. From another start, its first files are in memory, and only later ones come from storage.
 
 In [one run on Azure](https://github.com/pcshrosbree/spruit/blob/main/spikes/results/rust-first-read-run.md), an earlier version read files from a real storage account, but the receiver didn't open. The library has been changed since. In [a second run](https://github.com/pcshrosbree/spruit/blob/main/spikes/results/rust-second-read-run.md), the receiver gave events from a real hub.
 

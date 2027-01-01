@@ -126,7 +126,11 @@ impl Shelf {
 
     /// What the read gets of this shelf.
     pub(crate) fn later(&self) -> LaterFiles {
-        LaterFiles::new(Box::new(self.clone()), self.list(), Limits::default())
+        self.read_by(Limits::default())
+    }
+
+    pub(crate) fn read_by(&self, limits: Limits) -> LaterFiles {
+        LaterFiles::new(Box::new(self.clone()), self.list(), limits)
     }
 
     /// `is_held` says whether this request has to wait.

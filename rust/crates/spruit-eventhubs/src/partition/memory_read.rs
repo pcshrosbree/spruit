@@ -35,11 +35,6 @@ impl<'f> MemoryRead<'f> {
         }
     }
 
-    #[cfg(feature = "storage")]
-    pub(crate) fn file_count(&self) -> usize {
-        self.files.len()
-    }
-
     /// The place in the list of the file with the last event that came out.
     #[cfg(feature = "storage")]
     pub(super) fn last_event_in(&self) -> Option<usize> {
