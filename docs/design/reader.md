@@ -209,7 +209,7 @@ stalled live link, mode changes and the consumer group hold for live first too.
   ([decision 0054](../decisions/0054-a-chosen-switch-needs-the-position-in-both-sources.md)). Being far behind is such a choice, and
   so is wanting events sooner than Capture writes them. The reader pauses, for up to the answer time ([decision 0067](../decisions/0067-the-readers-set-times.md)), and
   makes the seam check before it leaves. To go back to the blobs, it must find a later event there
-  too. If the check does not pass, it stays where it is, with no mode change and no gap item. It
+  too. If the check does not pass, it normally stays where it is, with no mode change. A gap item comes only if it has just found another event under the same number. It
   remembers the earliest later event that such a check found. It checks again when all the
   conditions in decision 0054, point 5, hold, and goes on delivering until then. After it has gone back
   to the blobs, it first delivers an event from them. If it would pass

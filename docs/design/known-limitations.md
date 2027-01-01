@@ -2,7 +2,7 @@
 
 > *This page lists the Event Hubs and Capture behaviours that the project's experiments against the real service observed, and that limit what Spruit can deliver, with what Spruit's design proposes for each. The first is the Capture stall: in the experiments, one value of each of three AMQP types stopped Capture for its partition, although the hub had accepted the event that held it. The page offers no workaround.*
 
-> **Status:** as of 27 December 2026. Spruit has no public way yet to read a partition, so "What Spruit
+> **Status:** as of 1 January 2027. Spruit has no public way yet to read a partition, so "What Spruit
 > does" describes the design. Where that rule is in a decision record that is still Proposed,
 > the entry says so.
 
@@ -74,7 +74,7 @@ stored as a string, as a property and as an annotation.
 [decision 0019](../decisions/0019-event-fidelity-across-capture-and-the-hub.md), the reader is designed to notice a stall and read live:
 
 - While it waits for the next blob, the reader asks the hub for the partition's newest sequence
-  number. (A files-only read does so only if the program allows it, and does without an answer. For it, only an event within the requested read counts here, and one later than its reference if it has one.) Capture counts as stalled when, for a configured time, the hub has held a later
+  number. If it looks for its place in the hub meanwhile, it asks each time that this brings nothing in time, if a receiver is open at that moment ([decision 0192](../decisions/0192-the-reader-asks-the-hub-if-a-check-brings-nothing.md)). (A files-only read asks for that number only if the program allows it, and does without an answer. For it, only an event within the requested read counts here, and one later than its reference if it has one.) Capture counts as stalled when, for a configured time, the hub has held a later
   event than the files and no blob has brought one. If none of the files holds an event, that counts too:
   any event in the hub is later.
 - The reader then tries to read live, whatever lag the consumer accepts, and emits a warning and a
@@ -85,13 +85,13 @@ stored as a string, as a property and as an annotation.
   the receiver at the reference, inclusive, and checks the overlap
   ([invariant 4](invariants.md)). If the stream has already yielded an event, it also emits a
   mode-change item once the check has an outcome, unless the hub disagrees (below). If the overlap holds, there is no gap item, unless only the offset differs ([decision 0098](../decisions/0098-when-only-the-offset-differs.md)).
-- If the overlap cannot be made for another reason than the next point's, the reader emits a gap item, after the mode-change item if there
-  is one, with the bounds it knows ([invariant 7](invariants.md)). If every later event has
+- If the reader cannot establish the overlap because a later event comes first or every later event seems to have expired, and the hub does not disagree, it emits a gap item, after the mode-change item if there
+  is one, with the bounds it knows ([invariant 7](invariants.md)). If every later event seems to have
   expired, it emits the gap item then, with the reference as its lower bound and an unknown upper
   bound; it does not wait for an event to bound it. The item's reason is `live-position-missing`. To
-  tell that case from a check still pending, the reader asks the hub for its newest event and opens a second receiver ([decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md)).
+  tell that case from a check still pending, the reader asks the hub for its newest event, and opens a second receiver if that is a later one. Without a useful answer, it waits ([decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md)).
 - If Capture goes on just then, the reader stays in the files, and remembers the event of the hub that it has met. After several such tries, it keeps two of these events: the lowest that is still to come, and the one with the highest number. Of the events that the hub has only named, it keeps two in the same way. If a file lacks another one in the middle, no gap item says so. *For example,* the hub names 6, 8 and 9, and one file holds 4, 5, 6, 7 and 9: nothing tells of 8 ([decision 0187](../decisions/0187-before-a-switch-after-a-stall-calls-events-lost.md)).
-- If the check finds another event under the reference's number in the hub, or did so earlier and still does not find the reference there, the read ends with an error, and there is no mode change. A gap item comes before the error only if this was not reported yet ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
+- If the check finds another event under the reference's number in the hub, or did so earlier and the switch is settled without finding the reference there, the read ends with an error, and there is no mode change. A gap item comes before the error only if this was not reported yet ([decision 0062](../decisions/0062-another-event-under-the-same-number.md)).
 - A new reader that starts at the earliest event, when none of the files holds an event, starts at
   the hub's earliest event and emits no gap item.
 - It returns to the files only once a blob holds the last delivered event
@@ -101,8 +101,8 @@ stored as a string, as a property and as an annotation.
   value, with a "dropped" indicator, from application properties and from the message
   annotations that point 6 passes to point 5. A message body that holds one is delivered live
   as its bytes as received: the encoded AMQP value section.
-- How the reader detects a stall in detail, such as the default time and how often it asks the
-  hub, is open, in [issue #40](https://github.com/pcshrosbree/spruit/issues/40).
+- Some details of how the reader detects a stall are open, such as the default time, and when it asks the
+  hub if it makes no check there, in [issue #40](https://github.com/pcshrosbree/spruit/issues/40).
 
 **Why Spruit does not repair Capture.** Spruit notices a stall and reads live. It does not restart Capture or fill holes in
 what Capture has written: that is a choice, because the fault is the service's, and so is the repair. Capture can be turned off and on only for
