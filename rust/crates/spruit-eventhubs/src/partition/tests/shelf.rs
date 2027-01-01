@@ -113,25 +113,20 @@ impl Shelf {
         let state = self.state();
         let files = state.files.iter();
         files
-            .map(|file| {
-                let name = format!("{}.avro", file.second);
-                let length = file.content.as_ref().map_or(1, Vec::len);
-                FileInTheList {
-                    order: FileOrder::of_a_second(file.second),
-                    version: FileVersion {
-                        etag: Some(file.version.to_string()),
-                        length: None,
-                    },
-                    file: ListedEntry::for_a_test(&name, length),
-                    name,
-                }
+            .map(|file| FileInTheList {
+                order: FileOrder::of_a_second(file.second),
+                version: FileVersion {
+                    etag: Some(file.version.to_string().into()),
+                    length: None,
+                },
+                file: ListedEntry::default(),
             })
             .collect()
     }
 
     /// What the read gets of this shelf.
     pub(crate) fn later(&self) -> LaterFiles {
-        LaterFiles::new(Box::new(self.clone()), &self.list(), Limits::default())
+        LaterFiles::new(Box::new(self.clone()), self.list(), Limits::default())
     }
 
     /// `is_held` says whether this request has to wait.
@@ -161,8 +156,12 @@ impl FileSource for Shelf {
         Box::pin(async move { Ok(shelf.answers(|_| false).await?.list()) })
     }
 
-    fn fetches(&self, file: ListedEntry) -> Asked<Fetched> {
-        let name = file.name().to_owned();
+    fn name_of(&self, file: &FileOrder) -> String {
+        format!("{}.avro", file.second())
+    }
+
+    fn fetches(&self, file: FileInTheList<ListedEntry>) -> Asked<Fetched> {
+        let name = self.name_of(&file.order);
         let before = self.state().fetched.len();
         self.state().fetched.push(name.clone());
         let shelf = self.clone();

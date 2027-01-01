@@ -27,7 +27,6 @@ fn found(files: &[ListedFile<'_>]) -> Vec<FileInTheList<Fetched>> {
     let files = files.iter().zip(0..);
     files
         .map(|(file, second)| FileInTheList {
-            name: file.name.to_owned(),
             order: FileOrder::of_a_second(second),
             version: FileVersion {
                 etag: None,
@@ -42,13 +41,19 @@ fn found(files: &[ListedFile<'_>]) -> Vec<FileInTheList<Fetched>> {
 }
 
 /// Everything that comes out. Whenever a file is asked for, nothing of the one before it is there any more.
-fn all_of(read: &mut LaterRead<Fetched>) -> Vec<Result<Item, FilesError>> {
+fn all_of(read: &mut LaterRead, files: &[ListedFile<'_>]) -> Vec<Result<Item, FilesError>> {
+    let list = found(files);
+    // Each file's place is its second.
+    let name_of = |file: &FileOrder| {
+        let place = usize::try_from(file.second()).unwrap();
+        files[place].name.to_owned()
+    };
     let mut items = Vec::new();
     loop {
-        match read.next() {
+        match read.next(&list, name_of) {
             LaterStep::Fetch(file) => {
                 assert!(!read.holds_a_file());
-                read.fetched(file);
+                read.fetched(file.file);
             }
             LaterStep::Give(item) => items.push(Ok(item)),
             LaterStep::Fail(error) => items.push(Err(error)),
@@ -86,12 +91,13 @@ fn each_cut_gives_the_same(files: &Files, limits: Limits, name: &str) -> usize {
         let Some(behind) = behind(&first) else {
             continue;
         };
-        let mut read = LaterRead::new(found(later), behind, limits);
+        let mut read = LaterRead::new((0..later.len()).collect(), behind, limits);
         let mut both = shown(first.into_iter());
-        both.extend(shown(all_of(&mut read).into_iter()));
+        both.extend(shown(all_of(&mut read, later).into_iter()));
         assert_eq!(both, whole, "{name}, cut behind file {cut}");
         assert!(!read.holds_a_file());
-        assert!(matches!(read.next(), LaterStep::End));
+        let end = read.next(&found(later), |_| String::new());
+        assert!(matches!(end, LaterStep::End));
         cuts += 1;
     }
     cuts
@@ -141,8 +147,8 @@ fn an_error_names_the_last_event_only_if_the_program_has_had_it_from_this_read()
             merge_time: None,
             has_come_out,
         };
-        let mut read = LaterRead::new(found(&files.listed()), behind, Limits::default());
-        let items = all_of(&mut read);
+        let mut read = LaterRead::new(vec![0], behind, Limits::default());
+        let items = all_of(&mut read, &files.listed());
         let [Err(FilesError::Read(crate::ReadError::Capture(error)))] = items.as_slice() else {
             panic!("{items:?}");
         };
@@ -150,12 +156,13 @@ fn an_error_names_the_last_event_only_if_the_program_has_had_it_from_this_read()
     }
 }
 
-/// The read says out of which file an item came, also behind a file without events.
+/// The read says out of which file of the list an item came, also behind a file without events and behind one that isn't new.
 #[test]
 fn the_file_of_an_item_is_known() {
     let maker = FileMaker::new();
     let files = Files::with_states([
         maker.make(&json!({ "blocks": [[]], "fault": null })),
+        maker.make(&json!({ "blocks": [[[6, 60, "known"]]], "fault": null })),
         maker.make(&json!({ "blocks": [[[6, 60, "a"]], [[7, 70, "b"]]], "fault": null })),
         maker.make(&json!({ "blocks": [[[8, 80, "c"]]], "fault": null })),
     ]);
@@ -167,17 +174,18 @@ fn the_file_of_an_item_is_known() {
         merge_time: Some(50),
         has_come_out: true,
     };
-    let mut read = LaterRead::new(found(&files.listed()), behind, Limits::default());
+    let list = found(&files.listed());
+    let mut read = LaterRead::new(vec![0, 2, 3], behind, Limits::default());
     let mut from = Vec::new();
     loop {
-        match read.next() {
-            LaterStep::Fetch(file) => read.fetched(file),
-            LaterStep::Give(_) => from.push(read.file().cloned().unwrap()),
+        match read.next(&list, |_| String::new()) {
+            LaterStep::Fetch(file) => read.fetched(file.file),
+            LaterStep::Give(_) => from.push(read.file()),
             LaterStep::Fail(error) => panic!("{error:?}"),
             LaterStep::End => break,
         }
     }
-    assert_eq!(from, [1, 1, 2].map(FileOrder::of_a_second));
+    assert_eq!(from, [2, 2, 3].map(Some));
 }
 
 /// Both reads of a list say in which file their last event was, whatever comes behind it.

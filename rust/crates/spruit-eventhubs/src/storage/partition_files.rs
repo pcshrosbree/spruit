@@ -1,11 +1,10 @@
 //! All files of one partition, from the list in storage, each fetched whole, for the reader that goes over several files.
 //!
-//! This only joins the parts that are there: the requests, the rules for names, and the reader's own input. **All files are in memory together,** so what goes over
-//! one of the bounds below ends with an error, before the first file is asked for. Those for bytes go once files are read in parts, and those for the list with the reader's own list.
+//! This only joins the parts that are there: the requests, the rules for names, and the reader's own input. **All files that a read begins with are in memory together,** so
+//! if they have more than [`MOST_BYTES`], that ends with an error before the first one is asked for. This goes once files are read in parts. The list has the bounds of the
+//! specification ([`ListBounds`]).
 
-use std::collections::hash_map::RandomState;
-use std::collections::{BTreeMap, BTreeSet};
-use std::hash::BuildHasher;
+use std::collections::TryReserveError;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +15,7 @@ use super::entry_address::EntryAddress;
 use super::entry_kind::EntryKind;
 use super::file_part::{FilePart, NotAsked};
 use super::list_page::{Entry, WhichPage};
+use super::markers::Markers;
 use crate::names::format::{FormatFault, NameFormat};
 use crate::names::listing::Listing;
 use crate::names::partition_names::{FileOrder, NameKind, PartitionNames};
@@ -27,15 +27,30 @@ use crate::retry::run::{NoRuntime, Request, RequestError, Sender, next_request_n
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, StorageMemory};
 
-/// Entries with the name of a file of the partition. A folder with such a name counts too, and each entry of a name that comes more than once. So there are never
-/// more questions about folders than that either.
-pub(super) const MOST_FILES: usize = 10_000;
+/// What a list may have at most. They are Spruit's own bounds, and there is no setting for them (decisions 0111, point 5, and 0130, point 1). A file counts each time that it
+/// is listed, and so does a folder with the name of one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ListBounds {
+    /// Entries with the name of a file of the partition.
+    files: usize,
+    /// Of the numbers at the end of those names together.
+    digits: usize,
+    /// Of their ETags together, without the quotes.
+    etag_characters: usize,
+    /// Of so many pages, each marker is remembered (decision 0135, point 1). This ends no list.
+    pub(super) pages_with_fingerprints: usize,
+}
 
-/// Of the list, with whatever names. Of each, a fingerprint of its marker is kept, so one that comes again is always noticed (decision 0135, point 1).
-pub(super) const MOST_PAGES: usize = 1_000;
-
-/// Bytes of the names and ETags of those entries together. A page can have millions in one of them.
-pub(super) const MOST_TEXT: usize = 16 * 1024 * 1024;
+impl Default for ListBounds {
+    fn default() -> Self {
+        Self {
+            files: 10_000_000,
+            digits: 200_000_000,
+            etag_characters: 400_000_000,
+            pages_with_fingerprints: 100_000,
+        }
+    }
+}
 
 /// Of all files together, by their lengths in the list.
 pub(super) const MOST_BYTES: u64 = 256 * 1024 * 1024;
@@ -50,19 +65,17 @@ pub(crate) struct WhichFiles<'w> {
     pub(crate) partition: &'w str,
 }
 
-/// The same for a read that goes on and asks again later.
-#[derive(Clone)]
-pub(crate) struct TheseFiles {
-    pub(crate) format: String,
-    pub(crate) namespace: String,
-    pub(crate) hub: String,
-    pub(crate) partition: String,
+impl WhichFiles<'_> {
+    pub(super) fn names(self) -> Result<Arc<PartitionNames>, FormatFault> {
+        let format = NameFormat::new(self.format, self.namespace, self.hub)?;
+        Ok(Arc::new(PartitionNames::new(format, self.partition)))
+    }
 }
 
 /// The files of one partition in storage.
 pub(crate) struct FilesInStorage {
     storage: Arc<Storage>,
-    which: TheseFiles,
+    names: Arc<PartitionNames>,
 }
 
 /// What the requests for them share.
@@ -72,6 +85,7 @@ pub(crate) struct Storage {
     pub(crate) strategy: Shared<dyn RetryStrategy>,
     /// For each request, with all its tries.
     pub(crate) limit: Option<Duration>,
+    pub(crate) bounds: ListBounds,
 }
 
 /// The files, in the order in which they are read.
@@ -79,6 +93,8 @@ pub(crate) struct PartitionFiles {
     files: Vec<Fetched>,
     /// The list that they are from.
     pub(crate) list: FileList,
+    /// The names of this partition, for a read that goes on and asks again later.
+    pub(crate) names: Arc<PartitionNames>,
     /// How many pages the list had.
     pub(crate) pages: usize,
     /// How many names in the list are almost those of the partition's files.
@@ -95,17 +111,17 @@ struct Fetched {
 pub(crate) enum NotFetched {
     #[error(transparent)]
     Format(#[from] FormatFault),
-    #[error("the list of files has more than {most} pages")]
-    TooManyPages { most: usize },
     /// Storage has named the same next page twice (decision 0111, point 4).
     #[error("the pages of the list of files lead round in a circle")]
     Circle,
     #[error("the list has more than {most} entries with the name of a file of the partition")]
     TooManyFiles { most: usize },
     #[error(
-        "the entries with the name of a file of the partition have more than {most} bytes of names and ETags"
+        "the numbers at the end of the names of the partition's files have more than {most} digits together"
     )]
-    TooMuchText { most: usize },
+    TooManyDigits { most: usize },
+    #[error("the ETags of the partition's files have more than {most} characters together")]
+    TooManyEtagCharacters { most: usize },
     #[error(
         "the files of the partition have {bytes} bytes together, and Spruit reads at most {most}"
     )]
@@ -118,19 +134,27 @@ pub(crate) enum NotFetched {
     Request(RequestError),
     #[error(transparent)]
     Runtime(#[from] NoRuntime),
+    #[error("there is no memory for the list of files")]
+    NoMemory(#[from] TryReserveError),
 }
 
 /// The entries with the name of a file of the partition.
 struct Listed {
-    entries: Vec<Entry>,
+    files: Listing<Kept>,
     pages: usize,
     almost_fit: usize,
 }
 
-/// A file of the list, before its bytes are asked for.
-#[derive(Clone)]
+/// What the list says of a file, beside its name.
+struct Kept {
+    version: FileVersion,
+    file: ListedEntry,
+}
+
+/// What a fetch has to know of a listed file, beside its name and its version.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ListedEntry {
-    entry: Entry,
+    is_archived: bool,
     /// Storage has said by now that none of its bytes can be had. It is asked only about a name whose last entry has the length 0 or none, and that one counts then,
     /// unless the name is a folder.
     unavailable: Option<Unavailable>,
@@ -150,34 +174,20 @@ enum Planned {
     Unavailable(Unavailable),
 }
 
-#[cfg(test)]
-impl ListedEntry {
-    pub(crate) fn for_a_test(name: &str, length: usize) -> Self {
-        Self {
-            entry: Entry {
-                name: name.to_owned(),
-                length: u64::try_from(length).ok(),
-                etag: None,
-                is_archived: false,
-            },
-            unavailable: None,
-        }
-    }
-
-    pub(crate) fn name(&self) -> &str {
-        &self.entry.name
-    }
-}
-
-impl ListedEntry {
-    fn plan(&self) -> Result<Planned, NotAsked> {
+impl Planned {
+    fn of(file: &FileInTheList<ListedEntry>, names: &PartitionNames) -> Result<Self, NotFetched> {
         // If there is nothing under the name any more, the list's tier says nothing.
-        Ok(if let Some(why) = self.unavailable {
-            Planned::Unavailable(why)
-        } else if self.entry.is_archived {
-            Planned::Unavailable(Unavailable::InArchiveTier)
+        Ok(if let Some(why) = file.file.unavailable {
+            Self::Unavailable(why)
+        } else if file.file.is_archived {
+            Self::Unavailable(Unavailable::InArchiveTier)
         } else {
-            Planned::Ask(FilePart::whole(&self.entry)?)
+            Self::Ask(FilePart::whole(&Entry {
+                name: names.name_of(&file.order)?,
+                length: file.version.length,
+                etag: file.version.etag.as_deref().map(str::to_owned),
+                is_archived: false,
+            })?)
         })
     }
 }
@@ -202,28 +212,26 @@ impl<'f> From<&'f Fetched> for ListedFile<'f> {
 }
 
 impl FilesInStorage {
-    pub(crate) fn new(storage: Arc<Storage>, which: TheseFiles) -> Self {
-        Self { storage, which }
+    pub(crate) fn new(storage: Arc<Storage>, names: Arc<PartitionNames>) -> Self {
+        Self { storage, names }
     }
 }
 
 impl FileSource for FilesInStorage {
     fn lists(&self) -> Asked<FileList> {
-        let (storage, which) = (Arc::clone(&self.storage), self.which.clone());
-        Box::pin(async move {
-            let which = WhichFiles {
-                format: &which.format,
-                namespace: &which.namespace,
-                hub: &which.hub,
-                partition: &which.partition,
-            };
-            Ok(storage.list_of(which).await?.files)
-        })
+        let (storage, names) = (Arc::clone(&self.storage), Arc::clone(&self.names));
+        Box::pin(async move { Ok(storage.list_of(&names).await?.files) })
     }
 
-    fn fetches(&self, file: ListedEntry) -> Asked<Result<Vec<u8>, Unavailable>> {
-        let storage = Arc::clone(&self.storage);
-        Box::pin(async move { storage.fetch(&file).await })
+    fn fetches(&self, file: FileInTheList<ListedEntry>) -> Asked<Result<Vec<u8>, Unavailable>> {
+        let (storage, names) = (Arc::clone(&self.storage), Arc::clone(&self.names));
+        Box::pin(async move { storage.fetches(Planned::of(&file, &names)?).await })
+    }
+
+    fn name_of(&self, file: &FileOrder) -> String {
+        // Somebody who reads the error has to see that the name is missing, and not that it is empty.
+        let name = self.names.name_of(file);
+        name.unwrap_or_else(|_| "(no memory for the name)".to_owned())
     }
 }
 
@@ -234,15 +242,14 @@ impl Storage {
         &self,
         which: WhichFiles<'_>,
     ) -> Result<PartitionFiles, NotFetched> {
-        let list = self.list_of(which).await?;
-        // All bounds come before the first byte of a file is asked for.
-        let (mut planned, mut bytes) = (Vec::new(), 0_u64);
+        let names = which.names()?;
+        let list = self.list_of(&names).await?;
+        // All bounds come before the first byte of a file is asked for. No plan is kept, since there can be ten million.
+        let mut bytes = 0_u64;
         for file in &list.files {
-            let plan = file.file.plan()?;
-            if let Planned::Ask(part) = &plan {
+            if let Planned::Ask(part) = Planned::of(file, &names)? {
                 bytes = bytes.saturating_add(part.length);
             }
-            planned.push((file.name.clone(), plan));
         }
         if bytes > MOST_BYTES {
             return Err(NotFetched::TooManyBytes {
@@ -251,12 +258,15 @@ impl Storage {
             });
         }
         let mut files = Vec::new();
-        for (name, plan) in planned {
-            let content = self.fetches(plan).await?;
+        files.try_reserve_exact(list.files.len())?;
+        for file in &list.files {
+            let content = self.fetches(Planned::of(file, &names)?).await?;
+            let name = names.name_of(&file.order)?;
             files.push(Fetched { name, content });
         }
         Ok(PartitionFiles {
             files,
+            names,
             list: list.files,
             pages: list.pages,
             almost_fit: list.almost_fit,
@@ -264,17 +274,16 @@ impl Storage {
     }
 
     /// Lists the files, and fetches none. It asks storage about each name whose last entry can be a folder, at every list anew.
-    pub(crate) async fn list_of(&self, which: WhichFiles<'_>) -> Result<WholeList, NotFetched> {
-        let names = || {
-            let format = NameFormat::new(which.format, which.namespace, which.hub)?;
-            Ok::<_, NotFetched>(PartitionNames::new(format, which.partition))
-        };
+    pub(crate) async fn list_of(
+        &self,
+        names: &Arc<PartitionNames>,
+    ) -> Result<WholeList, NotFetched> {
         let Listed {
-            entries,
+            files,
             pages,
             almost_fit,
-        } = self.lists(&names()?).await?;
-        let files = self.sorts_out(entries, names()?).await?;
+        } = self.lists(names).await?;
+        let files = self.sorts_out(files).await?;
         Ok(WholeList {
             files,
             pages,
@@ -282,57 +291,50 @@ impl Storage {
         })
     }
 
-    /// All bytes of one file, in the version that was listed, or why none can be had.
-    pub(crate) async fn fetch(
-        &self,
-        file: &ListedEntry,
-    ) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
-        self.fetches(file.plan()?).await
-    }
-
-    /// Asks for all names in the container. To ask only for those with the partition's own beginning comes with the reader's list.
-    async fn lists(&self, names: &PartitionNames) -> Result<Listed, NotFetched> {
+    /// Asks for all names in the container.
+    async fn lists(&self, names: &Arc<PartitionNames>) -> Result<Listed, NotFetched> {
         let mut listed = Listed {
-            entries: Vec::new(),
+            files: Listing::new(Arc::clone(names)),
             pages: 0,
             almost_fit: 0,
         };
-        let (random, mut markers) = (RandomState::new(), BTreeSet::new());
-        let mut text = 0_usize;
+        let mut markers = Markers::new(self.bounds.pages_with_fingerprints);
+        let (mut digits, mut etag_characters) = (0_usize, 0_usize);
         let mut which = WhichPage::default();
         loop {
-            if listed.pages == MOST_PAGES {
-                return Err(NotFetched::TooManyPages { most: MOST_PAGES });
-            }
             listed.pages = listed.pages.saturating_add(1);
             let page = PageSender::asking(self.container.clone(), which.clone());
             let page = self.asks(RequestKind::ListFiles, page).await?;
             let page = page.map_err(NotFetched::Answer)?;
             for entry in page.entries {
-                let is_a_file = match names.judge(&entry.name) {
-                    NameKind::File(_) => true,
+                let of_its_etag = entry.etag.as_ref().map_or(0, String::len);
+                let kept = || Kept {
+                    version: FileVersion {
+                        etag: entry.etag.map(String::into_boxed_str),
+                        length: entry.length,
+                    },
+                    file: ListedEntry {
+                        is_archived: entry.is_archived,
+                        unavailable: None,
+                    },
+                };
+                match listed.files.add(&entry.name, entry.length, kept)? {
+                    NameKind::File(file) => {
+                        digits = digits.saturating_add(file.digits());
+                        etag_characters = etag_characters.saturating_add(of_its_etag);
+                        self.bounds
+                            .hold(listed.files.len(), digits, etag_characters)?;
+                    }
                     NameKind::AlmostFits => {
                         listed.almost_fit = listed.almost_fit.saturating_add(1);
-                        false
                     }
-                    NameKind::Other => false,
-                };
-                if is_a_file {
-                    if listed.entries.len() == MOST_FILES {
-                        return Err(NotFetched::TooManyFiles { most: MOST_FILES });
-                    }
-                    let etag = entry.etag.as_ref().map_or(0, String::len);
-                    text = text.saturating_add(entry.name.len()).saturating_add(etag);
-                    if text > MOST_TEXT {
-                        return Err(NotFetched::TooMuchText { most: MOST_TEXT });
-                    }
-                    listed.entries.push(entry);
+                    NameKind::Other => {}
                 }
             }
             let Some(marker) = page.next else {
                 return Ok(listed);
             };
-            if !markers.insert(random.hash_one(&marker)) {
+            if markers.comes_again(&marker) {
                 return Err(NotFetched::Circle);
             }
             which.marker = Some(marker);
@@ -340,48 +342,31 @@ impl Storage {
     }
 
     /// Leaves the folders out, and brings the files into their order.
-    async fn sorts_out(
-        &self,
-        entries: Vec<Entry>,
-        names: PartitionNames,
-    ) -> Result<Vec<FileInTheList<ListedEntry>>, NotFetched> {
-        let mut listing = Listing::new(names);
-        let mut unavailable = BTreeMap::new();
-        for entry in &entries {
-            listing.add(&entry.name, entry.length);
-        }
-        for name in listing.in_doubt() {
-            let address = EntryAddress::of(name).ok_or(NotAsked::NoAddress)?;
+    async fn sorts_out(&self, files: Listing<Kept>) -> Result<FileList, NotFetched> {
+        let mut files = files.in_order();
+        while let Some(name) = files.next_in_doubt()? {
+            let address = EntryAddress::of(&name).ok_or(NotAsked::NoAddress)?;
             let question = KindSender::asking(self.container.clone(), address);
-            match self.asks(RequestKind::ReadFile, question).await? {
-                Ok(EntryKind::File) => {}
-                Ok(EntryKind::Folder) => listing.is_a_folder(name),
-                Err(error) => {
-                    let why = unavailable_by(error).ok_or(NotFetched::Answer(error))?;
-                    unavailable.insert(name, why);
+            let unavailable = match self.asks(RequestKind::ReadFile, question).await? {
+                Ok(EntryKind::File) => None,
+                Ok(EntryKind::Folder) => {
+                    files.is_a_folder();
+                    continue;
                 }
+                Err(error) => Some(unavailable_by(error).ok_or(NotFetched::Answer(error))?),
+            };
+            if let Some(kept) = files.is_a_file() {
+                kept.file.unavailable = unavailable;
             }
         }
-        let mut files = Vec::new();
-        for (file, place) in listing.files_in_order() {
-            // Each file has its place in the list. If one hadn't, its events would be missing without a word.
-            let entry = entries
-                .get(place)
-                .ok_or(NotFetched::Request(RequestError::SpruitIsAtFault))?;
-            files.push(FileInTheList {
-                name: entry.name.clone(),
-                order: FileOrder::from(file),
-                version: FileVersion {
-                    etag: entry.etag.clone(),
-                    length: entry.length,
-                },
-                file: ListedEntry {
-                    entry: entry.clone(),
-                    unavailable: unavailable.get(entry.name.as_str()).copied(),
-                },
-            });
-        }
-        Ok(files)
+        let files = files.files().map(|(order, kept)| FileInTheList {
+            order,
+            version: kept.version,
+            file: kept.file,
+        });
+        // This takes no other memory, since the standard library uses that of the entries again. Nothing promises that it always will. If it didn't, a lack of memory here
+        // would end the program.
+        Ok(files.collect())
     }
 
     async fn fetches(&self, plan: Planned) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
@@ -411,6 +396,39 @@ impl Storage {
             sender,
         )?;
         running.outcome().await.map_err(NotFetched::Request)
+    }
+}
+
+impl ListBounds {
+    /// Whether a list may have so much so far.
+    pub(super) fn hold(
+        self,
+        files: usize,
+        digits: usize,
+        etag_characters: usize,
+    ) -> Result<(), NotFetched> {
+        if files > self.files {
+            return Err(NotFetched::TooManyFiles { most: self.files });
+        }
+        if digits > self.digits {
+            return Err(NotFetched::TooManyDigits { most: self.digits });
+        }
+        if etag_characters > self.etag_characters {
+            let most = self.etag_characters;
+            return Err(NotFetched::TooManyEtagCharacters { most });
+        }
+        Ok(())
+    }
+
+    /// Small ones, so that a test can reach each.
+    #[cfg(test)]
+    pub(super) fn for_a_test(files: usize, digits: usize, etag_characters: usize) -> Self {
+        Self {
+            files,
+            digits,
+            etag_characters,
+            pages_with_fingerprints: 2,
+        }
     }
 }
 

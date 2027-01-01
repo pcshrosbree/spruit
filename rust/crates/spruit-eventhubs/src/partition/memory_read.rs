@@ -56,7 +56,7 @@ impl Iterator for MemoryRead<'_> {
             let files = self.files;
             match self
                 .walk
-                .next(|file| files.get(file).map_or("", |file| file.name))
+                .next(|file| files.get(file).map_or("", |file| file.name).into())
             {
                 Next::Open(file) => {
                     let Some(listed) = files.get(file) else {

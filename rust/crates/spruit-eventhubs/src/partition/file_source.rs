@@ -4,6 +4,7 @@ use std::pin::Pin;
 
 use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
+use crate::names::partition_names::FileOrder;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
 /// All files of the partition by one list, in their order.
@@ -22,5 +23,8 @@ pub(crate) trait FileSource: Send {
     fn lists(&self) -> Asked<FileList>;
 
     /// Fetches one, whole, in the version that was listed.
-    fn fetches(&self, file: ListedEntry) -> Asked<Result<Vec<u8>, Unavailable>>;
+    fn fetches(&self, file: FileInTheList<ListedEntry>) -> Asked<Result<Vec<u8>, Unavailable>>;
+
+    /// For an error. The list has no names, since it can have ten million files.
+    fn name_of(&self, file: &FileOrder) -> String;
 }

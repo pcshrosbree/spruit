@@ -3,6 +3,8 @@
 //! The machine in `steps.rs` has the rules. This has what it does not know: the values of the events, and what an error says. It has no bytes
 //! and waits for none: [`MemoryRead`](super::memory_read::MemoryRead) and [`LaterRead`](super::later_read::LaterRead) bring them.
 
+use std::borrow::Cow;
+
 use super::Item;
 use super::files_error::FilesError;
 #[cfg(feature = "storage")]
@@ -82,7 +84,7 @@ impl<'f> Walk<'f> {
     }
 
     /// `name` gives the name of a file by its place in the list.
-    pub(crate) fn next<'n>(&mut self, name: impl FnOnce(usize) -> &'n str) -> Next {
+    pub(crate) fn next<'n>(&mut self, name: impl FnOnce(usize) -> Cow<'n, str>) -> Next {
         if self.has_failed_to_fill {
             return Next::End;
         }
@@ -107,7 +109,7 @@ impl<'f> Walk<'f> {
                 let failure = self.steps.take_failure();
                 failure.map_or(Next::End, |failure| {
                     let name = name(failure.file);
-                    Next::Fail(self.described(failure, name))
+                    Next::Fail(self.described(failure, &name))
                 })
             }
         }
