@@ -1410,6 +1410,13 @@ public sealed class NewFilesTests
     }
 
     /// <summary>
+    /// The switch waits for what this hub brings. The stage's own way to let time go by is for a read that rests in the files: at a switch, the timer for the next listing is there before the receiver waits, and would pass
+    /// for such a rest.
+    /// </summary>
+    private static Task SwitchRestsAsync(Stage stage, HubStandIn hub, Task asked) =>
+        SignInStage.UntilAsync(() => SwitchCaseTests.RestsAtSwitch(hub, stage.Clock) || asked.IsCompleted);
+
+    /// <summary>
     /// The hub disagreed before, and nothing has shown since that it has the last event. So the read never goes live there, whatever the hub says at the end of the silence:
     /// the same, a later event, or nothing.
     /// </summary>
@@ -1443,11 +1450,12 @@ public sealed class NewFilesTests
             await stage.PassAsync(asked, Wait.Silence);
             if (atTheEnd is "nothing")
             {
-                // It takes two receivers and an answer to know that. A step of the clock that comes while the second one is opened counts for nothing, so there can be more of them.
+                // It takes two receivers and an answer to know that.
+                await SwitchRestsAsync(stage, then, asked);
                 for (int steps = 0; !asked.IsCompleted; steps++)
                 {
                     steps.ShouldBeLessThan(200, "the read never ends");
-                    await stage.PassAsync(asked, s_step);
+                    await SwitchCaseTests.PassAtSwitchAsync(then, stage.Clock, () => asked.IsCompleted, s_step);
                 }
             }
             (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
@@ -1591,7 +1599,8 @@ public sealed class NewFilesTests
     public async Task ReadAsync_AFileEndsTheSwitchWhileTheHubDisagrees_RemembersNothing()
     {
         HubStandIn disagrees = HubWith(Held(1), Held(2, later: 5), Held(3));
-        using Stage stage = new(["1 2"], disagrees, disagrees, disagrees, disagrees, EmptyHub(Held(2)))
+        HubStandIn then = EmptyHub(Held(2));
+        using Stage stage = new(["1 2"], disagrees, disagrees, disagrees, disagrees, then)
         {
             MayLook = true,
             ForTheHub = LiveCaseTests.OneMoreTry(),
@@ -1604,10 +1613,12 @@ public sealed class NewFilesTests
             (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
             Task<PartitionItem> asked = await stage.AskAsync();
             await stage.PassAsync(asked, Wait.Silence);
+            await SwitchRestsAsync(stage, then, asked);
             for (int steps = 0; stage.Openings < 6; steps++)
             {
                 steps.ShouldBeLessThan(60, "there is no second receiver");
-                await stage.PassAsync(asked, s_step);
+                asked.IsCompleted.ShouldBeFalse($"{stage.Reader.Failure}");
+                await SwitchCaseTests.PassAtSwitchAsync(then, stage.Clock, () => asked.IsCompleted, s_step);
             }
 
             stage.Comes(1, "3 | 5 6");
