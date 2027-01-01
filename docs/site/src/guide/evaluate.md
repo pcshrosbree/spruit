@@ -17,7 +17,7 @@ The marks mean:
 | What | State |
 | --- | --- |
 | Read the events of one Capture file, from a local disk or from bytes in memory, in C#, F# and Rust ([samples](../samples/index.md)) | Built |
-| Read a partition as one stream, from its oldest Capture file to live events, with one saved position, a *checkpoint*, for both ([why Spruit](../../../design/why-spruit.md)) | Designed. *Built, not yet exposed:* a first version. In .NET, it can start at the earliest event, at a sequence number, at a time, at or after an offset, at the newest event, or from a checkpoint. In Rust, it can start at the earliest event, at a sequence number, or from a checkpoint, and holds all files that it begins with in memory. The [roadmap](../../../../ROADMAP.md#where-to-start) has each part |
+| Read a partition as one stream, from its oldest Capture file to live events, with one saved position, a *checkpoint*, for both ([why Spruit](../../../design/why-spruit.md)) | Designed. *Built, not yet exposed:* a first version. In .NET, it can start at the earliest event, at a sequence number, at a time, at or after an offset, at the newest event, or from a checkpoint that names an event. In Rust, it can start at the earliest event, at a sequence number, at or after an offset, or from a checkpoint that names an event, and holds all files that it begins with in memory. The [roadmap](../../../../ROADMAP.md#where-to-start) has each part |
 | Merge partitions of several hubs into one stream ([groups and merge](../../../design/groups-and-merge.md)) | Designed |
 | Share the work among several copies of a service, and store checkpoints ([coordination](../../../design/coordination.md)) | Designed. How a store refuses the writes of a former owner is open |
 
