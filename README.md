@@ -29,7 +29,7 @@ consumer may watch for or ignore.
 > or from bytes that it has, for example from a download or a test. Inside the .NET library, a first version of the
 > per-partition reader goes from a partition's files in storage on to the live hub, in one stream. It isn't public yet. It
 > can start at the earliest event, at a sequence number, at a time, at or after an offset, at the newest event, or from a checkpoint. An earlier version passed [one run on Azure](spikes/results/first-read-run.md) from the earliest event, with one small hub. What
-> was added since has met only our own tests. Inside the Rust library, a first version goes from the files on to the hub too. It isn't public yet either, and has fewer places to start from. The reader is being built part by part, from a
+> was added since has met only our own tests. Inside the Rust library, a first version goes from the files on to the hub too. It can start at the same places, but at most of them it still takes its first files from memory. It isn't public yet either. The reader is being built part by part, from a
 > written specification and spikes (short experiments) against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on
 > [the documentation site](https://pcshrosbree.github.io/spruit/).
@@ -64,8 +64,8 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 - A public per-partition hybrid reader that will move between the files and the live hub as often as
   it needs to. Both libraries have a first version inside. So far, only .NET's can go back to the files. At each seam (a switch between the two) it checks continuity,
   and reports a possible gap if it goes on without having established it.
-- Starting anywhere: the oldest event, only new events, a time, a sequence number, an offset or a checkpoint. The first version inside the
-  .NET library can already do all of these.
+- Starting anywhere: the oldest event, only new events, a time, a sequence number, an offset or a checkpoint. The first versions
+  inside both libraries can already do all of these.
 - Sending events with an identifier and a counter in each, and using both when reading, to find
   missing and repeated events. This is planned for the first release. The first
   release requires a .NET writer. When a Rust writer will ship is open.
