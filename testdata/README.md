@@ -24,7 +24,7 @@ mode changes and gap items, the case's format says what may differ.
 | `token/` | not yet | all |
 | `proxy/` | not yet | not yet |
 | `settings/` | not yet | all |
-| `answers/` | all | all, but not `lengths.json` |
+| `answers/` | all | all |
 | `hub-answers/` | all | all |
 | `envelopes/read.json` | all | all |
 | `envelopes/write.json` | all | all |
