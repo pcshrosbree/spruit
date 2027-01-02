@@ -101,7 +101,7 @@ damaged files, errors, asynchronous programs and tests.
 - opens an encrypted connection to a hub, with AMQP on it;
 - gets a token for the hub from your credential, hands it to the hub on that connection, and tries to renew it before it runs out;
 - receives the messages of one partition from a hub, and tries to open the hub again after a break;
-- turns the live messages of a partition into events and gap items, by themselves or behind Capture files. From the earliest event, a read of both gets its files from storage. From another start, its first files are in memory, and only later ones come from storage.
+- turns the live messages of a partition into events and gap items, by themselves or behind Capture files. From the earliest event, a read of both gets its files from storage. From the newest event, it needs no files. From any other start, its first files are in memory, and only later ones come from storage.
 
 In [one run on Azure](https://github.com/pcshrosbree/spruit/blob/main/spikes/results/rust-first-read-run.md), an earlier version read files from a real storage account, but the receiver didn't open. The library has been changed since. In [a second run](https://github.com/pcshrosbree/spruit/blob/main/spikes/results/rust-second-read-run.md), the receiver gave events from a real hub.
 
