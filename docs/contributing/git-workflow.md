@@ -233,7 +233,9 @@ both of the hook's checks passed.
   ([docs/site/README.md](../site/README.md)).
   It proposes a new version only once that version is three days old, which is also GitHub's
   default, to give time for a faulty or harmful release to be found and withdrawn. It looks
-  weekly, so a proposal can come later. Security updates do not wait.
+  weekly, so a proposal can come later. For the .NET SDK it looks every weekday, because CI uses a
+  new patch only once `global.json` names it ([decision 0198](../decisions/0198-ci-asks-for-the-exact-dotnet-sdk.md)).
+  Security updates do not wait. We don't know yet whether Dependabot treats a release of the .NET SDK with a security fix as one.
   The Lint job installs
   `markdownlint-cli` from that folder's `package-lock.json` with `npm ci --ignore-scripts`, so its
   whole dependency tree is pinned and checked against the lockfile's checksums. The rest of that
