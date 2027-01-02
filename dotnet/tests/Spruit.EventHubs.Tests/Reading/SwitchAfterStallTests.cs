@@ -368,7 +368,10 @@ public sealed class SwitchAfterStallTests
                     stage.Clock.Advance(silence.GetValueOrDefault());
                 }
             }
-            await SignInStage.UntilAsync(() => stage.Hub.Openings.Count > openings || asked.IsCompleted);
+            // Wait for the replacement receiver to await messages before the test helper closes the reader.
+            await SignInStage.UntilAsync(() =>
+                (stage.Hub.Openings.Count > openings && stage.Hub.OpenCalls == 1) || asked.IsCompleted
+            );
             asked.IsCompleted.ShouldBeFalse();
         });
     }
