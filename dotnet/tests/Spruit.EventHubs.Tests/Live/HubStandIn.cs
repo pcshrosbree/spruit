@@ -245,6 +245,9 @@ internal sealed class StandInPartition(HubStandIn hub)
     /// <summary>No receiver gets an event above this number yet, although the hub holds it and names it. Null if there is no such limit.</summary>
     public long? Brings { private get; set; }
 
+    /// <summary>A receiver that is opened behind a time begins with this number, which can be from before that time. Null if it begins where it should.</summary>
+    public long? BeginsEarlyAt { private get; set; }
+
     /// <summary>Those that the hub has open.</summary>
     internal List<StandInReceiver> Receivers { get; } = [];
 
@@ -298,14 +301,23 @@ internal sealed class StandInPartition(HubStandIn hub)
             Brings = brings;
             if (lost is { } number)
             {
-                int place = _events.FindIndex(one => one.Number == number);
-                if (place < 0 || place == _events.Count - 1)
-                {
-                    throw new InvalidOperationException("It is an event that the hub had, and never the newest one.");
-                }
-                _lost.Add(place);
+                Lose(number);
             }
         });
+
+    /// <summary>The hub loses this event, and keeps those before it, as after compaction.</summary>
+    public void Lose(long number)
+    {
+        lock (hub.Sync)
+        {
+            int place = _events.FindIndex(one => one.Number == number);
+            if (place < 0 || place == _events.Count - 1)
+            {
+                throw new InvalidOperationException("It is an event that the hub had, and never the newest one.");
+            }
+            _lost.Add(place);
+        }
+    }
 
     private int PastLost(int index)
     {
@@ -430,6 +442,7 @@ internal sealed class StandInPartition(HubStandIn hub)
             HubPlaceKind.AfterNumber => FirstBehind(Known(place.Number)),
             HubPlaceKind.AtOffset => FirstFrom(NumberOf(place.Offset)),
             HubPlaceKind.AfterOffset => FirstBehind(NumberOf(place.Offset)),
+            HubPlaceKind.AfterTime when BeginsEarlyAt is { } early => FirstFrom(early),
             // Whole milliseconds, and an event of exactly that one is left out.
             HubPlaceKind.AfterTime => FirstHeld(one =>
                 Known(one.Time).ToUnixTimeMilliseconds() > place.Time.ToUnixTimeMilliseconds()

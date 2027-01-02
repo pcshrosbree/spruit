@@ -1794,31 +1794,25 @@ internal sealed class PartitionReader
     }
 
     /// <summary>
-    /// The read has no last event, and begins with this one. At a start at a time, the event before it with the greatest number is remembered if that is behind this one: the read has to come to it then. If it is much
-    /// older, it is of another history, and no other takes its place (decision 0191, point 2).
+    /// The read has no last event, and begins with this one. At a start at a time, each source can have an event from before that time with a greater number. The read has to come to it then, so it is remembered. Each
+    /// of the two is judged by itself, so that one of another history doesn't hide the other source's (decision 0193, point 5).
     /// </summary>
     private void BeginWith(EventPosition first)
     {
         _remembered.Begin(first.SequenceNumber);
-        // The files have been searched first. So of two with one number, theirs was met first.
-        bool isOfHub = _greatestInHub is { } inHub && !(inHub.SequenceNumber <= _greatestInFiles?.SequenceNumber);
-        if (
-            (isOfHub ? _greatestInHub : _greatestInFiles) is not { } greatest
-            || greatest.SequenceNumber <= first.SequenceNumber
-            || WayBack.IsOlder(greatest, first)
-        )
+        if (_greatestInHub is { } inHub && IsStillToCome(inHub, first))
         {
-            return;
+            _remembered.Saw(new KnownEvent(inHub));
         }
-        if (isOfHub)
+        if (_greatestInFiles is { } inFiles && IsStillToCome(inFiles, first))
         {
-            _remembered.Saw(new KnownEvent(greatest));
-        }
-        else
-        {
-            _remembered.InFiles(new KnownEvent(greatest));
+            _remembered.InFiles(new KnownEvent(inFiles));
         }
     }
+
+    /// <summary>Whether a pre-start event has a higher sequence number than the read's first event and an enqueued time at most ten seconds earlier.</summary>
+    private static bool IsStillToCome(EventPosition before, EventPosition first) =>
+        before.SequenceNumber > first.SequenceNumber && !WayBack.IsOlder(before, first);
 
     /// <summary>This comes out.</summary>
     private PartitionItem Give(PartitionItem item, List<EventHubsEvent> events, Gap gap, ReadOrigin origin)

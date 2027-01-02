@@ -397,6 +397,48 @@ public sealed class MissedEventTests
         });
     }
 
+    /// <summary>
+    /// A start at second 15, and the read begins with the files' 5. From before it, the files have shown one event and the hub another one. Each is judged by itself: one that is more than ten seconds older than the 5 is of
+    /// another history, and doesn't hide the other source's (decision 0193, point 5).
+    /// </summary>
+    [Theory]
+    // The files' 9 has the greater number, and is too old.
+    [InlineData("9@4900", 8, 14_999, true)]
+    // The hub's 9 is.
+    [InlineData("8@14999", 9, 4_900, true)]
+    // Both are.
+    [InlineData("9@4900", 8, 4_800, false)]
+    public async Task ReadAsync_AtATimeAndOneSourceHasAnEventThatIsTooOld_StillHasToComeToTheOther(
+        string inFiles,
+        long inHub,
+        long time,
+        bool isMissed
+    )
+    {
+        HubStandIn hub = HubWith(Held(inHub, later: time - (inHub * 1_000)), Held(10, later: 6_000));
+        Stage stage = new(
+            [inFiles, "5@15100 10@16000"],
+            hub,
+            Saying(Names(4, 10, later: 6_000), Names(4, 10, later: 6_000)),
+            new BeginsEarlier(hub)
+        );
+
+        await stage.PlayAsync(AtTime(15), async reader =>
+        {
+            if (!isMissed)
+            {
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 5, 10);
+                return;
+            }
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 5);
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+            (reader.Gap.Reason, reader.Gap.LastKnown?.SequenceNumber, reader.Gap.NextFound?.SequenceNumber).ShouldBe(
+                (GapReason.KnownEventMissing, 5, 10)
+            );
+            await ShouldGiveAsync(reader, ReadOrigin.Files, 10);
+        });
+    }
+
     /// <summary>At the jump from 4 to 6, the hub has named another 7 than the one of the next delivery. That one comes without a jump, so nobody asks.</summary>
     [Fact]
     public async Task ReadAsync_AnAnswerAtAJumpNamesAnotherEventThanTheNextDeliveryHas_SaysSo()

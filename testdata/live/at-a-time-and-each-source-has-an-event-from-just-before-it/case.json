@@ -1,0 +1,44 @@
+{
+  "about": "The read starts at a time. The files hold 9 from just before it, and then 5 and 10, both from that time on. So they begin again with 5, the first event of the read. The hub's receiver begins a little early, with 8, which is from just before the time too. Both 8 and 9 have a higher number than 5 and are less than ten seconds older, so both can belong to the read. The files go from 5 to 10, past both of them. One gap item tells of that.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Gives one gap item for 8 and another one for 9",
+    "Forgets both, since they are from before the time"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:15.000Z"
+  },
+  "first_checkpoint": {
+    "at_event": {
+      "seq": 5,
+      "offset": "4656",
+      "enqueued": "2026-12-17T09:00:15.100Z"
+    }
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro"
+  ],
+  "hub": {
+    "holds": [
+      4,
+      10
+    ],
+    "last_given": 10,
+    "lacks": [
+      5,
+      9
+    ],
+    "begins_early": 8
+  },
+  "steps": [],
+  "lines_at_rest": [
+    4
+  ]
+}

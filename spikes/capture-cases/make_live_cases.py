@@ -230,6 +230,14 @@ def record(event):
 # ---- What has to come out ----
 
 
+def need_steps_of_one(ends):
+    """The first and the last number of each file, one behind the other."""
+    need(
+        all(b[0] == a[1] + 1 for a, b in zip(ends, ends[1:], strict=False)),
+        "the model has no rule for a step between files",
+    )
+
+
 class Model:
     """The hub, the files and a reader that has the rules of these cases, and no others."""
 
@@ -242,11 +250,12 @@ class Model:
         self.files = [event for name in case.get("files", []) for event in self.blobs[name]]
         ends = [[event["seq"] for event in self.blobs[name]] for name in case.get("files", [])]
         ends = [(numbers[0], numbers[-1]) for numbers in ends if numbers]
-        need(
-            all(b[0] == a[1] + 1 for a, b in zip(ends, ends[1:], strict=False)),
-            "the model has no rule for a step between files",
-        )
-        need([e["seq"] for e in self.files] == sorted({e["seq"] for e in self.files}), "the numbers in the files rise")
+        for numbers in ([event["seq"] for event in events] for events in self.blobs.values()):
+            need(numbers == sorted(set(numbers)), "the numbers in a file rise")
+        need(len({e["seq"] for e in self.files}) == len(self.files), "no number is in two files")
+        # At a start at a time, the files can have begun again before that time. So it looks only at the files from there on (decision 0193).
+        if "at_time" not in self.start:
+            need_steps_of_one(ends)
         # What the hub holds until the stream has its first event, if that is something else (decision 0192).
         self.later = case["hub"] if "at_first" in case["hub"] else None
         self.hub_has(case["hub"].get("at_first", case["hub"]))
@@ -290,7 +299,9 @@ class Model:
     def hub_has(self, state):
         """What the hub holds from now on, and the last number that its answers name."""
         self.last, holds = state["last_given"], state["holds"]
-        self.held = [seq for seq in self.hub if holds and holds[0] <= seq <= holds[1]]
+        self.held = [
+            seq for seq in self.hub if holds and holds[0] <= seq <= holds[1] and seq not in state.get("lacks", [])
+        ]
         need(not self.held or max(self.held) == self.last, "the hub holds the last event that it gave out, or none")
 
     def named(self, event):
@@ -577,8 +588,11 @@ class Model:
         ahead = [event for event in self.files if not self.is_before(event["seq"], files)]
         ahead = self.files[self.files.index(ahead[0]) :] if ahead else []
         passed = self.files[: len(self.files) - len(ahead)]
+        parts = [[event["seq"] for event in self.blobs[name] if event in ahead] for name in self.case["files"]]
+        need_steps_of_one([(part[0], part[-1]) for part in parts if part])
         if ahead and passed and passed[-1]["seq"] == ahead[0]["seq"] - 1:
             # Nothing can lie between the two, so the hub is not asked.
+            self.remember_from_before(passed, [], ahead[0])
             self.give_files(ahead)
             return
         late = self.last >= 0 and not self.is_before(self.last)
@@ -593,21 +607,38 @@ class Model:
             return
         need(self.held, "the model has no rule for a time when the hub holds nothing")
         self.hub_names()
-        before = [*passed, *([] if ahead or late else [newest])]
+        # Of the files' events, only the last one before the time says what can be missing. If the first one from then on has no
+        # higher number, the files have begun again there, and none of them does (decision 0193).
+        begins_again = ahead and passed and passed[-1]["seq"] >= ahead[0]["seq"]
+        of_hub = [] if ahead or late else [newest]
+        before = [*([] if begins_again else passed[-1:]), *of_hub]
         self.before = max(before, key=lambda event: event["seq"]) if before else None
         self.least = self.before["seq"] + 1 if before else self.held[0]
-        # The newest event before the time counts too, if its number is higher than that of the first one (decision 0191).
-        self.seen = [self.before] if before else []
+        if begins_again:
+            self.least = 0  # Nobody knows where the new history begins.
         if ahead and self.held[0] >= ahead[0]["seq"]:
+            self.remember_from_before(passed, of_hub, ahead[0])
             self.give_files(ahead)
             return
         # Where the hub opens: at the first event of that time or later. Or behind the newest one, if no source has such an event yet.
         at_the_time = [seq for seq in self.held if not self.is_before(seq)]
         need(at_the_time or not ahead, "the model has no rule for a hub that brings nothing at the time")
         first = at_the_time[0] if late or ahead else self.last + 1
+        early = self.case["hub"].get("begins_early")
+        if early is not None:
+            # The receiver can begin a little before the time. The reader passes over that, and has met it all the same.
+            need(
+                ahead and early in self.held and self.is_before(early),
+                "a receiver begins early only in front of the time",
+            )
+            of_hub = [self.hub[seq] for seq in self.held if early <= seq < first]
+            need(early > ahead[0]["seq"], "the model has no rule for an early event in front of the files' first one")
+        self.remember_from_before(
+            passed, of_hub, self.hub.get(first) if not ahead or first < ahead[0]["seq"] else ahead[0]
+        )
         if not ahead or first < ahead[0]["seq"]:
             # With two events in the files, a reader that is far enough behind could go back to them (ITEM-12, fell-behind).
-            need(not ahead or len(self.files) == 1, "the model has no rule for the way back to the files")
+            need(not ahead or len(ahead) == 1, "the model has no rule for the way back to the files")
             self.seen += ahead[:1]
             self.after = first - 1
             return
@@ -616,6 +647,17 @@ class Model:
         self.seen.append(self.hub[first])
         # The hub still holds an event in front of this one, and has not given it: it is before the time. So nothing is missing.
         self.give_files(ahead)
+
+    def remember_from_before(self, in_files, of_hub, first):
+        """Of each source, the event with the greatest number from before the time counts too, if its number is higher than that of
+        the first one, and if it is not more than ten seconds older (decisions 0191 and 0193). It can stand in front of the place
+        where the files begin again. Those with no higher number go when the first event comes out (`comes_to`)."""
+        self.seen = []
+        for source in (in_files, of_hub):
+            known = max(source, key=lambda event: event["seq"], default=None)
+            old = datetime.timedelta(seconds=10)
+            if known and not (first and moment(first["enqueued"]) - moment(known["enqueued"]) > old):
+                self.seen.append(known)
 
     def try_the_hub_first(self, kind):
         """The start of a read that is live first and has files (ITEM-18, "A start with live first")."""
@@ -1284,7 +1326,14 @@ def check_case(case, rules, events, files):
         need(isinstance(value, dict) and set(value) == wanted and is_long(value["seq"]), "a checkpoint has its fields")
         need(isinstance(value["offset"], str) and value["offset"], "a checkpoint has an offset that is not empty")
         need(all(moment(value[key]) for key in wanted - {"seq", "offset"}), "a checkpoint has its times")
-    need(set(case["hub"]) - {"brings", "at_first"} == {"holds", "last_given"}, "hub has holds and last_given")
+    need(
+        set(case["hub"]) - {"brings", "at_first", "lacks", "begins_early"} == {"holds", "last_given"},
+        "hub has holds and last_given",
+    )
+    lacks = case["hub"].get("lacks", [])
+    need(isinstance(lacks, list) and set(lacks) <= set(events), "the hub lacks events of the case")
+    need(not lacks or case["hub"]["last_given"] not in lacks and not case["steps"], "lacks has its limits")
+    need("begins_early" not in case["hub"] or "at_time" in case["start"], "only a start at a time begins early")
     need(set(case["hub"].get("at_first", ("holds", "last_given"))) == {"holds", "last_given"}, "at_first has these two")
     for state in (case["hub"], case["hub"].get("at_first", case["hub"])):
         held, last = state["holds"], state["last_given"]
