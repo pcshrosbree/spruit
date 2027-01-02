@@ -502,7 +502,7 @@ impl<R: Reply> TokenDesk<R> {
     }
 
     /// Whether the end of the 30 seconds still counts for the try. It does until somebody has looked at it, unless the fetch was a needed one before that.
-    fn has_to_look_at(&self, mark: Instant) -> bool {
+    pub(super) fn has_to_look_at(&self, mark: Instant) -> bool {
         let is_open = |fetch: &Fetch<R>| {
             !fetch.is_past_the_mark && fetch.needed_since.is_none_or(|since| since >= mark)
         };
