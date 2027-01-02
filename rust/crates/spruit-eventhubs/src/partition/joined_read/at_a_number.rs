@@ -61,8 +61,6 @@ pub(super) struct FirstOfTheHub {
     place: Option<EventPosition>,
     /// `None` if its time or its offset can't be used.
     event: Option<Reference>,
-    /// What the hub's read says of that.
-    fault: Option<LiveReadError>,
 }
 
 /// How far does the partition go? The answer has to reach an event. If the future of [`Self::is_told`] is dropped, the question goes on.
@@ -320,7 +318,6 @@ where
             self.phase = Phase::InTheHub(Box::new(hub));
             return;
         }
-        let fault = hub.take_first_fault();
         let first_number = of_the_files.sequence_number;
         // At a time, what the hub has shown since counts for what is missing before the event.
         if let Some(time) = hub.gives_back_the_time() {
@@ -332,7 +329,6 @@ where
             number: sequence_number,
             place,
             event,
-            fault,
         };
         match purpose {
             Purpose::ToCompare(gap) => self.begins_with_the_files_event(first, gap, of_the_hub),
@@ -396,24 +392,21 @@ where
             number,
             place,
             event,
-            fault,
         } = of_the_hub;
         let of_the_files = first.event.position;
 
         let other = place.filter(|&place| is_another(place, of_the_files));
-        let is_due = gap.is_some();
-        let error = match (other, event, fault) {
-            (Some(_), Some(hub), _) => JoinedReadError::TwoEvents {
+        let error = match (other, event) {
+            (Some(_), Some(hub)) => JoinedReadError::TwoEvents {
                 files: first.event,
                 hub,
             },
-            // Without its offset, it is named only if an item is due, as in .NET.
-            (Some(hub), None, _) if is_due => JoinedReadError::TwoEventsOneWithoutOffset {
+            // Its offset can't be used (decision 0182, point 2).
+            (Some(hub), None) => JoinedReadError::TwoEventsOneWithoutOffset {
                 files: first.event,
                 hub,
             },
-            (Some(_), None, Some(fault)) => fault.into(),
-            _ => {
+            (None, _) => {
                 // If it has the number of the files' event, that one settles it.
                 let known = place.map_or(KnownEvent::Number(number), KnownEvent::Event);
                 self.known.is_from_the_start(known);
@@ -427,9 +420,7 @@ where
             ..gap
         });
         self.ready.extend(gap.map(|gap| Ok(JoinedItem::Gap(gap))));
-        if !matches!(error, JoinedReadError::Hub(_)) {
-            self.ready.push_back(Ok(JoinedItem::Gap(ANOTHER_HISTORY)));
-        }
+        self.ready.push_back(Ok(JoinedItem::Gap(ANOTHER_HISTORY)));
         self.fails(error);
     }
 
@@ -512,7 +503,7 @@ fn not_started(start: SoughtHubStart, first_found: Option<i64>, why: NotUseful) 
 }
 
 /// It names no event. The error names the two that don't fit together.
-const ANOTHER_HISTORY: Gap = Gap {
+pub(super) const ANOTHER_HISTORY: Gap = Gap {
     reason: GapReason::PositionMismatch,
     last_known: None,
     next_found: None,

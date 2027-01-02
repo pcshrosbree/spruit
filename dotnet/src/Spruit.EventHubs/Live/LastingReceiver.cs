@@ -555,7 +555,13 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         LiveReading reading = _look!.Read(messages[0].Span);
         if (reading.Error is { } error && !(error.SequenceNumber > silence.Start.Newest?.SequenceNumber))
         {
-            return EndByAnswer(LiveFailure.Of(error));
+            return EndByAnswer(
+                silence.Start.Newest is { } newestThen
+                && new Reference(newestThen, silence.NewestOffset) is var known
+                && WithoutOffset(error, known) is { } another
+                    ? LiveFailure.Of(new Mismatch(known, another))
+                    : LiveFailure.Of(error)
+            );
         }
         if (
             reading.Error is null
@@ -680,6 +686,18 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         UnreadableEvent unreadable = reading.Unreadable.GetValueOrDefault();
         return (new Reference(unreadable.Position, unreadable.Offset), false);
     }
+
+    /// <summary>
+    /// The event of this error, if it has the number of a known one and another time, and only its offset can't be used. At a start, that is enough to show another history, as long as the known one has an
+    /// offset (decision 0182). Null otherwise: then nobody can tell which event it is.
+    /// </summary>
+    public static Reference? WithoutOffset(LiveError error, Reference known) =>
+        known.Offset.Length > 0
+        && error.SequenceNumber == known.Position.SequenceNumber
+        && error.EnqueuedTime is { } time
+        && !SilenceSteps.IsSame(new EventPosition(known.Position.SequenceNumber, time), known.Position)
+            ? new Reference(new EventPosition(known.Position.SequenceNumber, time), "")
+            : null;
 
     private void IsProven()
     {

@@ -1592,7 +1592,7 @@ internal sealed class PartitionReader
         {
             PartitionItem.Events => PositionOf(hub.Events[0]),
             PartitionItem.Gap => hasRemovedStart ? hub.Gap.NextFound : hub.Gap.UnreadableEvent,
-            _ => null,
+            _ => WithoutOffset(hub, own.SequenceNumber),
         };
         if (found is not { } first)
         {
@@ -1641,8 +1641,17 @@ internal sealed class PartitionReader
         : null;
 
     /// <summary>
+    /// The hub's first event, if it has this number and a time, and its offset can't be used. That is enough to hold it against the files' event under the same number (decision 0182). Null if there is none like
+    /// that.
+    /// </summary>
+    private EventPosition? WithoutOffset(HubReader hub, long number) =>
+        FaultOfFirst(hub) is { SequenceNumber: { } its, EnqueuedTime: { } time } && its == number
+            ? new EventPosition(its, time)
+            : null;
+
+    /// <summary>
     /// Whether the files' first event begins the read, although the hub's first one can't be used. Its number says so: it is the same or a higher one (ITEM-19). Under the same number, the two are held
-    /// against each other as far as their times allow. If those differ, the hub's error comes, or the mismatch behind a gap item for the start.
+    /// against each other as far as their times allow. If those differ, the two are of two histories.
     /// </summary>
     private static bool IsNotBefore(EventPosition own, long number, LiveError fault) =>
         number > own.SequenceNumber
@@ -1693,7 +1702,7 @@ internal sealed class PartitionReader
         return PartitionItem.Gap;
     }
 
-    /// <summary>The hub's reader still has its first item, also once it is closed. An event that can't be read has no offset there.</summary>
+    /// <summary>The hub's reader still has its first item, also once it is closed. An event that can't be read has no offset there, and neither has one whose offset can't be used.</summary>
     private static PartitionFailure Differ(EventHubsEvent own, EventPosition first, HubReader hub) =>
         new()
         {

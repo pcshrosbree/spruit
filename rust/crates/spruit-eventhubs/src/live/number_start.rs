@@ -145,6 +145,11 @@ pub(crate) enum Comes {
 /// What follows from an event whose time or offset can't be used.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unusable {
+    /// As for any other event, but the offset of this one can't be used (decision 0182, point 3).
+    AnotherHistory {
+        known: Reference,
+        found: EventPosition,
+    },
     /// Its error ends the read, behind this gap item if there is one. At a number, there is none here.
     Ends(Option<Gap>),
     /// The same, but first the hub has to say how far it has removed events.
@@ -236,8 +241,12 @@ impl NumberStart {
 
     /// An event with this number has come, and its time or its offset can't be used. `time` is `None` if it is the time.
     pub(crate) fn comes_unusable(&mut self, number: i64, time: Option<Timestamp>) -> Unusable {
+        let another = self.another_newest(number, time);
         let newest = (self.newest.as_ref()).map(|newest| newest.position.sequence_number);
         if let Some(newest) = newest.filter(|_| self.doubt.is_some()) {
+            if let Some(another) = another {
+                return another;
+            }
             if number <= newest {
                 // It is at or before the event that the look is for. So it doesn't show that anything from the start on has gone.
                 return Unusable::Ends(None);
@@ -252,18 +261,30 @@ impl NumberStart {
         }
         self.before = Some(number);
         match number.cmp(&self.asked_for) {
-            // Only under the number of the newest event does its time matter. Without a usable offset, the error couldn't name another one there.
-            Ordering::Less if self.is_another_newest(number, time) => Unusable::Ends(None),
-            Ordering::Less => Unusable::PassOver,
+            // Only under the number of the newest event does its time matter.
+            Ordering::Less => another.unwrap_or(Unusable::PassOver),
             Ordering::Greater if !self.is_covered => Unusable::EndsOnceTheHubIsAsked,
             Ordering::Equal | Ordering::Greater => Unusable::Ends(None),
         }
     }
 
-    fn is_another_newest(&self, number: i64, time: Option<Timestamp>) -> bool {
-        (self.newest.as_ref()).is_some_and(|newest| {
-            newest.position.sequence_number == number && time != Some(newest.position.enqueued_time)
-        })
+    /// What follows if this event has the number of the newest one. `None` if it is that one, or has another number. Without a time, nobody can tell, and its own error
+    /// ends the read.
+    ///
+    /// The newest one always has an offset here: an answer without one is refused (`question/answer.rs`).
+    fn another_newest(&self, number: i64, time: Option<Timestamp>) -> Option<Unusable> {
+        let known =
+            (self.newest.as_ref()).filter(|newest| newest.position.sequence_number == number)?;
+        let Some(enqueued_time) = time else {
+            return Some(Unusable::Ends(None));
+        };
+        another_under_its_number(
+            known,
+            EventPosition {
+                sequence_number: number,
+                enqueued_time,
+            },
+        )
     }
 
     /// Nothing has come for the silence time, and the hub has said this (decision 0166, point 8). `Later`: it has named an event from the start on.
@@ -358,6 +379,22 @@ impl NumberStart {
             next_found,
         }
     }
+}
+
+/// What follows from an event whose offset can't be used if it is another one under the number of the known event. Its time shows that, so the error does without the offset.
+/// But the known event has to be whole. At a start at a time, its offset is empty if it can't be used.
+pub(super) fn another_under_its_number(
+    known: &Reference,
+    found: EventPosition,
+) -> Option<Unusable> {
+    let is_another = known.position.sequence_number == found.sequence_number
+        && known.position != found
+        && !known.offset.is_empty();
+    // clone: the error names the known event, and ends the read.
+    is_another.then(|| Unusable::AnotherHistory {
+        known: known.clone(),
+        found,
+    })
 }
 
 /// The newest event that the hub names.

@@ -223,13 +223,22 @@ pub(crate) fn milliseconds(text: &Value) -> i64 {
 
 /// The event that a case gives with all three fields.
 pub(crate) fn reference(event: &Value) -> Reference {
+    let (position, offset) = named_event(event);
     Reference {
-        position: EventPosition {
-            sequence_number: event["seq"].as_i64().unwrap(),
-            enqueued_time: Timestamp::new(milliseconds(&event["enqueued"])),
-        },
-        offset: event["offset"].as_str().unwrap().to_owned(),
+        position,
+        offset: offset.unwrap().to_owned(),
     }
+}
+
+/// The same for an event that an error names. Without an offset, that one can't be used.
+pub(crate) fn named_event(event: &Value) -> (EventPosition, Option<&str>) {
+    let position = EventPosition {
+        sequence_number: event["seq"].as_i64().unwrap(),
+        enqueued_time: Timestamp::new(milliseconds(&event["enqueued"])),
+    };
+    let offset = &event["offset"];
+    assert!(offset.is_string() || offset.is_null());
+    (position, offset.as_str())
 }
 
 /// The name that the specification gives an error: `BadMagic` is `bad-magic`.

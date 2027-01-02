@@ -138,29 +138,51 @@ public sealed class UnusableFirstEventTests
         );
     }
 
-    /// <summary>The hub's event comes before the files' one, so it is the read's first event, and its error ends the read.</summary>
+    /// <summary>
+    /// The hub's event comes before the files' one, so it is the read's first event, and its error ends the read. In the last row it is eleven seconds later than the files' one: with an offset, that would show
+    /// another history. Without one, only an event under the same number does.
+    /// </summary>
     [Theory]
-    [InlineData(Lack.Time)]
-    [InlineData(Lack.Offset)]
-    public async Task ReadAsync_TheHubsFirstEventIsBeforeTheFilesOne_EndsWithItsError(Lack lack)
+    [InlineData(Lack.Time, 0)]
+    [InlineData(Lack.Offset, 0)]
+    [InlineData(Lack.Offset, 12_000)]
+    public async Task ReadAsync_TheHubsFirstEventIsBeforeTheFilesOne_EndsWithItsError(Lack lack, long later)
     {
-        Stage stage = new(["7 8 9"], HubWith(Held(4), Lacking(lack, 6), Held(9)), Answers((4, 9), (4, 9)));
+        Stage stage = new(["7 8 9"], HubWith(Held(4), Lacking(lack, 6, later), Held(9)), Answers((4, 9), (4, 9)));
 
         await stage.PlayAsync(new Start.AtNumber(5), async reader =>
-            (await ShouldFailAsync(reader)).ShouldBe(ErrorOf(lack, 6))
+            (await ShouldFailAsync(reader)).ShouldBe(ErrorOf(lack, 6, later))
         );
     }
 
-    /// <summary>Both begin with 7, at different times, and the hub's one has no offset. So it isn't the files' event, and the files don't begin.</summary>
-    [Fact]
-    public async Task ReadAsync_BothHaveTheNumberAtDifferentTimesAndOneHasNoOffset_EndsWithItsError()
+    /// <summary>
+    /// Both begin with 7, at different times, and the hub's one has no offset. Its number and its time are enough to show two histories (decision 0182), and the error leaves the offset out.
+    /// </summary>
+    [Theory]
+    [InlineData("earliest", 1)]
+    [InlineData("number", 1)]
+    [InlineData("time", 1)]
+    [InlineData("number", -1)]
+    public async Task ReadAsync_BothHaveTheNumberAtDifferentTimesAndOneHasNoOffset_EndsWithBoth(string at, long later)
     {
-        HubStandIn hub = HubWith(Held(4), Lacking(Lack.Offset, 7, later: 5), Held(9));
+        HeldEvent other = Lacking(Lack.Offset, 7, later);
+        HubStandIn hub = at is "earliest" ? HubWith(other, Held(9)) : HubWith(Held(4), other, Held(9));
         Stage stage = new(["7 8 9"], hub, Answers((4, 9), (4, 9)));
+        Start start = at switch
+        {
+            "earliest" => new Start.Earliest(),
+            "number" => new Start.AtNumber(5),
+            _ => new Start.AtTime(Position(5).EnqueuedTime),
+        };
 
-        await stage.PlayAsync(new Start.AtNumber(5), async reader =>
-            (await ShouldFailAsync(reader)).ShouldBe(ErrorOf(Lack.Offset, 7, later: 5))
-        );
+        await stage.PlayAsync(start, async reader =>
+        {
+            await ShouldGiveGapAsync(reader, new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
+            BeginningsDiffer differ = (await ShouldFailAsync(reader)).Beginnings.ShouldNotBeNull();
+            (differ.FirstOfFiles.Position, differ.FirstOfHub, differ.OffsetInHub).ShouldBe(
+                (Position(7), Position(7, later), null)
+            );
+        });
     }
 
     /// <summary>The same behind a gap item for the start. Then the two are said not to fit together.</summary>
@@ -175,7 +197,9 @@ public sealed class UnusableFirstEventTests
             await ShouldGiveGapAsync(reader, Missing(next: null));
             await ShouldGiveGapAsync(reader, new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
             BeginningsDiffer differ = (await ShouldFailAsync(reader)).Beginnings.ShouldNotBeNull();
-            (differ.FirstOfFiles.Position, differ.FirstOfHub).ShouldBe((Position(7), Position(7, later: 5)));
+            (differ.FirstOfFiles.Position, differ.FirstOfHub, differ.OffsetInHub).ShouldBe(
+                (Position(7), Position(7, later: 5), null)
+            );
         });
     }
 

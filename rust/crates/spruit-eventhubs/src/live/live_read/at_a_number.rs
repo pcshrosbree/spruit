@@ -7,8 +7,8 @@
 use std::time::Duration;
 
 use super::{
-    HubHasGoneBack, HubMismatch, HubStart, Link, LiveRead, LiveReadError, NoRange, NotUseful,
-    RepeatedQuestion, Said, SoughtHubStart, why_it_ends,
+    HubHasGoneBack, HubMismatch, HubMismatchWithoutOffset, HubStart, Link, LiveRead, LiveReadError,
+    NoRange, NotUseful, RepeatedQuestion, Said, SoughtHubStart, why_it_ends,
 };
 use crate::Timestamp;
 use crate::event::position::EventPosition;
@@ -248,6 +248,14 @@ where
                     sequence_number: Some(number),
                     enqueued_time,
                 }));
+            }
+            Some(Unusable::AnotherHistory {
+                known: expected,
+                found,
+            }) => {
+                self.has_answered()?;
+                self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
+                return Err(Box::new(HubMismatchWithoutOffset { expected, found }).into());
             }
             Some(Unusable::Ends(gap)) => {
                 self.has_answered()?;

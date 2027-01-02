@@ -16,8 +16,8 @@ use tokio::time;
 use super::joined_number_tests::{another_without_an_offset, without_a_time};
 use super::made_files::FileMaker;
 use super::shelf::Shelf;
-use super::{EventPosition, Files, Timestamp, moment, start_of};
-use crate::canonical_form::{cases, json_of, written, written_gap};
+use super::{EventPosition, Files, Timestamp, moment, start_of, written_error};
+use crate::canonical_form::{cases, json_of, named_event, reference, written, written_gap};
 use crate::capture::limits::Limits;
 use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step};
 use crate::live::hub_question::{HubQuestion, NoRange};
@@ -25,7 +25,7 @@ use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::{LiveReadError, OffsetStart};
 use crate::live::number_start::SoughtStart;
 use crate::live::tests::hub_question_tests::a_panic;
-use crate::live::tests::live_case_tests::{Hub, offset_of};
+use crate::live::tests::live_case_tests::{Hub, error_name, offset_of};
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn, StandInReceiver};
@@ -214,32 +214,62 @@ fn call<P: HubPartition<Receiver: 'static> + HubQuestion + Clone>(
     }
 }
 
-/// The name of the specification, and the hub's event, if the error has one.
-fn named(error: &JoinedReadError) -> (&'static str, Option<&Reference>) {
-    match error {
-        JoinedReadError::TwoEvents { hub, .. } => ("position-mismatch", Some(hub)),
-        JoinedReadError::HubBehindTheFiles { hub, .. } => ("position-mismatch", hub.as_ref()),
-        JoinedReadError::Files(FilesError::PositionMismatch(both)) => {
-            ("position-mismatch", Some(&both.found))
+fn whole(event: &Reference) -> (EventPosition, Option<&str>) {
+    (event.position, Some(&event.offset))
+}
+
+/// The name of the specification, and the hub's event, if the error has one. Without an offset, that one can't be used.
+fn named(error: &JoinedReadError) -> (String, Option<(EventPosition, Option<&str>)>) {
+    let hub = match error {
+        JoinedReadError::TwoEvents { hub, .. } => Some(whole(hub)),
+        JoinedReadError::TwoEventsOneWithoutOffset { hub, .. } => Some((*hub, None)),
+        JoinedReadError::HubBehindTheFiles { hub, .. } => hub.as_ref().map(whole),
+        JoinedReadError::Files(FilesError::PositionMismatch(both)) => Some(whole(&both.found)),
+        JoinedReadError::Hub(LiveReadError::PositionMismatch(both)) => Some(whole(&both.found)),
+        JoinedReadError::Hub(LiveReadError::MismatchWithoutOffset(both)) => {
+            Some((both.found, None))
         }
-        JoinedReadError::Hub(LiveReadError::PositionMismatch(both)) => {
-            ("position-mismatch", Some(&both.found))
-        }
-        JoinedReadError::OffsetNotFound { .. } => ("offset-not-found", None),
-        JoinedReadError::Files(_)
-        | JoinedReadError::Storage(_)
-        | JoinedReadError::Hub(_)
+        JoinedReadError::OffsetNotFound { .. } => return ("offset-not-found".to_owned(), None),
+        JoinedReadError::Files(error) => return (written_error(error), None),
+        JoinedReadError::Hub(error) => return (error_name(error).to_owned(), None),
+        JoinedReadError::Storage(_)
         | JoinedReadError::NoAnswer { .. }
-        | JoinedReadError::TwoEventsOneWithoutOffset { .. }
         | JoinedReadError::TwoHistories { .. }
         | JoinedReadError::PastUnreadable => panic!("no case has this: {error}"),
+    };
+    ("position-mismatch".to_owned(), hub)
+}
+
+/// What a case asks, and its events.
+struct Case<'c> {
+    asked: &'c Value,
+    events: Value,
+}
+
+impl Case<'_> {
+    /// What the line in the stream and the hub's event leave open about the error at the end.
+    fn checks_the_end(&self, error: &JoinedReadError, hub: &StandIn) {
+        if let JoinedReadError::TwoEvents { files, .. }
+        | JoinedReadError::TwoEventsOneWithoutOffset { files, .. } = error
+        {
+            // By the number of the hub's event, so that no other event of the files passes.
+            let mut events = self.events["events"].as_array().unwrap().iter();
+            let number = &self.asked["other_event"]["seq"];
+            let expected = events.find(|event| event["seq"] == *number).unwrap();
+            assert_eq!(whole(files), whole(&reference(expected)));
+        } else if let JoinedReadError::Files(files) = error
+            && !matches!(files, FilesError::PositionMismatch(_))
+        {
+            // A damaged first event of the files ends the read whatever the hub has (decision 0182).
+            assert_eq!((hub.questions(), hub.openings()), (0, 0), "{files}");
+        }
     }
 }
 
 /// What came until the read rests, or until its end. Whether it rests.
-fn takes(read: &mut Read<'_>, hub: &mut Hub, asked: &Value, lines: &mut Vec<Value>) -> bool {
+fn takes(read: &mut Read<'_>, hub: &mut Hub, case: &Case<'_>, lines: &mut Vec<Value>) -> bool {
     let next = call(read);
-    goes_on_with(next, read, hub, asked, lines)
+    goes_on_with(next, read, hub, case, lines)
 }
 
 /// The same behind what has come already.
@@ -247,9 +277,10 @@ fn goes_on_with(
     mut next: Option<Option<Result<JoinedItem, JoinedReadError>>>,
     read: &mut Read<'_>,
     hub: &mut Hub,
-    asked: &Value,
+    case: &Case<'_>,
     lines: &mut Vec<Value>,
 ) -> bool {
+    let asked = case.asked;
     while let Some(come) = next {
         match come {
             None => return false,
@@ -274,10 +305,8 @@ fn goes_on_with(
             }
             Some(Err(error)) => {
                 let (name, found) = named(&error);
-                let other = asked
-                    .get("other_event")
-                    .map(crate::canonical_form::reference);
-                assert_eq!(found, other.as_ref());
+                assert_eq!(found, asked.get("other_event").map(named_event));
+                case.checks_the_end(&error, &hub.stand_in);
                 if let JoinedReadError::OffsetNotFound { files, .. } = &error {
                     assert_eq!(asked["unread"], json!([]), "no case has such files here");
                     let FilesError::OffsetNotFound {
@@ -432,8 +461,12 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
     let shelf = Shelf::with(&listed);
     let mut hub = Hub::of_case(folder, asked, hands_over);
     let mut read = begun(&listed, &shelf, &hub, asked);
+    let case = Case {
+        asked,
+        events: json_of(&folder.join("events.json")),
+    };
     let (mut lines, mut at_rest) = (Vec::new(), Vec::new());
-    let mut rests = takes(&mut read, &mut hub, asked, &mut lines);
+    let mut rests = takes(&mut read, &mut hub, &case, &mut lines);
     let mut steps = asked["steps"].as_array().unwrap().iter();
     while rests {
         at_rest.push(lines.len());
@@ -443,7 +476,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
         match step.get("time_runs_out") {
             Some(time) if time == "silence-of-the-files" => {
                 let next = after_the_silence(&mut read, &hub, last_number(&lines), &name).await;
-                rests = goes_on_with(next, &mut read, &mut hub, asked, &mut lines);
+                rests = goes_on_with(next, &mut read, &mut hub, &case, &mut lines);
                 continue;
             }
             Some(time) => {
@@ -459,7 +492,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
                 }
             }
         }
-        rests = takes(&mut read, &mut hub, asked, &mut lines);
+        rests = takes(&mut read, &mut hub, &case, &mut lines);
     }
     assert!(steps.next().is_none(), "{name}: the read ended too early");
     let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();
@@ -492,7 +525,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 104, "{played}");
+    assert!(played >= 113, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
@@ -884,7 +917,7 @@ async fn a_hub_that_lacks_the_last_event_is_read_once_the_files_have_been_silent
 }
 
 /// The hub's first event can't be used, and the files hold the same one or an earlier one. The read begins there, and the hub's event is remembered. If it comes before the files'
-/// first one, or is another one under its number, its error ends the read.
+/// first one, its error ends the read.
 #[tokio::test(start_paused = true)]
 async fn the_files_are_enough_if_the_hubs_first_event_cannot_be_used() {
     const MISSED: &str = "2f known-event-missing 4f caught-up-at-4 5l ";
@@ -915,7 +948,6 @@ async fn the_files_are_enough_if_the_hubs_first_event_cannot_be_used() {
             // Its error stands.
             (2, without_an_offset(2), vec![3, 4], ""),
             (2, without_a_time(2), vec![3, 4], ""),
-            (3, another_without_an_offset(3), vec![3, 4], ""),
         ] {
             let hub = hub_with(hands_over, []);
             hub.gets(number, message);
@@ -1010,6 +1042,31 @@ async fn two_first_events_under_one_number_end_the_read_with_both() {
         assert_eq!(words, "position-mismatch ");
         two_events(&error.unwrap(), (time_of(2), "secret-2"), (7, "secret-1"));
         assert_eq!(hub.still_open(), 0);
+    }
+}
+
+/// The error can't name the offset of the hub's event.
+#[tokio::test(start_paused = true)]
+async fn another_first_event_without_a_usable_offset_ends_the_read() {
+    for hands_over in BOTH_WAYS {
+        let hub = StandIn::new(hands_over, 10);
+        hub.gets(2, another_without_an_offset(2));
+        let (words, error, still_open) = with(&files_with(&[&[2]]), &hub, |read| {
+            let gap = call(read).flatten().unwrap().unwrap();
+            assert!(matches!(gap, JoinedItem::Gap(gap)
+                if gap == Gap { reason: GapReason::PositionMismatch, last_known: None, next_found: None }));
+            // The receiver is closed before the item comes out, and the read itself is still there.
+            let still_open = hub.still_open();
+            let (words, error) = all(read);
+            (words, error, still_open)
+        });
+        assert_eq!((&*words, still_open), ("", 0));
+        let Some(JoinedReadError::TwoEventsOneWithoutOffset { files, hub: other }) = error else {
+            panic!("it is that error");
+        };
+        assert_eq!(files.position, at(2, time_of(2)));
+        // The maker's own time.
+        assert_eq!(other, at(2, 77));
     }
 }
 

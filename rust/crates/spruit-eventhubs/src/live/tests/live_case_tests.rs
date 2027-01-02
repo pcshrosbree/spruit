@@ -15,7 +15,9 @@ use super::speaking_hub::{SpeakingHub, WithAnswers, good_tokens, looks, settles}
 use super::stand_in::{HandsOver, StandIn};
 use super::strategies::{at_once, silence};
 use crate::Timestamp;
-use crate::canonical_form::{cases, json_of, milliseconds, reference, written, written_gap};
+use crate::canonical_form::{
+    cases, json_of, milliseconds, named_event, reference, written, written_gap,
+};
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, HubPartition, Room};
 use crate::live::hub_question::HubQuestion;
@@ -237,7 +239,7 @@ impl Hub {
     }
 }
 
-fn error_name(error: &LiveReadError) -> &'static str {
+pub(crate) fn error_name(error: &LiveReadError) -> &'static str {
     match error {
         LiveReadError::Message(LiveError::Event { fault, .. }) => match fault {
             LiveFault::SequenceNumberUnusable => "sequence-number-unusable",
@@ -245,7 +247,9 @@ fn error_name(error: &LiveReadError) -> &'static str {
             LiveFault::OffsetUnusable => "offset-unusable",
             LiveFault::SequenceNumberNotRising => "sequence-number-not-rising",
         },
-        LiveReadError::PositionMismatch(_) => "position-mismatch",
+        LiveReadError::PositionMismatch(_) | LiveReadError::MismatchWithoutOffset(_) => {
+            "position-mismatch"
+        }
         LiveReadError::OffsetNotFound(_) => "offset-not-found",
         LiveReadError::HasGoneBack(_) | LiveReadError::NotStarted { .. } => {
             panic!("no case has this: {error}")
@@ -311,6 +315,9 @@ fn notes(next: Option<Result<Item, LiveReadError>>, asked: &Value, lines: &mut V
         Some(Err(error)) => {
             if let LiveReadError::PositionMismatch(events) = &error {
                 assert!(events.found == reference(&asked["other_event"]));
+            }
+            if let LiveReadError::MismatchWithoutOffset(events) = &error {
+                assert_eq!((events.found, None), named_event(&asked["other_event"]));
             }
             if let LiveReadError::OffsetNotFound(word) = &error {
                 let with_the_offset = asked.get("other_number").and_then(Value::as_i64);

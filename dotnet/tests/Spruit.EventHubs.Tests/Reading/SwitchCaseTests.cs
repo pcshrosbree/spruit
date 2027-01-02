@@ -196,6 +196,12 @@ public sealed class SwitchCaseTests
         JsonElement said = LiveCaseTests.JsonOf(folder, "case.json").GetProperty("hub");
         if (said.TryGetProperty(AtFirst, out JsonElement first))
         {
+            foreach (string key in (string[])["lacks", "begins_early"])
+            {
+                (said.TryGetProperty(key, out _) || first.TryGetProperty(key, out _)).ShouldBeFalse(
+                    $"{key} isn't played beside {AtFirst}"
+                );
+            }
             HubStandIn another = new();
             another.Partition().Arrive(HeldAs(folder, first, out long gone));
             another.Partition().AgeOut(gone);
@@ -354,8 +360,11 @@ public sealed class SwitchCaseTests
         await StoredPartition.JoinAsync(files, how, hub, most, clock, async (found, _) =>
         {
             PartitionReader reader = found.ShouldNotBeNull();
-            Task reading = ReadAllAsync(reader, lines, question.GetProperty("include_offset").GetBoolean(), () =>
-                EndStart(hub, folder)
+            Task<CaptureFormatException?> reading = ReadAllAsync(
+                reader,
+                lines,
+                question.GetProperty("include_offset").GetBoolean(),
+                () => EndStart(hub, folder)
             );
             Queue<JsonElement> steps = new(LiveCaseTests.ItemsOf(question.GetProperty("steps")));
             // The files have stalled, and the hub has nothing for the read. It goes on listing them.
@@ -452,8 +461,7 @@ public sealed class SwitchCaseTests
             }
             if (EndsByItself(folder))
             {
-                await SignInStage.SoonAsync(reading);
-                CheckFailure(reader.Failure.ShouldNotBeNull(), folder, question);
+                CheckEnd(await SignInStage.SoonAsync(reading), reader, hub, folder, question);
                 return;
             }
             reading.IsCompleted.ShouldBeFalse();
@@ -716,7 +724,8 @@ public sealed class SwitchCaseTests
     /// <param name="lines">Gets what comes.</param>
     /// <param name="includeOffset">Whether the lines name the offsets.</param>
     /// <param name="onFirst">Runs behind the first events, before the read is asked for more.</param>
-    private static async Task ReadAllAsync(
+    /// <returns>The error of a damaged event in the files, if that ends the read. Otherwise null.</returns>
+    private static async Task<CaptureFormatException?> ReadAllAsync(
         PartitionReader reader,
         List<JsonNode> lines,
         bool includeOffset,
@@ -726,7 +735,23 @@ public sealed class SwitchCaseTests
         bool hasGiven = false;
         while (true)
         {
-            PartitionItem item = await reader.ReadAsync();
+            PartitionItem item;
+            try
+            {
+                item = await reader.ReadAsync();
+            }
+            catch (CaptureFormatException damaged)
+            {
+                lock (lines)
+                {
+                    lines.Add(CanonicalForm.End(CanonicalForm.ErrorName(damaged.Error)));
+                }
+                (await Should.ThrowAsync<CaptureFormatException>(() => reader.ReadAsync().AsTask())).Error.ShouldBe(
+                    damaged.Error,
+                    "nothing comes after the end"
+                );
+                return damaged;
+            }
             if (item is PartitionItem.Events && !hasGiven)
             {
                 hasGiven = true;
@@ -744,7 +769,7 @@ public sealed class SwitchCaseTests
             if (item is PartitionItem.Failed)
             {
                 (await reader.ReadAsync()).ShouldBe(PartitionItem.Failed, "nothing comes after the end");
-                return;
+                return null;
             }
         }
     }
@@ -760,7 +785,28 @@ public sealed class SwitchCaseTests
         || failure.Hub?.Mismatch is not null
         || failure.Files?.Files?.Mismatch is not null
             ? "position-mismatch"
+        : failure.Hub is { Error: not null } hub ? LiveCaseTests.NameOf(hub)
         : $"{failure}";
+
+    /// <summary>What the read says of its end, besides the line in the stream.</summary>
+    /// <param name="damaged">The error of the files' event that ends the read. Null if something else does.</param>
+    private static void CheckEnd(
+        CaptureFormatException? damaged,
+        PartitionReader reader,
+        HubStandIn hub,
+        string folder,
+        JsonElement question
+    )
+    {
+        if (damaged is null)
+        {
+            CheckFailure(reader.Failure.ShouldNotBeNull(), folder, question);
+            return;
+        }
+        (reader.Failure, damaged.LastSequenceNumber).ShouldBe((null, null));
+        // The files' first event is damaged, and that ends the read whatever the hub has (decision 0182). So nobody asks it.
+        (hub.Questions, hub.Openings.Count).ShouldBe((0, 0));
+    }
 
     /// <summary>
     /// A live read has lost its place, and files and hub show two histories. The error names the files' next event and the hub's one, or the last event and the one that shows that the numbers have begun again.
@@ -810,6 +856,12 @@ public sealed class SwitchCaseTests
         Reference? other = question.TryGetProperty("other_event", out JsonElement found)
             ? LiveCaseTests.ReferenceOf(found)
             : null;
+        if (failure.Hub?.Error is not null)
+        {
+            // The hub's first event is damaged. Nothing has come out, and no other event is part of the error.
+            (failure.LastSequenceNumber, other).ShouldBe((null, null));
+            return;
+        }
         if (failure.Offset is { } offset)
         {
             offset.Files.UnreadCount.ShouldBe(question.GetProperty("unread").GetArrayLength());
@@ -887,7 +939,15 @@ public sealed class SwitchCaseTests
             return;
         }
         failure.ShouldBe(
-            new PartitionFailure { Beginnings = new BeginningsDiffer(inFiles, inHub.Position, inHub.Offset) }
+            new PartitionFailure
+            {
+                // A case writes null for an offset that can't be used, and the error has none then.
+                Beginnings = new BeginningsDiffer(
+                    inFiles,
+                    inHub.Position,
+                    inHub.Offset.Length > 0 ? inHub.Offset : null
+                ),
+            }
         );
     }
 }

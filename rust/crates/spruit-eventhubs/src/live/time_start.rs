@@ -17,7 +17,7 @@ use std::time::SystemTime;
 
 use super::hub::Place;
 use super::jump_check::Heard;
-use super::number_start::{Comes, Doubt, Unusable, reference_of};
+use super::number_start::{Comes, Doubt, Unusable, another_under_its_number, reference_of};
 use super::reader::{LiveError, copied, event_of};
 use super::silence::{Newest, newest_of};
 use crate::Timestamp;
@@ -277,7 +277,14 @@ impl TimeStart {
     /// of the start it lies, and the read ends.
     pub(crate) fn comes_unusable(&mut self, number: i64, time: Option<Timestamp>) -> Unusable {
         self.goes_on_without_a_look();
+        let event = time.map(|enqueued_time| EventPosition {
+            sequence_number: number,
+            enqueued_time,
+        });
         if let Some(known) = self.looks_for() {
+            if let Some(another) = event.and_then(|event| another_under_its_number(known, event)) {
+                return another;
+            }
             if number <= known.position.sequence_number {
                 // It is at or before the event that the look is for. So it doesn't show that anything has gone.
                 return Unusable::Ends(None);
@@ -288,19 +295,19 @@ impl TimeStart {
                 return Unusable::BackToTheStart;
             }
         }
-        let Some(enqueued_time) = time else {
+        let Some(event) = event else {
             return Unusable::Ends(None);
         };
         if !self.rises_to(number) {
             return Unusable::NotRising;
         }
-        let event = EventPosition {
-            sequence_number: number,
-            enqueued_time,
-        };
         if self.contradicted_by(event).is_some() {
-            // Without a usable offset, the error for another history couldn't name it.
-            return Unusable::Ends(None);
+            // Without an offset, an event is compared only with one that the hub has named or given under the same number (ITEM-18, decision 0182, point 3). One of the files
+            // from before the time, or another number, shows nothing then.
+            let mut of_the_hub = [&self.ahead, &self.before].into_iter().flatten();
+            return of_the_hub
+                .find_map(|known| another_under_its_number(known, event))
+                .unwrap_or(Unusable::Ends(None));
         }
         if !self.has(event) {
             self.is_passed_over(event);

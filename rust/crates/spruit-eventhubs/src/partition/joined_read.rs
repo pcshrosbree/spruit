@@ -44,7 +44,9 @@ use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
 use crate::storage::partition_files::NotFetched;
 use crate::{ReadError, Timestamp};
-use at_a_number::{FirstOfTheFiles, FirstOfTheHub, FoundInTheFiles, HowFar, Purpose};
+use at_a_number::{
+    ANOTHER_HISTORY, FirstOfTheFiles, FirstOfTheHub, FoundInTheFiles, HowFar, Purpose,
+};
 use at_a_stall::are_there_beside;
 use at_the_end::{LaterFiles, Listing, NewFiles, Waiting};
 use from_a_checkpoint::{AskedForTheNewest, Checkpoint};
@@ -815,12 +817,22 @@ where
                 Some(Err(error)) => error,
                 Some(Ok(_)) | None => return self.fails(self.no_answer(hub.trouble())),
             };
-            match behind_the_first(in_the_files, &error) {
-                Some(known) => {
+            match known_of(&error) {
+                // The sound copies of the files are enough then (decision 0191, point 5).
+                Some(known)
+                    if known.is(in_the_files) || known.number() > in_the_files.sequence_number =>
+                {
                     drop(hub);
                     self.begins_in_these(files, first, known);
                 }
-                None => self.fails(error),
+                Some(KnownEvent::Event(hub))
+                    if hub.sequence_number == in_the_files.sequence_number =>
+                {
+                    self.are_two_first_events(&files_first, |files| {
+                        JoinedReadError::TwoEventsOneWithoutOffset { files, hub }
+                    });
+                }
+                Some(_) | None => self.fails(error),
             }
             return;
         };
@@ -837,23 +849,28 @@ where
                 self.phase = Phase::InTheHub(Box::new(hub));
             }
             Beginning::TwoEvents => {
-                self.ready.push_back(Ok(JoinedItem::Gap(Gap {
-                    reason: GapReason::PositionMismatch,
-                    last_known: None,
-                    next_found: None,
-                })));
-                match written_down(&files_first, String::new()) {
-                    Ok(files) => self.fails(JoinedReadError::TwoEvents {
-                        files,
-                        hub: hubs_first,
-                    }),
-                    Err(error) => self.fails(error),
-                }
+                self.are_two_first_events(&files_first, |files| JoinedReadError::TwoEvents {
+                    files,
+                    hub: hubs_first,
+                })
             }
             Beginning::TwoHistories => self.fails(JoinedReadError::TwoHistories {
                 files: in_the_files,
                 hub: in_the_hub,
             }),
+        }
+    }
+
+    /// The hub's first event is another one under the number of the files' one.
+    fn are_two_first_events(
+        &mut self,
+        of_the_files: &EventHubsEvent<'_>,
+        error: impl FnOnce(Reference) -> JoinedReadError,
+    ) {
+        self.ready.push_back(Ok(JoinedItem::Gap(ANOTHER_HISTORY)));
+        match written_down(of_the_files, String::new()) {
+            Ok(files) => self.fails(error(files)),
+            Err(error) => self.fails(error),
         }
     }
 
@@ -994,6 +1011,7 @@ where
                 | LiveReadError::OffsetNotFound(_)
                 | LiveReadError::NotReached { .. }
                 | LiveReadError::PositionMismatch(_)
+                | LiveReadError::MismatchWithoutOffset(_)
                 | LiveReadError::HasGoneBack(_)
                 | LiveReadError::PlaceRefused { .. }
                 | LiveReadError::NotTheSame { .. } => {}
@@ -1003,9 +1021,8 @@ where
     }
 }
 
-/// The hub's first event, if it can't be used and the files' first one is the same or an earlier one. The sound copies of the files are enough then (decision 0191, point 5).
-/// `None` if the error stands: the event comes before the files' first one, it is another one under the same number, or its number isn't known.
-fn behind_the_first(of_the_files: EventPosition, error: &LiveReadError) -> Option<KnownEvent> {
+/// The hub's first event, if its time or its offset can't be used. `None` if it is another error, or if its number isn't known.
+fn known_of(error: &LiveReadError) -> Option<KnownEvent> {
     let LiveReadError::Message(LiveError::Event {
         sequence_number: Some(sequence_number),
         enqueued_time,
@@ -1014,14 +1031,14 @@ fn behind_the_first(of_the_files: EventPosition, error: &LiveReadError) -> Optio
     else {
         return None;
     };
-    let known = enqueued_time.map_or(KnownEvent::Number(sequence_number), |enqueued_time| {
-        KnownEvent::Event(EventPosition {
-            sequence_number,
-            enqueued_time,
-        })
-    });
-    let is_behind = sequence_number > of_the_files.sequence_number;
-    (is_behind || known.is(of_the_files)).then_some(known)
+    Some(
+        enqueued_time.map_or(KnownEvent::Number(sequence_number), |enqueued_time| {
+            KnownEvent::Event(EventPosition {
+                sequence_number,
+                enqueued_time,
+            })
+        }),
+    )
 }
 
 fn place_of(event: &EventHubsEvent<'_>) -> EventPosition {

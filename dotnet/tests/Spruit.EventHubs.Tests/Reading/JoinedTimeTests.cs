@@ -7,6 +7,7 @@ using Spruit.EventHubs.Tests.Live;
 using Xunit;
 using static Spruit.EventHubs.Tests.Reading.JoinedStartTests;
 using static Spruit.EventHubs.Tests.Reading.PartitionReaderTests;
+using Lack = Spruit.EventHubs.Tests.Reading.UnusableFirstEventTests.Lack;
 
 namespace Spruit.EventHubs.Tests.Reading;
 
@@ -711,6 +712,34 @@ public sealed class JoinedTimeTests
             await ShouldGiveGapAsync(reader, s_mismatch);
             Mismatch both = (await ShouldFailAsync(reader)).Hub.ShouldNotBeNull().Mismatch.ShouldNotBeNull();
             (both.Expected.Position, both.Found.Position).ShouldBe((Position(4), Position(4, later: 16_000)));
+        });
+    }
+
+    /// <summary>
+    /// The same, and the offset of the hub's 4 can't be used. An event that only the files have shown isn't compared then, so the error for that offset ends the read. If the hub has named the 4 of the files as its
+    /// newest event, it is compared (decision 0182, point 3).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadAsync_TheHubsOtherEventHasNoOffset_IsComparedOnlyIfTheHubHadTheFirst(bool hasNamedIt)
+    {
+        HubStandIn hub = HubWith(Held(2), UnusableFirstEventTests.Lacking(Lack.Offset, 4, later: 16_000));
+        ScriptedQuestion question = Answers(hasNamedIt ? (2, 4, 0) : (2, 5, 16_000));
+        Stage stage = new(["3 4"], hub, question);
+
+        await stage.PlayAsync(At(6), async reader =>
+        {
+            if (!hasNamedIt)
+            {
+                (await ShouldFailAsync(reader)).ShouldBe(
+                    UnusableFirstEventTests.ErrorOf(Lack.Offset, 4, later: 16_000)
+                );
+                return;
+            }
+            await ShouldGiveGapAsync(reader, s_mismatch);
+            Mismatch both = (await ShouldFailAsync(reader)).Hub.ShouldNotBeNull().Mismatch.ShouldNotBeNull();
+            (both.Expected.Position, both.Found).ShouldBe((Position(4), new Reference(Position(4, later: 16_000), "")));
         });
     }
 

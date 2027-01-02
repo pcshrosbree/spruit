@@ -1,0 +1,17 @@
+{
+  "about": "The read starts at the number 2. The first event of the files from there on is 4, and its enqueued time can't be used there. The hub holds 2 and 3, and a sound copy of 4. The read ends with the error for event 4, and doesn't need the hub for that.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins in the hub with event 2",
+    "Asks the hub first how far it goes",
+    "Gives a gap item for the start before the error"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 2},
+  "first_checkpoint": {"at_sequence_number": 2},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [2, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": []
+}

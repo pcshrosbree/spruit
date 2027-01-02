@@ -195,6 +195,43 @@ public sealed class TimeStartTests
         _start.Contradicts(At(number, second)).ShouldBe(isAnother ? Event(8, 9) : null);
     }
 
+    /// <summary>The files' last event before the time is known from them alone until the hub has shown it too: in an answer, as one that the read passes over, or in a look.</summary>
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("another number", true)]
+    [InlineData("another time", true)]
+    [InlineData("an answer", false)]
+    [InlineData("passed over", false)]
+    [InlineData("a look", false)]
+    public void IsOnlyInFiles_TheHubShows_UntilItIsTheSameEvent(string what, bool isOnlyInFiles)
+    {
+        Reference inFiles = Event(6, 9);
+        _start.Join(inFiles, first: null);
+
+        switch (what)
+        {
+            case "another number":
+                _start.PassOver(Event(5, 9));
+                break;
+            case "another time":
+                _start.PassOver(Event(6, 8));
+                break;
+            case "an answer":
+                _start.Hear(Range(3, 6, 9));
+                break;
+            case "passed over":
+                _start.PassOver(Event(6, 9));
+                break;
+            case "a look":
+                _start.Show(Event(6, 9));
+                break;
+            default:
+                break;
+        }
+
+        (_start.IsOnlyInFiles(inFiles), _start.IsOnlyInFiles(Event(5, 9))).ShouldBe((isOnlyInFiles, false));
+    }
+
     /// <summary>No event before the time is known. Then the oldest number alone can say it, and the newest event that the hub has named stands for its history.</summary>
     [Theory]
     [InlineData(4, false)]

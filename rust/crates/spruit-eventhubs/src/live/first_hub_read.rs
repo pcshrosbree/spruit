@@ -297,7 +297,9 @@ impl From<&LiveReadError> for FirstHubEnd {
             }
             LiveReadError::Message(LiveError::Memory(_)) => Self::of("out-of-memory"),
             LiveReadError::NotStarted { why, .. } => Self::of(format!("not-started: {why:?}")),
-            LiveReadError::PositionMismatch(_) => Self::of("position-mismatch"),
+            LiveReadError::PositionMismatch(_) | LiveReadError::MismatchWithoutOffset(_) => {
+                Self::of("position-mismatch")
+            }
             LiveReadError::HasGoneBack(_) => Self::of("has-gone-back"),
             LiveReadError::OffsetNotFound(word) => Self::of(format!("offset-not-found: {word:?}")),
             LiveReadError::NotReached { trouble, .. } => {

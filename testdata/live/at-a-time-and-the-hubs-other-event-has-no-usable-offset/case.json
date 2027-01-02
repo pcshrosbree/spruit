@@ -1,0 +1,18 @@
+{
+  "about": "The first event of the files at that time or later is 5. That of the hub has the number 5 too, but another time, and its offset can't be used. The hub still holds 3, from before that time, so it is asked. The gap item and the error for two histories come.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with offset-unusable",
+    "Begins with event 5 in the files",
+    "Gives a gap item for the start too, although the hub still holds event 3"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:04.500Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:04.500Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 5, "offset": null, "enqueued": "2026-12-17T09:00:05.500Z"}
+}

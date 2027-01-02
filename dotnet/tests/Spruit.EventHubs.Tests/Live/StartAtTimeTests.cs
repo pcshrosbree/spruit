@@ -468,6 +468,21 @@ public sealed class StartAtTimeTests
         await ShouldEndByMismatchAsync(reader, ReadAsync(reader), Event(7, 9), Event(7, 10));
     }
 
+    /// <summary>The same, and neither of the two has an offset that can be used. Then nothing is compared without one (decision 0182), and the error for the later one's offset ends the read.</summary>
+    [Fact]
+    public async Task Read_NeitherThePassedEventNorTheFirstOneHasAnOffset_EndsWithThatError()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 5, second: 8);
+        _hub.Give(Message(5, 8), Message(7, 9, WithoutOffset));
+        _hub.End(s_broken);
+        _hub.Give(Message(7, 10, WithoutOffset));
+
+        LiveFailure failure = await ShouldFailAsync(reader, ReadAsync(reader));
+
+        (failure.Mismatch, failure.Error.ShouldNotBeNull().Fault).ShouldBe((null, LiveFault.OffsetUnusable));
+    }
+
     /// <summary>The first event can't be read. It counts like any other: the item for the start comes first, and then the one in its place.</summary>
     [Fact]
     public async Task Read_TheFirstEventCannotBeRead_IsTheFirstAllTheSame()
@@ -534,15 +549,29 @@ public sealed class StartAtTimeTests
         await ShouldEndByMismatchAsync(reader, reading, Event(5, 8), Event(5, 10));
     }
 
-    /// <summary>Another event under that number, and its offset can't be used. So nobody can tell which one it is, and the error of that field ends the read.</summary>
+    /// <summary>Another event under that number, and its offset can't be used. Its time is enough to show another history (decision 0182), and the error leaves the offset out.</summary>
     [Theory]
     [InlineData(9)]
     [InlineData(10)]
-    public async Task Read_AnotherEventThereWithoutAnOffset_EndsWithThatError(double second)
+    public async Task Read_AnotherEventThereWithoutAnOffset_EndsWithBoth(double second)
     {
         HubReader reader = Reader();
         HubNames(1, 5, second: 8);
         _hub.Give(Message(5, second, WithoutOffset));
+
+        await ShouldEndByMismatchAsync(reader, ReadAsync(reader), Event(5, 8), new Reference(At(5, second), ""));
+    }
+
+    /// <summary>
+    /// An event with a lower number is so much later that the hub has another history, and its offset can't be used. Only under the same number does the time alone count, so the error of that field ends the
+    /// read.
+    /// </summary>
+    [Fact]
+    public async Task Read_ALowerNumberMuchLaterWithoutAnOffset_EndsWithThatError()
+    {
+        HubReader reader = Reader();
+        HubNames(1, 5, second: 8);
+        _hub.Give(Message(4, 18.001, WithoutOffset));
 
         LiveFailure failure = await ShouldFailAsync(reader, ReadAsync(reader));
 
@@ -748,6 +777,40 @@ public sealed class StartAtTimeTests
         await ShouldEndByMismatchAsync(reader, reading, Event(7, 9), Event(7, 9.5));
 
         _hub.Places.ShouldBe([HubPlace.At(5), HubPlace.At(7)]);
+    }
+
+    /// <summary>
+    /// The same look at 7, and the event there has no offset that can be used. Under the number 7, another time is enough to show another history (decision 0182). Otherwise nobody can compare it, and the error of
+    /// that field ends the read.
+    /// </summary>
+    [Theory]
+    [InlineData(7, 9.5, true)]
+    [InlineData(7, 8.5, true)]
+    [InlineData(7, 9, false)]
+    [InlineData(6, 9.5, false)]
+    public async Task Read_TheLookBringsAnEventWithoutAnOffset_ComparesItsTime(
+        long number,
+        double second,
+        bool isAnother
+    )
+    {
+        HubReader reader = Reader();
+        HubNames(1, 5, second: 8);
+        _hub.Give(Message(5, 8), Message(7, 9));
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await UntilAsync(() => _hub.Calls == 2);
+        await FallSilentAsync();
+        HubNames(0, 2, second: 9);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(Message(number, second, WithoutOffset));
+
+        if (isAnother)
+        {
+            await ShouldEndByMismatchAsync(reader, reading, Event(7, 9), new Reference(At(7, second), ""));
+            return;
+        }
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+        (failure.Mismatch, failure.Error.ShouldNotBeNull().Fault).ShouldBe((null, LiveFault.OffsetUnusable));
     }
 
     /// <summary>The answer was only an old one. The event is still there as it was, so the read is opened at its start again.</summary>

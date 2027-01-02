@@ -2,7 +2,7 @@
 
 > *Capture's files and the hub can hold two different events under one sequence number. Then they tell two different histories, and the numbers of one say nothing about the other. The reader reports this with one gap item. It goes on in the source that holds the event it knows, and delivers nothing from the other one until it finds its place there. If it cannot go on that way, the read ends with an error.*
 
-- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0097](0097-capture-files-can-hold-two-histories.md), [0098](0098-when-only-the-offset-differs.md), [0141](0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md), [0183](0183-which-failure-ends-a-live-read-after-a-silence.md), [0186](0186-the-look-into-the-files-at-a-lost-place.md) and [0190](0190-a-mismatch-at-a-start-after-an-offset-names-no-next-event.md)
+- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0097](0097-capture-files-can-hold-two-histories.md), [0098](0098-when-only-the-offset-differs.md), [0141](0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md), [0182](0182-a-damaged-event-where-a-read-of-files-and-hub-begins.md), [0183](0183-which-failure-ends-a-live-read-after-a-silence.md), [0186](0186-the-look-into-the-files-at-a-lost-place.md) and [0190](0190-a-mismatch-at-a-start-after-an-offset-names-no-next-event.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Issue:** [#27](https://github.com/pcshrosbree/spruit/issues/27) and [#22](https://github.com/pcshrosbree/spruit/issues/22), one part of each

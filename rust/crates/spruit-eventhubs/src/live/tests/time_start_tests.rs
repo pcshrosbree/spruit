@@ -537,6 +537,13 @@ fn once_the_first_event_is_there_no_answer_moves_the_place() {
 
 // Another history.
 
+fn another_than(position: EventPosition, found: EventPosition) -> Unusable {
+    Unusable::AnotherHistory {
+        known: known(position),
+        found,
+    }
+}
+
 /// The hub was opened at that event, so it has to be the same one, on whichever side of the time the other lies.
 #[test]
 fn another_event_under_the_number_of_the_first_answer_is_another_history() {
@@ -544,11 +551,11 @@ fn another_event_under_the_number_of_the_first_answer_is_another_history() {
         let mut start = ahead();
         let another = Comes::AnotherHistory(known(event(44)));
         assert_eq!(comes(&mut start, at(44, time)), another, "{time}");
-        // Without an offset, only its own error can be said.
+        // Also without an offset.
         let mut start = ahead();
         assert_eq!(
             without_offset(&mut start, at(44, time)),
-            Unusable::Ends(None),
+            another_than(event(44), at(44, time)),
             "{time}"
         );
     }
@@ -571,12 +578,45 @@ fn another_event_under_the_number_of_the_first_answer_is_another_history() {
 }
 
 #[test]
+fn without_an_offset_a_first_event_is_not_compared_with_one_of_the_files() {
+    let last = at(46, 449);
+    // The hub has other offsets in these tests.
+    let of_the_files = Reference {
+        position: last,
+        offset: "f".to_owned(),
+    };
+    let begin = |newest| {
+        let files = MetInTheFiles {
+            last: Some(of_the_files.clone()),
+            first: Some(50),
+            ..MetInTheFiles::default()
+        };
+        TimeStart::beside(files, Timestamp::new(START), &names(40, newest, 449))
+    };
+    // The hub has named only 44. With its offset, the event 46 would show another history.
+    let another = Comes::AnotherHistory(of_the_files.clone());
+    assert_eq!(comes(&mut begin(44), at(46, 450)), another);
+    assert_eq!(
+        without_offset(&mut begin(44), at(46, 450)),
+        Unusable::Ends(None)
+    );
+    // It has named 46 itself, and the error has the offset of that.
+    let another = another_than(last, at(46, 450));
+    assert_eq!(without_offset(&mut begin(46), at(46, 450)), another);
+}
+
+#[test]
 fn a_first_event_under_the_number_of_one_from_before_the_time_is_another_history() {
-    let mut start = ahead();
-    comes(&mut start, at(46, 449));
-    start.is_opened();
+    let begin = || {
+        let mut start = ahead();
+        comes(&mut start, at(46, 449));
+        start.is_opened();
+        start
+    };
     let another = Comes::AnotherHistory(known(at(46, 449)));
-    assert_eq!(comes(&mut start, at(46, 450)), another);
+    assert_eq!(comes(&mut begin(), at(46, 450)), another);
+    let another = another_than(at(46, 449), at(46, 450));
+    assert_eq!(without_offset(&mut begin(), at(46, 450)), another);
 }
 
 #[test]
@@ -763,6 +803,27 @@ fn a_look_at_the_known_event_is_settled_by_what_comes() {
     let refused = doubting().is_refused();
     assert_eq!(refused, Some((known, Some(self::known(event(47))))));
     assert_eq!(ahead().is_refused(), None);
+}
+
+/// The known event has no usable offset either, so the error couldn't name it whole. Then the new one's own fault ends the read.
+#[test]
+fn two_events_without_an_offset_are_not_compared() {
+    let begin = || {
+        let mut start = ahead();
+        assert_eq!(without_offset(&mut start, at(46, 449)), Unusable::PassOver);
+        start.is_opened();
+        start
+    };
+    let another = at(46, 450);
+    assert_eq!(without_offset(&mut begin(), another), Unusable::Ends(None));
+    // In a look too.
+    let mut start = begin();
+    start.doubts(names(40, 45, 445));
+    assert_eq!(start.place(), Place::AtNumber(46));
+    assert_eq!(
+        without_offset(&mut start, at(46, 448)),
+        Unusable::Ends(None)
+    );
 }
 
 /// A later answer that names less than that event is less than what is known. An event without a usable offset can't be looked for, so it isn't known.
@@ -1000,6 +1061,7 @@ fn an_event_that_cannot_be_used_settles_a_look_only_if_it_is_a_later_one() {
     for (number, time, follows) in [
         (47, time(47), Unusable::Ends(None)),
         (48, time(48), Unusable::Ends(None)),
+        (48, time(47), another_than(event(48), at(48, 470))),
         (48, None, Unusable::Ends(None)),
         (49, time(49), Unusable::BackToTheStart),
         (49, None, Unusable::BackToTheStart),

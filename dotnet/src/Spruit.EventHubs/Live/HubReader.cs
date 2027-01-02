@@ -755,7 +755,7 @@ internal sealed class HubReader
         bool isOfTheRead = _time is null ? number >= from : _time.Has(position.GetValueOrDefault().EnqueuedTime);
         if (Contradicted(number, position, isOfTheRead) is { } known)
         {
-            if (found is null)
+            if ((found ?? WithoutOffset(error.GetValueOrDefault(), known)) is not { } other)
             {
                 // Nobody can tell which event it is.
                 EndBy(LiveFailure.Of(error.GetValueOrDefault()));
@@ -763,7 +763,7 @@ internal sealed class HubReader
             }
             // The hub counts anew. The offset says nothing: over HTTPS, the hub can write another one (decision 0098).
             EndBy(
-                LiveFailure.Of(new Mismatch(known, found)),
+                LiveFailure.Of(new Mismatch(known, other)),
                 new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null)
             );
         }
@@ -825,6 +825,10 @@ internal sealed class HubReader
         }
         return isOfTheRead && position is { } first ? _time?.Contradicts(first) : null;
     }
+
+    /// <summary>The same as <see cref="LastingReceiver.WithoutOffset"/>. An event that only the files have shown isn't compared without an offset here (ITEM-18, "A mismatch").</summary>
+    private Reference? WithoutOffset(LiveError error, Reference known) =>
+        _time?.IsOnlyInFiles(known) is true ? null : LastingReceiver.WithoutOffset(error, known);
 
     /// <summary>The hub's first event is the one of the start, and stays out of the stream.</summary>
     private bool IsPassedOver(PlaceCheck check) =>

@@ -453,7 +453,7 @@ public sealed class LiveCaseTests
         }
     }
 
-    private static string NameOf(LiveFailure failure) =>
+    internal static string NameOf(LiveFailure failure) =>
         failure switch
         {
             { Mismatch: not null } => "position-mismatch",

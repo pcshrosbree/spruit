@@ -128,6 +128,7 @@ fn kind_of(error: &LiveReadError) -> &'static str {
         | LiveReadError::Ended { .. }
         | LiveReadError::NotAsked { .. }
         | LiveReadError::HasGoneBack(_)
+        | LiveReadError::MismatchWithoutOffset(_)
         | LiveReadError::NotTheSame { .. } => panic!("no test has this: {error}"),
     }
 }

@@ -167,6 +167,25 @@ fn the_hub_is_asked_before_the_error_of_an_event_behind_the_number() {
     }
 }
 
+/// An event with the time of another one.
+fn at(number: i64, time_of: i64) -> EventPosition {
+    EventPosition {
+        sequence_number: number,
+        enqueued_time: event(time_of).enqueued_time,
+    }
+}
+
+/// Than the newest one, which is 44.
+fn another(found: EventPosition) -> Unusable {
+    Unusable::AnotherHistory {
+        known: Reference {
+            position: event(44),
+            offset: "o".to_owned(),
+        },
+        found,
+    }
+}
+
 /// Only the newest event from before is compared, by its number and its time.
 #[test]
 fn an_unusable_event_from_before_the_start_is_passed_over() {
@@ -175,7 +194,7 @@ fn an_unusable_event_from_before_the_start_is_passed_over() {
         (43, None, Unusable::PassOver),
         (43, time(7), Unusable::PassOver),
         (44, time(44), Unusable::PassOver),
-        (44, time(43), Unusable::Ends(None)),
+        (44, time(43), another(at(44, 43))),
         (44, None, Unusable::Ends(None)),
         (45, None, Unusable::PassOver),
         (47, None, Unusable::Ends(None)),
@@ -195,6 +214,23 @@ fn the_number_of_an_unusable_event_has_to_rise() {
     assert_eq!(ahead.comes(event(45)), Comes::NotRising);
     assert_eq!(ahead.comes(event(46)), Comes::PassOver);
     assert_eq!(ahead.comes_unusable(46, None), Unusable::NotRising);
+}
+
+/// Under the number of the event that the look is for, another time shows another history. Under a lower one, nothing is compared.
+#[test]
+fn during_a_doubt_the_time_of_an_event_without_an_offset_counts() {
+    for (number, its_time, follows) in [
+        (44, 44, Unusable::Ends(None)),
+        (44, 43, another(at(44, 43))),
+        (43, 42, Unusable::Ends(None)),
+        (45, 43, Unusable::BackToTheStart),
+    ] {
+        let mut start = start(42, holds(40, 44));
+        start.doubts(holds(40, 41));
+        let found = at(number, its_time);
+        let came = start.comes_unusable(number, Some(found.enqueued_time));
+        assert_eq!(came, follows, "{number}, {its_time}");
+    }
 }
 
 /// The receiver began at the newest event from before, and not at the start.

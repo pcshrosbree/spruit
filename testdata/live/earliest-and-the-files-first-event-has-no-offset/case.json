@@ -1,0 +1,16 @@
+{
+  "about": "The read starts at the earliest event. The files begin with 3, and its offset can't be used there. The hub still holds 1 and 2, and a sound copy of 3. The read ends with the error for event 3 all the same, so that the program hears of the damaged file.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins in the hub with event 1, and remembers event 3",
+    "Takes the hub's copy of event 3"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": "earliest",
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": []
+}
