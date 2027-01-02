@@ -274,6 +274,12 @@ impl<'f> Walk<'f> {
         self.open.is_some() || self.block.stored().events().next().is_some()
     }
 
+    /// The gap item for a probable match, if it hasn't come out yet and the stream ends here without an event. It names none then.
+    #[cfg(feature = "storage")]
+    pub(crate) fn take_the_unproven(&mut self) -> Option<Gap> {
+        self.unproven.take()
+    }
+
     /// The gap item for a probable match, once it is known which event comes next. If the stream ends there, also for lack of memory, it names none (ITEM-18).
     fn gives_the_unproven(&mut self) -> Option<Gap> {
         // A new start that is still looked for doesn't hold it up.

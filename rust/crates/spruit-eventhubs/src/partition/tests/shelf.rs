@@ -2,9 +2,12 @@
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use tokio::sync::Notify;
+use tokio::time;
 
+use super::shared_time_tests::ended;
 use crate::capture::limits::Limits;
 use crate::names::partition_names::FileOrder;
 use crate::partition::file_source::{
@@ -13,9 +16,13 @@ use crate::partition::file_source::{
 use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::new_files::{FileInTheList, FileVersion};
+use crate::retry::steps::EndReason;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
 type Fetched = Result<Vec<u8>, Unavailable>;
+
+/// More than the failures of any test. The error of one counts as many tries as this times the file's second, and its own number.
+pub(super) const FAILURES: u64 = 1_000;
 
 #[derive(Clone, Default)]
 pub(crate) struct Shelf(Arc<World>);
@@ -45,6 +52,13 @@ struct State {
     part: Option<usize>,
     /// Of the file of this second, no byte comes from this place on.
     breaks: Option<(u64, usize, Break)>,
+    /// What the requests for single files do.
+    answers: Vec<Answers>,
+    /// How often a request has failed by one of these.
+    failures: u64,
+    has_no_limit: bool,
+    /// The time of a search is over when it asks for the file of this second, if a request has failed before.
+    time_over: Option<u64>,
     /// By what the list says of the file of this second, it can't be asked for.
     ruled_out: Option<(u64, fn() -> NoMoreBytes)>,
 }
@@ -54,9 +68,26 @@ struct Request {
     name: String,
     etag: Option<Box<str>>,
     part: Range<usize>,
+    /// How long it may take, if that isn't as long as any other one.
+    limit: Option<Duration>,
     /// Its file has come since the first list.
     is_later: bool,
 }
+
+/// What the requests for a file do that get as far as some bytes of it.
+#[derive(Debug, Clone)]
+pub(crate) struct Answers {
+    pub(crate) second: u64,
+    /// The block, or the first byte for the file as a whole.
+    pub(crate) bytes: Range<usize>,
+    /// So often they fail, and then these bytes come each time. `None` if they never come.
+    pub(crate) fails: Option<usize>,
+    /// Another error than that of a strategy that gives up.
+    pub(crate) with: Option<fn() -> NotFetched>,
+}
+
+/// How long a request to a shelf may take.
+pub(crate) const LIMIT: Duration = Duration::from_secs(60);
 
 /// What a request meets at the place where a file breaks off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +160,13 @@ impl Shelf {
         names.collect()
     }
 
+    /// The file of each request, and how long that may take.
+    pub(crate) fn limits(&self) -> Vec<(String, Option<Duration>)> {
+        let state = self.state();
+        let requests = state.fetched.iter();
+        requests.map(|one| (one.name.clone(), one.limit)).collect()
+    }
+
     /// The files that have come since the first list and were fetched, each once for as long as no other one came between.
     pub(crate) fn fetched_later(&self) -> Vec<String> {
         let state = self.state();
@@ -180,6 +218,41 @@ impl Shelf {
     /// From this place on, no byte of this file comes any more.
     pub(crate) fn breaks(&self, second: u64, place: usize, with: Break) {
         self.state().breaks = Some((second, place, with));
+    }
+
+    pub(crate) fn has_no_limit(&self) {
+        self.state().has_no_limit = true;
+    }
+
+    pub(crate) fn answers_by(&self, answers: Vec<Answers>, time_over: Option<u64>) {
+        let mut state = self.state();
+        state.answers = answers;
+        state.time_over = time_over;
+    }
+
+    /// The place where this request breaks off by [`Shelf::answers_by`], with an error that says which file and which failure it is.
+    fn fails_at(&self, second: u64, part: &Range<usize>) -> Option<(usize, NotFetched)> {
+        let mut state = self.state();
+        let State {
+            answers, failures, ..
+        } = &mut *state;
+        let asked = (answers.iter_mut()).filter(|answer| {
+            answer.second == second && answer.bytes.end <= part.end && answer.bytes.end > part.start
+        });
+        for answer in asked {
+            match &mut answer.fails {
+                Some(0) => continue,
+                Some(left) => *left -= 1,
+                None => {}
+            }
+            *failures += 1;
+            let error = answer.with.map_or_else(
+                || ended(EndReason::GivenUp, second * FAILURES + *failures),
+                |error| error(),
+            );
+            return Some((answer.bytes.start.max(part.start), error));
+        }
+        None
     }
 
     /// The list says so much of this file that nobody has to ask for it.
@@ -300,7 +373,16 @@ impl FileSource for Shelf {
         self.state().part.unwrap_or(usize::MAX)
     }
 
-    fn fetches(&self, file: FileInTheList<ListedEntry>, part: Range<usize>) -> AskedPart {
+    fn limit_of_a_request(&self) -> Option<Duration> {
+        (!self.state().has_no_limit).then_some(LIMIT)
+    }
+
+    fn fetches(
+        &self,
+        file: FileInTheList<ListedEntry>,
+        part: Range<usize>,
+        limit: Option<Duration>,
+    ) -> AskedPart {
         let name = self.name_of(&file.order);
         let before = self.state().fetched.len();
         let is_later = {
@@ -312,9 +394,25 @@ impl FileSource for Shelf {
             name: name.clone(),
             etag: file.version.etag,
             part: part.clone(),
+            limit,
             is_later,
         });
         let which = self.fetched_later().len();
+        let second = file.order.second();
+        let is_over = {
+            let state = self.state();
+            state.failures > 0 && state.time_over == Some(second)
+        };
+        if let Some(limit) = limit.filter(|_| is_over) {
+            return Box::pin(async move {
+                time::sleep(limit).await;
+                ArrivedPart {
+                    bytes: Vec::new(),
+                    no_more: Some(NoMoreBytes::Failed(ended(EndReason::TimeIsUp, 0))),
+                }
+            });
+        }
+        let fails = self.fails_at(second, &part);
         let shelf = self.clone();
         Box::pin(async move {
             let is_held = |state: &State| {
@@ -324,7 +422,13 @@ impl FileSource for Shelf {
                             || state.answered_later_files.is_some_and(|all| which > all))
             };
             match shelf.answers(is_held).await {
-                Ok(shelf) => shelf.part_of(&name, part),
+                Ok(shelf) => match fails {
+                    Some((end, error)) => ArrivedPart {
+                        bytes: shelf.part_of(&name, part.start..end).bytes,
+                        no_more: Some(NoMoreBytes::Failed(error)),
+                    },
+                    None => shelf.part_of(&name, part),
+                },
                 Err(error) => ArrivedPart {
                     bytes: Vec::new(),
                     no_more: Some(NoMoreBytes::Failed(error)),

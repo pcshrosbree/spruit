@@ -174,7 +174,7 @@ async fn a_dropped_call_at_any_request_of_a_start_loses_nothing() {
     }
 }
 
-/// The first request that fails for good ends the read with its own error, whatever the start was looking for. No item comes before it, and no receiver stays open. If a damaged file has
+/// The first request that fails for good ends the read with its own error, whatever the start was looking for. No event comes before it, and no receiver stays open. If a damaged file has
 /// ended the read before that, its error stands, and the item that is due comes first.
 #[tokio::test(start_paused = true)]
 async fn a_request_that_fails_before_the_first_item_ends_the_read() {
@@ -194,10 +194,13 @@ async fn a_request_that_fails_before_the_first_item_ends_the_read() {
             stage.shelf.answers_so_many_fetches(answered);
             assert_eq!(stage.now().await, "", "{start}, {answered}");
             stage.shelf.fails();
-            let expected = if answered < needed {
-                "storage"
-            } else {
-                "position-unproven[5..-] files"
+            // The search is over once all of this file is there, and has found an event that is probably the checkpoint's. Nobody knows yet which one comes behind it.
+            let first_file = requests.iter().rposition(|name| name == "10.avro");
+            let has_found = start == BEHIND_ANOTHER_OFFSET && Some(answered) > first_file;
+            let expected = match (answered < needed, has_found) {
+                (true, false) => "storage",
+                (true, true) => "position-unproven[5..-] storage",
+                (false, _) => "position-unproven[5..-] files",
             };
             assert_eq!(stage.now().await, expected, "{start}, {answered}");
             match &stage.error {
@@ -304,4 +307,19 @@ async fn the_limits_of_the_program_hold_at_every_start() {
         assert_eq!(stage.now().await, "files");
         assert!(stage.error().contains("10.avro"), "{}", stage.error());
     }
+}
+
+/// The files hold an event that is probably the checkpoint's, and the request for what comes behind it fails for good. That the match was only a probable one comes out first, with no next
+/// event, and then the failure.
+#[tokio::test(start_paused = true)]
+async fn a_probable_match_is_told_before_a_failed_request() {
+    let another = json!({ "blocks": [[[5, time_of(5), "another"]]], "fault": null });
+    let mut stage = from_five(AFTER, [another, numbers(&[6])], [7, 8]);
+    stage.shelf.gives_parts_of(usize::MAX);
+    // One look at the last file, one at the file with the event, and then on into the last one.
+    stage.shelf.answers_so_many_fetches(2);
+    assert_eq!(stage.now().await, "");
+    assert_eq!(stage.shelf.fetched(), ["20.avro", "10.avro", "20.avro"]);
+    stage.shelf.fails();
+    assert_eq!(stage.now().await, "position-unproven[5..-] storage");
 }

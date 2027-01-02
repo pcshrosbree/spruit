@@ -32,6 +32,8 @@ pub(crate) mod new_files;
 mod open_file;
 pub(crate) mod resume;
 mod search;
+#[cfg(feature = "storage")]
+pub(crate) mod shared_time;
 mod sought;
 mod steps;
 #[cfg(feature = "storage")]

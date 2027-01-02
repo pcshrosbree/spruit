@@ -211,8 +211,15 @@ impl Resume {
     /// Whether nothing can be missing between the checkpoint and an event with this number. If the checkpoint's event is still
     /// to come, it is missing itself.
     fn is_followed_by(&self, number: i64) -> bool {
-        matches!(self.side, Side::After { .. })
-            && self.event.position.sequence_number.checked_add(1) == Some(number)
+        self.next_number() == Some(number)
+    }
+
+    /// That number. `None` if there is none.
+    fn next_number(&self) -> Option<i64> {
+        match self.side {
+            Side::After { .. } => self.event.position.sequence_number.checked_add(1),
+            Side::At => None,
+        }
     }
 }
 
@@ -266,15 +273,13 @@ impl Met {
 impl<'f> FilesRead<'f> {
     pub(super) fn resume(&mut self, resume: &Resume) -> Result<Begun<'f>, FilesError> {
         self.sought.takes_the_merge_time(resume.side);
-        let found = self.looks_up(&resume.event)?;
+        let found = self.looks_up(resume)?;
         self.sought.resumes(found, resume)
     }
 
     /// Goes to the first event with this one's number or a greater one.
-    fn looks_up(&mut self, event: &Reference) -> Result<(Ended<'f>, Met), FilesError> {
-        Ok(ended(
-            self.runs(LookUp::begins(event.clone(), self.files.len()))?,
-        ))
+    fn looks_up(&mut self, resume: &Resume) -> Result<(Ended<'f>, Met), FilesError> {
+        Ok(ended(self.runs(LookUp::begins(resume, self.files.len()))?))
     }
 }
 

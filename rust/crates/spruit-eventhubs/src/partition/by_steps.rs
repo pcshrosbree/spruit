@@ -5,6 +5,7 @@
 
 use super::FilesRead;
 use super::files_error::FilesError;
+use super::listed_file::Unavailable;
 use super::search::Place;
 
 /// What a search wants next.
@@ -15,6 +16,12 @@ pub(super) enum Wants<T> {
     Block,
     /// It is over, with this.
     Nothing(T),
+    /// It is over, and ends with the last failed request for this file.
+    #[cfg_attr(
+        not(feature = "storage"),
+        allow(dead_code, reason = "only a file from storage needs a request")
+    )]
+    Failed(usize),
 }
 
 /// A search over the files of a list. An error ends it.
@@ -29,6 +36,15 @@ pub(super) trait Search {
 
     /// The file can't be read, or not on from here.
     fn has_failed(&mut self, error: FilesError) -> Result<Wants<Self::Found>, FilesError>;
+
+    /// A request for the file has failed, and the search needed what it was to bring. Another try could have helped. `None` if the search ends with that.
+    #[cfg_attr(
+        not(feature = "storage"),
+        allow(dead_code, reason = "only a file from storage needs a request")
+    )]
+    fn is_not_heard(&mut self) -> Result<Option<Wants<Self::Found>>, FilesError> {
+        Ok(None)
+    }
 }
 
 /// A search that is over.
@@ -69,6 +85,10 @@ impl<'f> FilesRead<'f> {
                         found,
                         place,
                     });
+                }
+                Wants::Failed(_) => {
+                    debug_assert!(false, "files in memory need no request");
+                    return Err(FilesError::unavailable(Unavailable::Gone));
                 }
             };
             let read = self.reads(file, &mut place);

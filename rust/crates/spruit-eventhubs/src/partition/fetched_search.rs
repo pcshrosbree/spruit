@@ -1,15 +1,23 @@
 //! A search for a start over files whose bytes have to come first, with the request for the next part.
 
+use std::ops::Range;
+use std::time::Duration;
+
+use tokio::time::Instant;
+
 use super::by_steps::{Over, Search, Wants};
 use super::fetched_files::NoMoreFiles;
 use super::file_source::{ArrivedPart, AskedPart, FileSource, NoMoreBytes};
 use super::files_error::FilesError;
+use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
 use super::search::Place;
+use super::shared_time::SharedTime;
 use super::sought::Sought;
+use crate::ReadError;
 use crate::capture::limits::Limits;
 use crate::capture_file::Stored;
-use crate::storage::partition_files::ListedEntry;
+use crate::storage::partition_files::{ListedEntry, NotFetched};
 
 /// See the module. Of one file at most, the block that was read last and one part are in memory.
 pub(super) struct FetchedSearch<S: Search> {
@@ -23,6 +31,61 @@ pub(super) struct FetchedSearch<S: Search> {
     part: Option<ArrivedPart>,
     /// Why no further bytes of the open file come. Those that are there are read first.
     no_more: Option<NoMoreBytes>,
+    /// `None` if the first failed request ends the search, whatever it says.
+    failures: Option<Failures>,
+}
+
+/// What follows once a request of a search has failed for good.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum AfterAFailure {
+    /// The search ends with it.
+    Ends,
+    /// It goes on, if its rules do and another try could have helped. This is how long any request may take. `None` for no limit.
+    GoesOn(Option<Duration>),
+}
+
+/// The requests of a search that have failed, and that it goes on without (decision 0130, points 8 to 10).
+struct Failures {
+    shared_time: SharedTime,
+    /// The last failure of each file. The one that began the shared time isn't in here, so a file that has failed only then has none.
+    of_files: Vec<(usize, NotFetched)>,
+}
+
+impl Failures {
+    /// Notes the last failure of this file.
+    ///
+    /// # Errors
+    ///
+    /// There is no memory for it. In an outage, many files can fail.
+    fn notes(&mut self, file: usize, error: NotFetched) -> Result<(), FilesError> {
+        let place = self.place_of(file);
+        match self.of_files.get_mut(place) {
+            Some((same, last)) if *same == file => *last = error,
+            _ => {
+                (self.of_files.try_reserve(1)).map_err(|_| ReadError::OutOfMemory)?;
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the place is one of the list's or right behind its last, by `partition_point`"
+                )]
+                self.of_files.insert(place, (file, error));
+            }
+        }
+        Ok(())
+    }
+
+    /// The last failure of this file, or the only one that there was. The search is over.
+    fn take(&mut self, file: usize) -> Option<NotFetched> {
+        let place = self.place_of(file);
+        let last = std::mem::take(&mut self.of_files).into_iter().nth(place);
+        last.filter(|(same, _)| *same == file)
+            .map(|(_, error)| error)
+            .or_else(|| self.shared_time.take_the_first())
+    }
+
+    /// From the last file of the list back, as most of them fail.
+    fn place_of(&self, file: usize) -> usize {
+        self.of_files.partition_point(|(other, _)| *other > file)
+    }
 }
 
 /// What comes next.
@@ -36,7 +99,10 @@ pub(super) enum SearchNext<S: Search> {
 }
 
 impl<S: Search> FetchedSearch<S> {
-    pub(super) fn new((search, wants): (S, Wants<S::Found>)) -> Box<Self> {
+    pub(super) fn new(
+        (search, wants): (S, Wants<S::Found>),
+        after_a_failure: AfterAFailure,
+    ) -> Box<Self> {
         Box::new(Self {
             search,
             wants: Some(wants),
@@ -44,6 +110,13 @@ impl<S: Search> FetchedSearch<S> {
             fetch: None,
             part: None,
             no_more: None,
+            failures: match after_a_failure {
+                AfterAFailure::Ends => None,
+                AfterAFailure::GoesOn(limit) => Some(Failures {
+                    shared_time: SharedTime::new(limit),
+                    of_files: Vec::new(),
+                }),
+            },
         })
     }
 
@@ -91,6 +164,10 @@ impl<S: Search> FetchedSearch<S> {
         list: &[FileInTheList<ListedEntry>],
         limits: Limits,
     ) -> Result<Option<S::Found>, NoMoreFiles> {
+        if self.fetch.is_some() {
+            // Somebody has given up the wait, and asks again. The request is still under way.
+            return Ok(None);
+        }
         let mut read = Ok(Stored::End);
         if let Some(part) = self.part.take() {
             self.no_more = part.no_more;
@@ -102,6 +179,7 @@ impl<S: Search> FetchedSearch<S> {
         loop {
             let wants = match self.wants.take() {
                 Some(Wants::Nothing(found)) => return Ok(Some(found)),
+                Some(Wants::Failed(file)) => return Err(self.failure_of(file)),
                 Some(Wants::File(file)) => {
                     sought.next = file.saturating_add(1);
                     self.place = None;
@@ -117,7 +195,7 @@ impl<S: Search> FetchedSearch<S> {
                             self.place = Some(Place::in_parts(length, part, limits));
                             Wants::Block
                         }
-                        Err(why) => self.cannot_be_had(why)?,
+                        Err(why) => self.cannot_be_had(why, file)?,
                     }
                 }
                 Some(Wants::Block) => {
@@ -136,13 +214,9 @@ impl<S: Search> FetchedSearch<S> {
                         Ok(Stored::End) => self.search.file_is_over(),
                         Ok(Stored::Missing(part)) => {
                             if let Some(why) = self.no_more.take() {
-                                self.cannot_be_had(why)?
+                                self.cannot_be_had(why, file_of(sought))?
                             } else {
-                                let file = sought.next.saturating_sub(1);
-                                // clone: the list stays, and the request needs the file's name and version.
-                                let listed = list.get(file).cloned();
-                                self.fetch = listed.map(|listed| source.fetches(listed, part));
-                                self.wants = Some(Wants::Block);
+                                self.asks_for(part, file_of(sought), source, list)?;
                                 return Ok(None);
                             }
                         }
@@ -161,14 +235,80 @@ impl<S: Search> FetchedSearch<S> {
         }
     }
 
+    /// Asks for this part of the open file. If the time that the requests share is over, the search is too.
+    fn asks_for(
+        &mut self,
+        part: Range<usize>,
+        file: usize,
+        source: &dyn FileSource,
+        list: &[FileInTheList<ListedEntry>],
+    ) -> Result<(), NoMoreFiles> {
+        let limit = match &mut self.failures {
+            Some(failures) => failures.shared_time.for_a_request(Instant::now()),
+            None => Ok(None),
+        };
+        let limit = limit.map_err(NoMoreFiles::Request)?;
+        // clone: the list stays, and the request needs the file's name and version.
+        let listed = list.get(file).cloned();
+        self.fetch = listed.map(|listed| source.fetches(listed, part, limit));
+        self.wants = Some(Wants::Block);
+        Ok(())
+    }
+
     /// The file can't be read, or not on from here.
-    fn cannot_be_had(&mut self, why: NoMoreBytes) -> Result<Wants<S::Found>, NoMoreFiles> {
+    fn cannot_be_had(
+        &mut self,
+        why: NoMoreBytes,
+        file: usize,
+    ) -> Result<Wants<S::Found>, NoMoreFiles> {
         match why {
             NoMoreBytes::Unavailable(why) => {
                 let failed = self.search.has_failed(FilesError::unavailable(why));
                 failed.map_err(NoMoreFiles::File)
             }
-            NoMoreBytes::Failed(error) => Err(NoMoreFiles::Request(error)),
+            NoMoreBytes::Failed(error) => self.goes_on_without(error, file),
         }
     }
+
+    fn goes_on_without(
+        &mut self,
+        error: NotFetched,
+        file: usize,
+    ) -> Result<Wants<S::Found>, NoMoreFiles> {
+        let Some(failures) = &mut self.failures else {
+            return Err(NoMoreFiles::Request(error));
+        };
+        // Before the note, for which there can be no memory, and before the look at the time.
+        if error.must_be_heard() {
+            return Err(NoMoreFiles::Request(error));
+        }
+        let wants = self.search.is_not_heard().map_err(NoMoreFiles::File)?;
+        let Some(wants) = wants else {
+            return Err(NoMoreFiles::Request(error));
+        };
+        let failed = failures.shared_time.has_failed(error, Instant::now());
+        if let Some(another) = failed.map_err(NoMoreFiles::Request)? {
+            failures.notes(file, another).map_err(NoMoreFiles::File)?;
+        }
+        self.place = None;
+        Ok(wants)
+    }
+
+    /// See [`Failures::take`].
+    fn failure_of(&mut self, file: usize) -> NoMoreFiles {
+        let failures = self.failures.as_mut();
+        let failure = failures.and_then(|failures| failures.take(file));
+        failure.map_or_else(
+            || {
+                debug_assert!(false, "a request for the file has failed");
+                NoMoreFiles::File(FilesError::unavailable(Unavailable::Gone))
+            },
+            NoMoreFiles::Request,
+        )
+    }
+}
+
+/// The place in the list of the open file.
+fn file_of(sought: &Sought) -> usize {
+    sought.next.saturating_sub(1)
 }

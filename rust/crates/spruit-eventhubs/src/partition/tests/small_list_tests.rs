@@ -8,7 +8,9 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::made_files::{FileMaker, MOST_RECORDS, unless_null};
-use super::{Files, reason_of, written_error};
+#[cfg(feature = "storage")]
+use super::stored_read::{PARTS, StoredRead};
+use super::{Files, ReadOfFiles, reason_of, written_error};
 use crate::capture::error_name::ErrorName;
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
@@ -23,6 +25,39 @@ const AT_LEAST: usize = 6_865;
 
 #[test]
 fn every_small_list_gives_its_expected_stream() {
+    every_list(|files, start| {
+        let listed = files.listed();
+        stream_of(
+            FilesRead::new(&listed, start_of(start), limits()),
+            files,
+            start,
+        )
+    });
+}
+
+#[cfg(feature = "storage")]
+#[test]
+fn every_small_list_gives_it_from_storage_too() {
+    for part in PARTS {
+        every_list(|files, start| {
+            stream_of(
+                StoredRead::new(files, part, start_of(start), limits()),
+                files,
+                start,
+            )
+        });
+    }
+}
+
+pub(super) fn limits() -> Limits {
+    Limits {
+        max_block_records: MOST_RECORDS,
+        ..Limits::default()
+    }
+}
+
+/// `reads` is given the files and the start, and says what came.
+fn every_list(reads: impl Fn(&Files, &Value) -> (Value, Value)) {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/partition-lists/lists.jsonl");
     let lists = fs::read_to_string(path).unwrap();
@@ -30,7 +65,9 @@ fn every_small_list_gives_its_expected_stream() {
     let mut different = Vec::new();
     for (index, line) in lists.lines().enumerate() {
         let list: Value = serde_json::from_str(line).unwrap();
-        let (items, end) = stream_of(&list, &maker);
+        let made = list["files"].as_array().unwrap().iter();
+        let files = Files::with_states(made.map(|file| maker.make(file)));
+        let (items, end) = reads(&files, &list["start"]);
         if (&items, &end) != (&list["items"], &list["end"]) {
             different.push(format!(
                 "line {}: {line}\n  the read: {items} {end}",
@@ -50,16 +87,16 @@ fn every_small_list_gives_its_expected_stream() {
 }
 
 /// The items that a read of the list gives, and how it ends, in the words of the lists.
-fn stream_of(list: &Value, maker: &FileMaker) -> (Value, Value) {
-    let made = list["files"].as_array().unwrap().iter();
-    let files = Files::with_states(made.map(|file| maker.make(file)));
-    let listed = files.listed();
-    let limits = Limits {
-        max_block_records: MOST_RECORDS,
-        ..Limits::default()
-    };
+fn stream_of(read: impl ReadOfFiles, files: &Files, start: &Value) -> (Value, Value) {
+    items_of(read, |error, last| end_in_words(&error, last, start, files))
+}
+
+/// `ends` says how, by the error and the number of the last event that came out.
+pub(super) fn items_of<E>(
+    mut read: impl Iterator<Item = Result<Item, E>>,
+    ends: impl Fn(E, Option<i64>) -> Value,
+) -> (Value, Value) {
     let (mut items, mut last, mut end) = (Vec::new(), None, json!({ "error": null }));
-    let mut read = FilesRead::new(&listed, start_of(&list["start"]), limits);
     for item in read.by_ref() {
         match item {
             Ok(Item::Events(events)) => {
@@ -74,7 +111,7 @@ fn stream_of(list: &Value, maker: &FileMaker) -> (Value, Value) {
             }
             Ok(Item::Gap(gap)) => items.push(gap_in_words(&gap)),
             Err(error) => {
-                end = end_in_words(&error, last, &list["start"], &files);
+                end = ends(error, last);
                 break;
             }
         }
@@ -97,7 +134,12 @@ fn gap_in_words(gap: &Gap) -> Value {
 }
 
 /// `last` is the number of the last event that came out.
-fn end_in_words(error: &FilesError, last: Option<i64>, start: &Value, files: &Files) -> Value {
+pub(super) fn end_in_words(
+    error: &FilesError,
+    last: Option<i64>,
+    start: &Value,
+    files: &Files,
+) -> Value {
     let index_of = |name: Option<&ErrorName>| files.index_of(name.and_then(ErrorName::field));
     let mut end = match error {
         FilesError::Read(ReadError::Capture(error)) => {
@@ -141,7 +183,7 @@ fn end_in_words(error: &FilesError, last: Option<i64>, start: &Value, files: &Fi
     end
 }
 
-fn start_of(start: &Value) -> Start {
+pub(super) fn start_of(start: &Value) -> Start {
     let text = |value: &Value| value.as_str().unwrap().to_owned();
     let number = |key| unless_null(start, key).map(|number| number.as_i64().unwrap());
     let resume = |event, side| {

@@ -25,7 +25,27 @@ pub(in crate::partition) struct FaultsAtTheEnd {
     has_events: bool,
     /// The last event of the last file with one, up to here. `None` if its time or its offset can't be used.
     last: Option<LastInTheFiles>,
-    deciding: Deciding,
+    deciding: Option<Decides>,
+}
+
+/// What the end is not known for.
+enum Decides {
+    Fault(Group, usize, FilesError),
+    /// A request for this file has failed.
+    #[cfg_attr(
+        not(feature = "storage"),
+        allow(dead_code, reason = "only a file from storage needs a request")
+    )]
+    NotHeard(usize),
+}
+
+impl Decides {
+    fn group(&self) -> Group {
+        match self {
+            Self::Fault(group, ..) => *group,
+            Self::NotHeard(_) => Group::Refused,
+        }
+    }
 }
 
 impl FaultsAtTheEnd {
@@ -48,6 +68,14 @@ impl FaultsAtTheEnd {
         }
         let last = self.last.and_then(LastInTheFiles::into_reference);
         last.map_or(TheEnd::Unusable, TheEnd::Behind)
+    }
+
+    /// Within a group, the first file of the list decides, and the search goes backwards.
+    fn meets(&mut self, decides: Decides) -> Wants<Deciding> {
+        if (self.deciding.as_ref()).is_none_or(|others| decides.group() <= others.group()) {
+            self.deciding = Some(decides);
+        }
+        self.file_is_over()
     }
 }
 
@@ -73,16 +101,20 @@ impl Search for FaultsAtTheEnd {
         } else {
             before(&mut self.at)
         };
-        further.unwrap_or_else(|| Wants::Nothing(self.deciding.take()))
+        further.unwrap_or_else(|| match self.deciding.take() {
+            None => Wants::Nothing(None),
+            Some(Decides::Fault(group, file, error)) => Wants::Nothing(Some((group, file, error))),
+            Some(Decides::NotHeard(file)) => Wants::Failed(file),
+        })
     }
 
     fn has_failed(&mut self, error: FilesError) -> Result<Wants<Deciding>, FilesError> {
         let error = error.passed_over()?;
-        let group = error.group();
-        // Within a group, the first file of the list decides, and the search goes backwards.
-        if (self.deciding.as_ref()).is_none_or(|(least, ..)| group <= *least) {
-            self.deciding = Some((group, self.at, error));
-        }
-        Ok(self.file_is_over())
+        Ok(self.meets(Decides::Fault(error.group(), self.at, error)))
+    }
+
+    /// It asks for no file twice. An earlier one can still have a fault that goes before this.
+    fn is_not_heard(&mut self) -> Result<Option<Wants<Deciding>>, FilesError> {
+        Ok(Some(self.meets(Decides::NotHeard(self.at))))
     }
 }

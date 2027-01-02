@@ -8,9 +8,10 @@ use std::sync::Arc;
 use super::begun::Begun;
 use super::by_steps::{Over, Search};
 use super::fetched_files::{FetchedFiles, FilesNext, NoMoreFiles};
-use super::fetched_search::{FetchedSearch, SearchNext};
+use super::fetched_search::{AfterAFailure, FetchedSearch, SearchNext};
 use super::file_source::{FileSource, NoMoreBytes};
 use super::files_error::FilesError;
+use super::first_checkpoint::FirstCheckpoint;
 use super::new_files::FileInTheList;
 use super::resume::look_up::LookUp;
 use super::resume::{
@@ -20,6 +21,7 @@ use super::search::{
     AtNumber, AtOffset, AtTime, FaultsAtTheEnd, HOLDS_NONE, LastInTheFiles, Start,
 };
 use super::sought::Sought;
+use crate::ReadError;
 use crate::capture::limits::Limits;
 use crate::live::time_start::MetInTheFiles;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
@@ -28,6 +30,7 @@ use crate::storage::partition_files::{ListedEntry, NotFetched};
 pub(crate) struct StoredFiles {
     sought: Sought,
     limits: Limits,
+    after_a_failure: AfterAFailure,
     /// `None` if nothing is under way: a search is still to be asked for, or the read has ended.
     stage: Option<Stage>,
     /// Why no further bytes come of the file that a search has left open, if none do.
@@ -48,6 +51,16 @@ enum Stage {
     HasFailed(NotFetched),
 }
 
+/// What the step in front of the first item has come to.
+pub(crate) enum FirstStep {
+    /// Bytes of a file have to come first. [`StoredFiles::are_there`] waits for them.
+    AfterAPart,
+    /// It is done. [`StoredFiles::first_checkpoint`] has what there is.
+    Done,
+    /// The search for the end has failed, and the read is over.
+    Fail(NoMoreFiles),
+}
+
 /// What a search has come to.
 pub(super) enum Looked<T> {
     /// Bytes of a file have to come first. [`StoredFiles::are_there`] waits for them.
@@ -61,39 +74,31 @@ pub(super) enum Looked<T> {
 type Found<T> = Result<(T, Option<Begun<'static>>), FilesError>;
 
 impl StoredFiles {
-    /// Over all files of a list with so many.
+    /// A read of files alone, over all files of a list with so many. It keeps its first checkpoint itself, and its search goes on after a failed request (decision 0130, point 8).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the reader that a program calls uses it")
+    )]
+    pub(crate) fn alone(
+        files: usize,
+        start: Start,
+        limits: Limits,
+        source: &dyn FileSource,
+    ) -> Self {
+        let mut read = Self {
+            after_a_failure: AfterAFailure::GoesOn(source.limit_of_a_request()),
+            ..Self::not_begun(files, limits)
+        };
+        // clone: the search takes what it looks for, and the checkpoint keeps the start as it was given.
+        read.sought.first_checkpoint = FirstCheckpoint::of(start.clone());
+        read.looks_for(start);
+        read
+    }
+
+    /// Over all files of a list with so many, for whoever keeps the first checkpoint. The first failed request ends its search.
     pub(crate) fn new(files: usize, start: Start, limits: Limits) -> Self {
         let mut read = Self::not_begun(files, limits);
-        read.stage = Some(match start {
-            Start::Earliest => {
-                Stage::Onwards(Box::new(FetchedFiles::from_the_earliest(files, limits)))
-            }
-            Start::Newest => Stage::AtTheEnd(FetchedSearch::new(FaultsAtTheEnd::begins(files))),
-            Start::AtNumber(number) => {
-                Stage::AtNumber(number, FetchedSearch::new(AtNumber::begins(number, files)))
-            }
-            Start::AtTime(time) => Stage::AtTime(FetchedSearch::new(AtTime::begins(time, files))),
-            Start::AtOffset {
-                offset,
-                sequence_number,
-            } => Stage::AtOffset(
-                Side::At,
-                FetchedSearch::new(AtOffset::begins(offset, sequence_number, files)),
-            ),
-            Start::AfterOffset {
-                offset,
-                sequence_number,
-            } => Stage::AtOffset(
-                Side::After { merge_time: None },
-                FetchedSearch::new(AtOffset::begins(offset, sequence_number, files)),
-            ),
-            Start::Resume(resume) => {
-                read.sought.takes_the_merge_time(resume.side);
-                // clone: the search and what follows from it each need the event.
-                let search = LookUp::begins(resume.event.clone(), files);
-                Stage::Resumes(Arc::new(resume), FetchedSearch::new(search))
-            }
-        });
+        read.looks_for(start);
         read
     }
 
@@ -102,9 +107,49 @@ impl StoredFiles {
         Self {
             sought: Sought::among(files),
             limits,
+            after_a_failure: AfterAFailure::Ends,
             stage: None,
             no_more: None,
         }
+    }
+
+    fn looks_for(&mut self, start: Start) {
+        let (files, limits) = (self.sought.files, self.limits);
+        let then = self.after_a_failure;
+        self.stage = Some(match start {
+            Start::Earliest => {
+                Stage::Onwards(Box::new(FetchedFiles::from_the_earliest(files, limits)))
+            }
+            Start::Newest => {
+                Stage::AtTheEnd(FetchedSearch::new(FaultsAtTheEnd::begins(files), then))
+            }
+            Start::AtNumber(number) => Stage::AtNumber(
+                number,
+                FetchedSearch::new(AtNumber::begins(number, files), then),
+            ),
+            Start::AtTime(time) => {
+                Stage::AtTime(FetchedSearch::new(AtTime::begins(time, files), then))
+            }
+            Start::AtOffset {
+                offset,
+                sequence_number,
+            } => Stage::AtOffset(
+                Side::At,
+                FetchedSearch::new(AtOffset::begins(offset, sequence_number, files), then),
+            ),
+            Start::AfterOffset {
+                offset,
+                sequence_number,
+            } => Stage::AtOffset(
+                Side::After { merge_time: None },
+                FetchedSearch::new(AtOffset::begins(offset, sequence_number, files), then),
+            ),
+            Start::Resume(resume) => {
+                self.sought.takes_the_merge_time(resume.side);
+                let search = LookUp::begins(&resume, files);
+                Stage::Resumes(Arc::new(resume), FetchedSearch::new(search, then))
+            }
+        });
     }
 
     /// As [`FetchedFiles::are_there`].
@@ -126,23 +171,83 @@ impl StoredFiles {
         source: &dyn FileSource,
         list: &[FileInTheList<ListedEntry>],
     ) -> FilesNext {
-        let from = (source, list);
-        let looked = match self.stage.take() {
+        if let Looked::AfterAPart = self.begins((source, list)) {
+            return FilesNext::AfterAPart;
+        }
+        let mut files = match self.stage.take() {
+            Some(Stage::Onwards(files)) => files,
+            Some(Stage::HasFailed(error)) => return FilesNext::Fail(NoMoreFiles::Request(error)),
             None => return FilesNext::End,
-            Some(Stage::HasFailed(error)) => {
-                return FilesNext::Fail(NoMoreFiles::Request(error));
-            }
-            Some(Stage::LooksUp(_)) => {
-                debug_assert!(false, "whoever asked for the search goes on with it");
+            Some(_) => {
+                debug_assert!(false, "no search is under way");
                 return FilesNext::End;
             }
-            Some(Stage::Onwards(mut files)) => {
-                let next = files.next(source, list);
-                if let Some(last) = files.last_event_in() {
-                    self.sought.last_event_in = Some(last);
+        };
+        let next = files.next(source, list);
+        if let Some(last) = files.last_event_in() {
+            self.sought.last_event_in = Some(last);
+        }
+        if let FilesNext::Give(item) = &next
+            && self.sought.first_checkpoint.sees(item.events()).is_err()
+        {
+            return FilesNext::Fail(NoMoreFiles::File(ReadError::OutOfMemory.into()));
+        }
+        self.stage = Some(Stage::Onwards(files));
+        next
+    }
+
+    /// The step in front of the first item (ITEM-19, decision 0197). At a start at the newest event, this looks for the end of the files. At every other one, it does nothing.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the reader that a program calls uses it")
+    )]
+    pub(crate) fn finds_the_first_checkpoint(
+        &mut self,
+        source: &dyn FileSource,
+        list: &[FileInTheList<ListedEntry>],
+    ) -> FirstStep {
+        if self.sought.first_checkpoint.is_unknown() {
+            if let Looked::AfterAPart = self.begins((source, list)) {
+                return FirstStep::AfterAPart;
+            }
+            // Then the search has failed, and its error is all that comes. It can take more bytes to say where a new read can start.
+            if self.sought.first_checkpoint.is_unknown() {
+                match self.next(source, list) {
+                    FilesNext::AfterAPart => return FirstStep::AfterAPart,
+                    FilesNext::Fail(error) => return FirstStep::Fail(error),
+                    FilesNext::End => {}
+                    FilesNext::Give(_) => debug_assert!(false, "a failed search gives no item"),
                 }
-                self.stage = Some(Stage::Onwards(files));
-                return next;
+            }
+        }
+        FirstStep::Done
+    }
+
+    /// The checkpoint that stands in front of the first item, or right in front of the first event once that has come out. `None` if there is none, or none yet.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the reader that a program calls uses it")
+    )]
+    pub(crate) fn first_checkpoint(&self) -> Option<&Start> {
+        self.sought.first_checkpoint.start()
+    }
+
+    /// As if there were none for the copy of an offset that the first checkpoint needs.
+    #[cfg(test)]
+    pub(crate) fn has_no_memory_for_the_first_checkpoint(&mut self) {
+        self.sought.first_checkpoint.lacks_memory = true;
+    }
+
+    /// Goes on with the search for the start, if one is under way. Unless bytes have to come first, none is any more.
+    fn begins(&mut self, from: From<'_>) -> Looked<()> {
+        match self.stage.take() {
+            Some(Stage::LooksUp(_)) => {
+                debug_assert!(false, "whoever asked for the search goes on with it");
+                Looked::Ends
+            }
+            over @ (None | Some(Stage::HasFailed(_) | Stage::Onwards(_))) => {
+                self.stage = over;
+                Looked::Found(())
             }
             Some(Stage::AtNumber(number, search)) => self.goes_on_with_the_search(
                 search,
@@ -175,10 +280,6 @@ impl StoredFiles {
                 |search| Stage::Resumes(Arc::clone(&resume), search),
                 |sought, over| begins(sought.resumes(ended(over), &resume)),
             ),
-        };
-        match looked {
-            Looked::AfterAPart => FilesNext::AfterAPart,
-            Looked::Found(()) | Looked::Ends => self.next(source, list),
         }
     }
 
@@ -229,8 +330,8 @@ impl StoredFiles {
             Some(Stage::LooksUp(search)) => search,
             _ => {
                 self.sought.takes_the_merge_time(resume.side);
-                // clone: the search and what follows from it each need the event.
-                FetchedSearch::new(LookUp::begins(resume.event.clone(), self.sought.files))
+                let search = LookUp::begins(resume, self.sought.files);
+                FetchedSearch::new(search, self.after_a_failure)
             }
         };
         self.goes_on_with_the_search(search, from, Stage::LooksUp, |sought, over| {

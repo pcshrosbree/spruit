@@ -19,6 +19,8 @@ pub(crate) struct FetchedFiles {
     part: Option<ArrivedPart>,
     /// Why no further bytes of the open file come. Those that are there are read first, and this counts only if they aren't enough (decision 0083, point 1).
     no_more: Option<NoMoreBytes>,
+    /// A request has failed for good, and a gap item goes before that.
+    fails_next: Option<NotFetched>,
     /// A request has failed for good, and the program has heard of it. Nothing is asked for any more (decision 0130, point 11).
     has_failed: bool,
     last_event_in: Option<usize>,
@@ -71,6 +73,7 @@ impl FetchedFiles {
             fetch: None,
             part: None,
             no_more: None,
+            fails_next: None,
             has_failed: false,
             last_event_in: None,
         }
@@ -93,6 +96,13 @@ impl FetchedFiles {
         if self.has_failed {
             return FilesNext::End;
         }
+        if self.fetch.is_some() {
+            // Somebody has given up the wait, and asks again. The request is still under way.
+            return FilesNext::AfterAPart;
+        }
+        if let Some(error) = self.fails_next.take() {
+            return self.fails(error);
+        }
         if let Some(part) = self.part.take() {
             self.read.takes(&part.bytes);
             self.no_more = part.no_more;
@@ -113,7 +123,7 @@ impl FetchedFiles {
                 ListedStep::Fetch(file, part) => match self.no_more.take() {
                     Some(why) => why,
                     None => {
-                        self.fetch = Some(source.fetches(file, part));
+                        self.fetch = Some(source.fetches(file, part, None));
                         return FilesNext::AfterAPart;
                     }
                 },
@@ -130,12 +140,20 @@ impl FetchedFiles {
                 NoMoreBytes::Unavailable(why) => self.read.cannot_be_had(why),
                 NoMoreBytes::Failed(error) => {
                     if !self.read.has_only_searched() {
-                        self.has_failed = true;
-                        return FilesNext::Fail(NoMoreFiles::Request(error));
+                        if let Some(unproven) = self.read.take_the_unproven() {
+                            self.fails_next = Some(error);
+                            return FilesNext::Give(Item::Gap(unproven));
+                        }
+                        return self.fails(error);
                     }
                 }
             }
         }
+    }
+
+    fn fails(&mut self, error: NotFetched) -> FilesNext {
+        self.has_failed = true;
+        FilesNext::Fail(NoMoreFiles::Request(error))
     }
 
     /// The place in the list of the file with the last event that came out.

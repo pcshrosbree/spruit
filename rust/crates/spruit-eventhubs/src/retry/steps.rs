@@ -60,6 +60,21 @@ pub(crate) enum EndReason {
     Cancelled,
 }
 
+impl EndReason {
+    /// Whether the request ended because of the time, the strategy or the token, and not because of what storage had said (decision 0130, point 8).
+    #[cfg(feature = "storage")]
+    pub(crate) fn another_try_could_help(self) -> bool {
+        match self {
+            Self::Refused | Self::GivenUp | Self::TimeIsUp | Self::WaitTooLong => true,
+            Self::NoToken(why) => match why {
+                WhyNoToken::Refused | WhyNoToken::GivenUp | WhyNoToken::Failed => true,
+                WhyNoToken::StrategyPanicked | WhyNoToken::SpruitIsAtFault => false,
+            },
+            Self::Answered | Self::Failed | Self::StrategyPanicked | Self::Cancelled => false,
+        }
+    }
+}
+
 /// What ended the request for the token (decision 0093, points 20 and 22).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WhyNoToken {

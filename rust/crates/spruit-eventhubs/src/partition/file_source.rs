@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 use std::pin::Pin;
+use std::time::Duration;
 
 use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
@@ -36,7 +37,7 @@ pub(crate) enum NoMoreBytes {
 
 /// The files of one partition, whenever they are asked for. Storage is one, and the tests of the joined read have another.
 ///
-/// Each try and each wait of a request is behind this. If one of these fails, it has failed for good, and the read ends.
+/// Each try and each wait of a request is behind this. If one of these requests fails, it has failed for good, and no try of it is left. What follows is the read's own matter.
 ///
 /// It is used through `dyn`: that costs nothing here, since each call is a request, and a type parameter would run through the code of every start.
 pub(crate) trait FileSource: Send {
@@ -51,7 +52,16 @@ pub(crate) trait FileSource: Send {
 
     /// Fetches these bytes of a file, in the version that was listed. They are at least one, and none is behind its end.
     /// Whoever implements this gives no byte outside the part, and as many of its first ones as count: nobody checks that behind it.
-    fn fetches(&self, file: FileInTheList<ListedEntry>, part: Range<usize>) -> AskedPart;
+    /// The request with all its tries may take so long, or as long as any other one if this is `None`.
+    fn fetches(
+        &self,
+        file: FileInTheList<ListedEntry>,
+        part: Range<usize>,
+        limit: Option<Duration>,
+    ) -> AskedPart;
+
+    /// How long any request may take, with all its tries. `None` for no limit.
+    fn limit_of_a_request(&self) -> Option<Duration>;
 
     /// For an error. The list has no names, since it can have ten million files.
     fn name_of(&self, file: &FileOrder) -> String;

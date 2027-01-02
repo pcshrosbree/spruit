@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::asking::{Tries, container_of};
 use super::entry_tests::properties;
@@ -16,7 +17,10 @@ use crate::partition::memory_read::MemoryRead;
 use crate::partition::new_files::{FileInTheList, KnownFiles};
 use crate::partition::tests::numbered;
 use crate::retry::programs_own::Shared;
+use crate::retry::run::RequestError;
+use crate::retry::steps::EndReason;
 use crate::storage::Unusable;
+use crate::storage::answer_error::AnswerError;
 use crate::storage::file_part::{MOST_OF_A_PART, NotAsked};
 use crate::storage::first_read::{
     FirstReadCounts, FirstReadError, FirstReadItem, FirstReadSource, reads,
@@ -101,7 +105,7 @@ async fn whole(
 ) -> Result<Result<Vec<u8>, Unavailable>, NotFetched> {
     let no_more = match source.length_of(&file) {
         Ok(length) => {
-            let arrived = source.fetches(file, 0..length).await;
+            let arrived = source.fetches(file, 0..length, None).await;
             match arrived.no_more {
                 None => return Ok(Ok(arrived.bytes)),
                 Some(why) => why,
@@ -289,6 +293,12 @@ async fn a_file_whose_bytes_cannot_be_had_is_told_to_the_reader() {
         ),
         // Nobody asks for it.
         (entry(&name(1), archived), None, Unavailable::InArchiveTier),
+        // Nor for one without an ETag, whatever its length is.
+        (
+            entry(&name(1), "<Content-Length>9</Content-Length>"),
+            None,
+            Unavailable::WithoutEtag,
+        ),
     ] {
         let entries = [
             of(&name(0), &before, 0),
@@ -484,25 +494,19 @@ async fn a_file_that_is_listed_without_a_length_ends_it_with_an_error() {
     }
 }
 
-/// Without an ETag, nobody could tell the listed version from another one (decision 0072, point 7). So no byte of that file is asked for.
-#[tokio::test]
-async fn a_file_without_an_etag_is_not_asked_for() {
-    let first = numbered(&[&[1]]);
-    let entries = [
-        of(&name(0), &first, 0),
-        entry(&name(1), "<Content-Length>9</Content-Length>"),
-    ];
-    let server = answering(vec![
-        answer("200 OK", &page(&entries.concat(), "")),
-        answer_with(&first, "0x0"),
-    ])
-    .await;
-    let error = error_of(&server).await;
-    assert!(
-        matches!(error, NotFetched::NotAsked(NotAsked::NoEtag)),
-        "{error:?}"
-    );
-    assert_eq!(server.requests().len(), 2);
+/// Storage has answered, or there was nothing to ask it for. Another try would come to the same (decision 0130, point 8).
+#[test]
+fn no_other_try_helps_against_an_answer_or_an_entry_of_the_list() {
+    let refused = AnswerError {
+        why: Unusable::Refused,
+        head: None,
+    };
+    for error in [
+        NotFetched::Answer(refused),
+        NotFetched::NotAsked(NotAsked::NoEtag),
+    ] {
+        assert!(!error.another_try_could_help(), "{error:?}");
+    }
 }
 
 /// Sixty files of a tebibyte each. Of the first one, the first part is asked for, and refused.
@@ -977,4 +981,35 @@ fn what_the_trial_run_takes_and_gives_shows_no_setting_and_no_offset() {
     // Only what the event shows of itself, which has no offset either.
     assert_eq!(format!("{item:?}"), format!("Event({event:?})"));
     assert!(!format!("{item:#?}").contains(SECRET));
+}
+
+/// A search whose requests share one limit gives each of them what is left of it. Without that, a request has the limit of the storage.
+#[tokio::test]
+async fn a_request_for_a_part_has_the_limit_that_it_is_given() {
+    let file = numbered(&[&[1]]);
+    let server = answering(vec![
+        answer("200 OK", &page(&of(&name(0), &file, 0), "")),
+        answer_with(&file, "0x0"),
+    ])
+    .await;
+    let storage = Storage {
+        limit: Some(Duration::from_secs(3_600)),
+        ..storage_at(&server)
+    };
+    let source = FilesInStorage::new(Arc::new(storage), WHICH.names().unwrap());
+    assert_eq!(
+        source.limit_of_a_request(),
+        Some(Duration::from_secs(3_600))
+    );
+    let list = source.lists().await.unwrap();
+    let asks = |limit| source.fetches(list[0].clone(), 0..file.len(), limit);
+    let none = asks(Some(Duration::ZERO)).await;
+    let Some(NoMoreBytes::Failed(NotFetched::Request(RequestError::Ended { end, .. }))) =
+        none.no_more
+    else {
+        panic!("no time is left");
+    };
+    assert_eq!(end.reason, EndReason::TimeIsUp);
+    assert_eq!(server.requests().len(), 1, "nothing but the list went out");
+    assert!(asks(None).await.no_more.is_none());
 }

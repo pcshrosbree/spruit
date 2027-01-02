@@ -35,6 +35,7 @@ mod at_number;
 mod at_offset;
 mod at_the_end;
 mod at_time;
+pub(super) mod not_heard;
 
 /// Where a read starts. A checkpoint is one of these too, but never the newest event (ITEM-19).
 #[derive(Clone, PartialEq, Eq)]

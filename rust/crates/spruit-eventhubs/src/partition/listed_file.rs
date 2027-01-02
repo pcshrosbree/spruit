@@ -25,4 +25,11 @@ pub(crate) enum Unavailable {
     Gone,
     #[error("the file is in the archive tier, and has to be restored before it can be read")]
     InArchiveTier,
+    /// So nobody could tell the listed version from another one, and no byte is asked for (decision 0072, point 7).
+    #[error("the list of files has no usable ETag for the file, so it can't be read")]
+    #[cfg_attr(
+        not(feature = "storage"),
+        allow(dead_code, reason = "only a list from storage has ETags")
+    )]
+    WithoutEtag,
 }

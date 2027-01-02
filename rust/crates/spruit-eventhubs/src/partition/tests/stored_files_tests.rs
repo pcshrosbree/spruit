@@ -9,22 +9,23 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use super::Files;
 use super::made_files::{FileMaker, MOST_RECORDS};
 use super::random_lists::{a_file, a_start, made};
 use super::shelf::{Break, Shelf};
-use crate::Timestamp;
+use super::stored_read::StoredRead;
+use super::{Files, ReadOfFiles};
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::partition::fetched_files::{FilesNext, NoMoreFiles};
-use crate::partition::file_source::{FileSource, NoMoreBytes};
+use crate::partition::file_source::NoMoreBytes;
 use crate::partition::files_error::FilesError;
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::resume::{AtTheCheckpoint, Reference, Resume, Side};
 use crate::partition::search::Start;
-use crate::partition::stored_files::{Looked, StoredFiles};
+use crate::partition::stored_files::{FirstStep, Looked, StoredFiles};
 use crate::partition::{FilesRead, GapReason, Item};
 use crate::storage::partition_files::NotFetched;
+use crate::{ReadError, Timestamp};
 
 fn limits() -> Limits {
     Limits {
@@ -84,17 +85,6 @@ fn from_storage(shelf: &Shelf, start: Start) -> Vec<String> {
     }
 }
 
-/// The files under the names that the shelf gives them.
-fn named<'f>(files: &[ListedFile<'f>], names: &'f [String]) -> Vec<ListedFile<'f>> {
-    let files = files.iter().zip(names);
-    files
-        .map(|(file, name)| ListedFile {
-            name,
-            content: file.content,
-        })
-        .collect()
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(6_000))]
 
@@ -109,10 +99,9 @@ proptest! {
         let listed = files.listed();
         let shelf = Shelf::with(&listed);
         shelf.gives_parts_of(part);
-        let names: Vec<_> = shelf.list().iter().map(|file| shelf.name_of(&file.order)).collect();
         prop_assert_eq!(
             from_storage(&shelf, start.clone()),
-            from_memory(&named(&listed, &names), start)
+            from_memory(&listed, start)
         );
     }
 
@@ -573,5 +562,102 @@ fn numbers_that_begin_again_in_the_next_file_are_no_fault() {
         let last = read.take_their_last_event().unwrap();
         assert_eq!(last.sequence_number, 2, "{words}");
         assert_eq!(shelf.fetched(), fetched, "{words}");
+    }
+}
+
+/// As from memory: the error comes once, and nothing behind it.
+#[test]
+fn without_memory_for_the_first_checkpoint_a_read_from_storage_ends() {
+    let files = files_of([&[1, 2]]);
+    let mut read = StoredRead::new(&files, usize::MAX, Start::Earliest, limits());
+    read.has_no_memory_for_the_first_checkpoint();
+    assert!(matches!(
+        read.next(),
+        Some(Err(FilesError::Read(ReadError::OutOfMemory)))
+    ));
+    assert!(read.next().is_none());
+    assert_eq!(read.first_checkpoint(), Some(Start::Earliest));
+}
+
+/// The step looks for the end of the files, and a request fails on the way: that error comes once, and nobody can name a place.
+#[test]
+fn a_request_that_fails_in_the_first_step_ends_the_read() {
+    let shelf = three_files();
+    let list = shelf.list();
+    shelf.fails();
+    let mut read = StoredFiles::alone(list.len(), Start::Newest, limits(), &shelf);
+    let mut step = || match read.finds_the_first_checkpoint(&shelf, &list) {
+        FirstStep::AfterAPart => {
+            let there = pin!(read.are_there()).poll(&mut Context::from_waker(Waker::noop()));
+            assert_eq!(there, Poll::Ready(()));
+            None
+        }
+        over @ (FirstStep::Done | FirstStep::Fail(_)) => Some(over),
+    };
+    assert!(step().is_none());
+    assert!(matches!(
+        step(),
+        Some(FirstStep::Fail(NoMoreFiles::Request(NotFetched::Circle)))
+    ));
+    assert!(matches!(step(), Some(FirstStep::Done)));
+    assert_eq!(read.first_checkpoint(), None);
+    assert!(matches!(read.next(&shelf, &list), FilesNext::End));
+}
+
+/// A listed file without an ETag is like a damaged one: a start can do without it where it could do without that, and the error says where a new read can start.
+#[test]
+fn a_start_goes_past_a_listed_file_without_an_etag() {
+    let without_an_etag = |second| {
+        let shelf = three_files();
+        shelf.rules_out(second, || {
+            NoMoreBytes::Unavailable(Unavailable::WithoutEtag)
+        });
+        shelf
+    };
+    let gap_of = |next| {
+        let FilesNext::Give(Item::Gap(gap)) = next else {
+            panic!("no gap item");
+        };
+        gap.reason
+    };
+    // The last event can be in it.
+    let shelf = without_an_etag(30);
+    let mut read = StoredFiles::new(3, Start::Newest, limits());
+    assert_eq!(
+        gap_of(next_of(&mut read, &shelf)),
+        GapReason::FileUnreadable
+    );
+    assert!(matches!(next_of(&mut read, &shelf), FilesNext::End));
+
+    // So can the checkpoint's. The program has chosen to go past files that can't be read.
+    let shelf = without_an_etag(20);
+    let Start::Resume(resume) = behind(4) else {
+        panic!("a checkpoint");
+    };
+    let past = Start::Resume(Resume {
+        past_unreadable: true,
+        ..resume
+    });
+    let mut read = StoredFiles::new(3, past, limits());
+    assert_eq!(
+        gap_of(next_of(&mut read, &shelf)),
+        GapReason::FileUnreadable
+    );
+    assert_eq!(numbers_of(next_of(&mut read, &shelf)), [9]);
+
+    // Without that choice, and wherever the read comes to the file.
+    for start in [behind(4), behind(3)] {
+        let shelf = without_an_etag(20);
+        let mut read = StoredFiles::new(3, start, limits());
+        let FilesNext::Fail(NoMoreFiles::File(FilesError::Unavailable(file))) =
+            next_of(&mut read, &shelf)
+        else {
+            panic!("the file's error");
+        };
+        assert_eq!(
+            (file.why, file.new_start),
+            (Unavailable::WithoutEtag, Some(9))
+        );
+        assert!(!shelf.fetched().contains(&"20.avro".to_owned()));
     }
 }
