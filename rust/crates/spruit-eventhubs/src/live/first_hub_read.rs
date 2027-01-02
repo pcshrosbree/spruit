@@ -163,7 +163,7 @@ pub enum FirstHubItem<'i> {
         /// The number of the first event after it, if one is known.
         next_found: Option<i64>,
     },
-    /// The read goes on from the files to the hub. There is no other change of that kind yet.
+    /// The read goes on in the other source: from the files to the hub, or back. The reason says which.
     ModeChange {
         /// The word that the specification has for the reason.
         reason: &'static str,
@@ -289,6 +289,7 @@ impl From<&LiveReadError> for FirstHubEnd {
                 Self::of_a_receiver("place-refused", *ending)
             }
             LiveReadError::NotTheSame { .. } => Self::of("not-the-same"),
+            LiveReadError::AnotherEpoch { .. } => Self::of("another-epoch"),
             LiveReadError::NotOpened { ending, .. } => Self::of_a_receiver("not-opened", *ending),
             LiveReadError::Ended { ending, .. } => Self::of_a_receiver("ended", *ending),
             LiveReadError::NotAsked { why, .. } => Self::of(format!("not-asked: {why:?}")),

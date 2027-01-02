@@ -21,6 +21,7 @@ mod markers;
 mod page_bounds;
 mod page_shape;
 pub(crate) mod partition_files;
+mod progress;
 mod shared_desk;
 #[cfg(test)]
 #[allow(

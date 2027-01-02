@@ -15,6 +15,7 @@ use crate::storage::answer_error::AnswerError;
 use crate::storage::container::PartSender;
 use crate::storage::entry_address::EntryAddress;
 use crate::storage::file_part::FilePart;
+use crate::storage::progress::Progress;
 
 /// So that cases for Rust cannot get lost. There can be more, and each is played.
 const AT_LEAST: usize = 77;
@@ -108,7 +109,7 @@ async fn each_answer_with_a_part_means_what_its_case_says() {
         let answer = answer_of(case);
         let server = Server::with(move |_| vec![Step::Send(answer.clone()), Step::Close]).await;
         let container = container_of(server.container(), Arc::default());
-        let sender = PartSender::asking(container, part_of(case));
+        let sender = PartSender::asking(container, part_of(case), Progress::default());
         let arrived = sender.arrived();
         let outcome = question(sender, &Tries::at_most(1)).outcome().await;
         let result = written(&outcome);

@@ -1,12 +1,14 @@
 //! Reads one partition as one stream: first its files, and then its hub.
 //!
 //! The rules on where events are stand in `join.rs`, and those for the hub's events in `live/steps.rs`. This drives the two readers. One
-//! receiver is open at most. Whatever does not fit ends the read with an error. Once it is live, it never goes back to the files.
+//! receiver is open at most. Whatever does not fit ends the read with an error. Once it is live, it goes back to the files only for a place that the hub
+//! has lost (`joined_read/at_a_lost_place.rs`).
 //!
 //! What is different at a start at a sequence number or at a time stands in `joined_read/at_a_number.rs`, at an offset in `joined_read/at_an_offset.rs`, and at a checkpoint in
 //! `joined_read/from_a_checkpoint.rs`. All of them search the files first or later, and `joined_read/in_a_search.rs` has what waits for that. What the read does once the files have run out stands in `joined_read/at_the_end.rs`, and once Capture has stalled, in
 //! `joined_read/at_a_stall.rs`.
 
+mod at_a_lost_place;
 mod at_a_number;
 mod at_a_stall;
 mod at_an_offset;
@@ -14,13 +16,14 @@ pub(crate) mod at_the_end;
 mod from_a_checkpoint;
 mod in_a_search;
 
+use self::at_a_lost_place::LookForItsPlace;
 use std::collections::VecDeque;
 use std::fmt;
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::behind_the_files::{BehindTheFiles, WaitTimes};
+use super::behind_the_files::{Ahead, BehindTheFiles, WaitTimes};
 use super::fetched_files::{FilesNext, NoMoreFiles};
 use super::files_error::{FilesError, copied};
 use super::first_checkpoint::FirstCheckpoint;
@@ -29,6 +32,8 @@ use super::known_events::{KnownEvent, KnownEvents};
 use super::resume::{Reference, Resume};
 use super::search::{LastInTheFiles, Start};
 use super::stored_files::StoredFiles;
+#[cfg(test)]
+use super::way_back::WayBack;
 use super::which_error::{Rank, Ranked, first_of};
 use super::{Gap, GapReason, Item};
 use crate::event::EventHubsEvent;
@@ -40,7 +45,7 @@ use crate::live::hub_start::{HubStart, SoughtHubStart};
 use crate::live::hub_tries::HubAccess;
 use crate::live::jump_check::Heard;
 use crate::live::live_read::{
-    HubMismatch, HubsWord, LiveRead, LiveReadError, OffsetStart, Trouble,
+    HubMismatch, HubsWord, LiveRead, LiveReadError, OffsetStart, Trouble, WithEpoch,
 };
 use crate::live::number_start::{SoughtStart, Wanted};
 use crate::live::reader::LiveError;
@@ -87,28 +92,39 @@ impl JoinedItem {
 
 /// Why the stream goes on in the hub (ITEM-12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WhyLive {
+pub(crate) enum WhyElsewhere {
     /// The hub has the last event of the files, and nothing says that it is ahead of them for good.
     CaughtUp,
     /// The hub has been ahead for the silence time of the files, and no file has brought an event.
     FilesStalled,
+    /// The hub no longer has the last event, and the files go on behind it. Only this one leads from the hub to the files.
+    LivePositionExpired,
 }
 
-impl WhyLive {
+impl WhyElsewhere {
+    /// Whether the read goes live.
+    pub(crate) const fn is_to_the_hub(self) -> bool {
+        match self {
+            Self::CaughtUp | Self::FilesStalled => true,
+            Self::LivePositionExpired => false,
+        }
+    }
+
     /// The word that the specification has for it.
     pub(crate) const fn word(self) -> &'static str {
         match self {
             Self::CaughtUp => "caught-up",
             Self::FilesStalled => "files-stalled",
+            Self::LivePositionExpired => "live-position-expired",
         }
     }
 }
 
-/// The stream goes on in the other source (ITEM-9 to ITEM-12). So far, that is always from the files to the hub.
+/// The stream goes on in the other source (ITEM-9 to ITEM-12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ModeChange {
-    pub(crate) reason: WhyLive,
-    /// The number of the last event of the files. The two sources were joined by it, unless a gap item follows that says that the hub has lost it.
+    pub(crate) reason: WhyElsewhere,
+    /// The number of the last event of the source that the read leaves. The two were joined by it, unless a gap item follows that says that the hub has lost it.
     pub(crate) reference: i64,
 }
 
@@ -324,6 +340,8 @@ enum Phase<P: HubPartition> {
         listing: Option<Box<Listing>>,
     },
     InTheHub(Box<LiveRead<P>>),
+    /// The hub no longer has the last event, and the files are searched for it. See `joined_read/at_a_lost_place.rs`.
+    LooksForItsPlace(Box<LookForItsPlace<P>>),
     Over,
 }
 
@@ -354,6 +372,13 @@ pub(crate) struct JoinedRead<P: HubPartition> {
     /// `None` until the files have given an event, and again once the hub is asked for it.
     last_of_the_files: Option<Last>,
     last_sequence_number: Option<i64>,
+    /// Whether the last event that came out is from the hub.
+    has_given_live: bool,
+    /// The hub's event with which the read last went to the files. It counts while the read is there, and a check that leaves it there changes nothing here.
+    left_with: Option<WithEpoch>,
+    /// What the last look at a lost place has said.
+    #[cfg(test)]
+    pub(super) last_way_back: Option<WayBack>,
     first_checkpoint: FirstCheckpoint,
     ready: VecDeque<Result<JoinedItem, JoinedReadError>>,
     /// A test sets it, since it can't use up the memory: there is none for the copy of the files' last event.
@@ -588,10 +613,14 @@ where
             disagrees: None,
             named_as_it_disagreed: None,
             later,
-            rules: BehindTheFiles::new(times.waits, false),
+            rules: BehindTheFiles::new(times.waits, Ahead::No),
             heard: Heard::default(),
             last_of_the_files: None,
             last_sequence_number: None,
+            has_given_live: false,
+            left_with: None,
+            #[cfg(test)]
+            last_way_back: None,
             first_checkpoint: FirstCheckpoint::of(Start::Earliest),
             ready: VecDeque::new(),
             #[cfg(test)]
@@ -747,12 +776,8 @@ where
                     }
                     true
                 }
-                Phase::InTheHub(read) => {
-                    match read.next().await {
-                        Some(Ok(item)) => self.gives(Origin::Live, item),
-                        Some(Err(error)) => self.fails(error),
-                        None => self.phase = Phase::Over,
-                    }
+                Phase::InTheHub(_) => {
+                    self.goes_on_live().await;
                     continue;
                 }
                 Phase::NotBegun(files)
@@ -761,9 +786,28 @@ where
                     files.are_there().await;
                     true
                 }
+                Phase::LooksForItsPlace(look) => {
+                    look.goes_on(&mut self.later, self.times.answer).await
+                }
                 Phase::Over => false,
             };
             self.goes_on(has_answered);
+        }
+    }
+
+    /// The next item of the hub's read comes out, or the read looks for its place first. If the future is dropped, nothing is lost.
+    async fn goes_on_live(&mut self) {
+        if let Phase::InTheHub(read) = &mut self.phase {
+            read.comes_to_its_next_item().await;
+        }
+        self.may_have_lost_its_place();
+        let Phase::InTheHub(read) = &mut self.phase else {
+            return;
+        };
+        match read.next().await {
+            Some(Ok(item)) => self.gives(Origin::Live, item),
+            Some(Err(error)) => self.fails(error),
+            None => self.phase = Phase::Over,
         }
     }
 
@@ -839,6 +883,7 @@ where
             }
             Phase::NeedsTheHub { last, hub } => self.joins(last, hub.read, true),
             Phase::Forces { last, hub, listing } => self.decides_the_switch(last, hub, listing),
+            Phase::LooksForItsPlace(look) => self.goes_on_looking(has_answered, *look),
             // Neither comes here.
             hub @ Phase::InTheHub(_) => self.phase = hub,
             Phase::Over => {}
@@ -863,6 +908,9 @@ where
         );
         read.remembers_all(self.known);
         read.has_heard(&self.heard);
+        if let Some(left) = self.left_with {
+            read.may_come_back_from(left);
+        }
         read
     }
 
@@ -1025,6 +1073,7 @@ where
             (Origin::Live, Item::Events(events)) => {
                 if let Some(last) = events.events().last() {
                     self.last_sequence_number = Some(last.sequence_number());
+                    self.has_given_live = true;
                 }
                 self.ready
                     .push_back(Ok(JoinedItem::Events { origin, events }));
@@ -1038,6 +1087,7 @@ where
         let (last, missing) = self.goes_through(&events);
         let noted = last.map_or(Ok(()), |event| {
             self.last_sequence_number = Some(event.sequence_number());
+            self.has_given_live = false;
             #[cfg(test)]
             if self.has_no_memory_for_the_last_event {
                 return Err(ReadError::OutOfMemory.into());
@@ -1119,6 +1169,10 @@ where
                     ..
                 }
                 | LiveReadError::NotAsked {
+                    last_sequence_number,
+                    ..
+                }
+                | LiveReadError::AnotherEpoch {
                     last_sequence_number,
                     ..
                 } => *last_sequence_number = self.last_sequence_number,

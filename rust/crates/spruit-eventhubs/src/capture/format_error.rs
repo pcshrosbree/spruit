@@ -6,6 +6,7 @@ use super::error::{BlockError, DecodeError};
 use super::error_kind::CaptureErrorKind;
 use super::error_name::ErrorName;
 use super::limits::{self, CaptureLimitName};
+use crate::Timestamp;
 use crate::read_error::ReadError;
 
 /// A Capture file cannot be read, or not to its end. [`kind`](Self::kind) says why: the file is damaged, or it is sound but
@@ -25,6 +26,12 @@ struct Contents {
     in_record: Option<InRecord>,
     limit: Option<(CaptureLimitName, u64)>,
     sequence_number: Option<i64>,
+    /// Of an event that can't be used, if its time can be.
+    #[cfg_attr(
+        not(feature = "storage"),
+        expect(dead_code, reason = "only a read of files and hub compares it")
+    )]
+    enqueued_time: Option<Timestamp>,
     last_sequence_number: Option<i64>,
     new_start: Option<i64>,
     message: String,
@@ -87,6 +94,12 @@ impl CaptureFormatError {
         self.0.sequence_number
     }
 
+    /// Its enqueued time, if that can be used.
+    #[cfg(feature = "storage")]
+    pub(crate) fn enqueued_time(&self) -> Option<Timestamp> {
+        self.0.enqueued_time
+    }
+
     /// The sequence number of the last event that came out before the fault, or `None` if none did. It is the last one of the
     /// last block that the program has had.
     #[must_use]
@@ -99,7 +112,7 @@ impl CaptureFormatError {
         kind: CaptureErrorKind,
         block_offset: usize,
         place: usize,
-        sequence_number: i64,
+        (sequence_number, enqueued_time): (i64, Option<Timestamp>),
         message: String,
     ) -> Self {
         Self(Box::new(Contents {
@@ -112,6 +125,7 @@ impl CaptureFormatError {
             }),
             limit: None,
             sequence_number: Some(sequence_number),
+            enqueued_time,
             last_sequence_number: None,
             new_start: None,
             message,
@@ -266,6 +280,7 @@ fn judge(fault: &DecodeError, in_record: Option<(usize, u64)>, words: &impl Disp
         }),
         limit: exceeded,
         sequence_number: None,
+        enqueued_time: None,
         last_sequence_number: None,
         new_start: None,
         message: words.to_string(),

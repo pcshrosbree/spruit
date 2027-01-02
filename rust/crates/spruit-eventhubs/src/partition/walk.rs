@@ -19,6 +19,8 @@ use super::which_error::{Rank, Ranked};
 use super::{Gap, Item};
 use crate::ReadError;
 #[cfg(feature = "storage")]
+use crate::Timestamp;
+#[cfg(feature = "storage")]
 use crate::capture::limits::Limits;
 #[cfg(feature = "storage")]
 use crate::capture_file::FileInParts;
@@ -223,6 +225,15 @@ impl<'f> Walk<'f> {
     #[cfg(feature = "storage")]
     pub(crate) fn has_failed(&self) -> bool {
         self.steps.has_failed()
+    }
+
+    /// The number of the event that can't be used, and its time if that can be, while the read only looks for the place where a new one can start.
+    #[cfg(feature = "storage")]
+    pub(crate) fn unusable_event(&self) -> Option<(i64, Option<Timestamp>)> {
+        match self.steps.why_it_fails()? {
+            Cause::Event(error) => Some((error.sequence_number, error.enqueued_time)),
+            Cause::File(..) => None,
+        }
     }
 
     /// The rank of the error that is to come, while the read only looks for the place where a new one can start.

@@ -23,6 +23,7 @@ use super::search::{
 use super::sought::Sought;
 use super::which_error::{Rank, Ranked};
 use crate::ReadError;
+use crate::Timestamp;
 use crate::capture::limits::Limits;
 use crate::live::time_start::MetInTheFiles;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
@@ -454,6 +455,26 @@ impl StoredFiles {
                 let why = NoMoreBytes::goes_before(&mut waits, Rank::Memory);
                 why.map(NoMoreFiles::Request)
             }
+        }
+    }
+
+    /// For a live read that looks into the files, as soon as a part has come: a failure of the strategy or a lack of memory that its request has ended with. It ends the read, whatever the bytes of
+    /// that part show, since the reader knows of it before it makes events from them (decisions 0186, point 7, and 0200, point 3).
+    pub(super) fn take_what_ends_a_look(&mut self) -> Option<NotFetched> {
+        let part = match &mut self.stage {
+            Some(Stage::LooksUp(search)) => search.arrived(),
+            Some(Stage::Onwards(files)) => files.arrived(),
+            _ => None,
+        };
+        NoMoreBytes::goes_before(&mut part?.no_more, Rank::Other)
+    }
+
+    /// The number of the files' next event, if that can't be used, and its time if that can be. No more bytes are needed to know it.
+    pub(super) fn unusable_event(&self) -> Option<(i64, Option<Timestamp>)> {
+        if let Some(Stage::Onwards(files)) = &self.stage {
+            files.unusable_event()
+        } else {
+            None
         }
     }
 

@@ -1,8 +1,8 @@
 //! The events that a read knows of and hasn't given (ITEM-18, "The remembered event", decisions 0187, point 6, and 0191). If the stream goes past one of them, a gap
 //! item says so.
 //!
-//! There are eight at most: three from the start, one that a check has found, and two each of those that switches have brought and that the hub has only named. Each way
-//! stands for itself, so none pushes one of another out.
+//! There are ten at most: two from the start, and two each of those that the files have shown, that looks at the hub have found, that switches have brought and that the hub has only named.
+//! Each way stands for itself, so none pushes one of another out.
 //!
 //! What the hub names before the stream's first event isn't here yet: `live/names.rs` keeps it until then.
 
@@ -25,7 +25,7 @@ impl KnownEvent {
     }
 
     /// Whether this event is the known one. Another offset alone changes nothing.
-    pub(super) fn is(self, event: EventPosition) -> bool {
+    pub(crate) fn is(self, event: EventPosition) -> bool {
         match self {
             Self::Event(known) => known == event,
             Self::Number(number) => number == event.sequence_number,
@@ -88,6 +88,7 @@ impl LowestAndHighest {
 /// At a start at a time, the events from before that time that the reader has passed over and that lie behind the first event of the read. There is one of each source, and each
 /// counts by itself (decision 0193). What the files have shown says nothing of the hub, and stays if the hub disagrees.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[cfg(feature = "storage")]
 pub(crate) struct PassedOver {
     pub(crate) in_the_hub: Option<KnownEvent>,
     pub(crate) in_the_files: Option<KnownEvent>,
@@ -98,9 +99,12 @@ pub(crate) struct PassedOver {
 pub(crate) struct KnownEvents {
     /// The first event of the source in which the read did not begin.
     from_the_start: Option<KnownEvent>,
-    passed_over: PassedOver,
-    /// From the hub, by a check at the end of the files.
-    found: Option<KnownEvent>,
+    /// In the hub, in the search for a start at a time.
+    passed_over: Option<KnownEvent>,
+    /// In the same search, or as a live read has looked into them.
+    in_the_files: LowestAndHighest,
+    /// From the hub, by a check at the end of the files, or as the read left the hub.
+    found: LowestAndHighest,
     /// From the hub, at switches after a stall that the read gave up.
     brought: LowestAndHighest,
     /// The hub has only named them, as its newest or its oldest one.
@@ -123,24 +127,30 @@ impl KnownEvents {
 
     #[cfg(feature = "storage")]
     pub(crate) fn are_passed_over(&mut self, events: PassedOver) {
-        self.passed_over = events;
+        self.passed_over = events.in_the_hub;
+        if let Some(event) = events.in_the_files {
+            self.in_the_files.adds(event);
+        }
+    }
+
+    /// A live read has looked into the files, and they have this event.
+    #[cfg(feature = "storage")]
+    pub(crate) fn is_in_the_files(&mut self, event: KnownEvent) {
+        self.in_the_files.adds(event);
     }
 
     /// The hub disagrees with the files that the read is in. So nothing that it has shown counts.
     #[cfg(feature = "storage")]
     pub(super) fn forgets_the_hub(&mut self) {
         *self = Self {
-            passed_over: PassedOver {
-                in_the_hub: None,
-                ..self.passed_over
-            },
+            in_the_files: self.in_the_files,
             ..Self::default()
         };
     }
 
     #[cfg(feature = "storage")]
     pub(super) fn is_found(&mut self, event: KnownEvent) {
-        self.found = Some(event);
+        self.found.adds(event);
     }
 
     #[cfg(feature = "storage")]
@@ -157,14 +167,11 @@ impl KnownEvents {
     /// The stream goes on behind this number, and what is up to it needs no item, or has one.
     #[cfg(feature = "storage")]
     pub(super) fn goes_on_behind(&mut self, number: i64) {
-        for place in [
-            &mut self.from_the_start,
-            &mut self.passed_over.in_the_hub,
-            &mut self.passed_over.in_the_files,
-            &mut self.found,
-        ] {
+        for place in [&mut self.from_the_start, &mut self.passed_over] {
             place.take_if(|event| event.number() <= number);
         }
+        self.in_the_files.goes_on_behind(number);
+        self.found.goes_on_behind(number);
         self.brought.goes_on_behind(number);
         self.named.goes_on_behind(number);
     }
@@ -173,7 +180,7 @@ impl KnownEvents {
     /// the hub no longer has what was before it.
     #[cfg(feature = "storage")]
     pub(super) fn has_found_one(&self) -> bool {
-        self.found.is_some() || self.brought.lowest.is_some()
+        self.found.lowest.is_some() || self.brought.lowest.is_some()
     }
 
     /// Whether the hub has shown a later event, in a read that is in the files.
@@ -181,19 +188,19 @@ impl KnownEvents {
     pub(super) fn has_one_of_the_hub(&self) -> bool {
         self.has_found_one()
             || self.from_the_start.is_some()
-            || self.passed_over.in_the_hub.is_some()
+            || self.passed_over.is_some()
             || self.named.lowest.is_some()
     }
 
     /// The highest number of them all.
     #[cfg(feature = "storage")]
     pub(super) fn highest(&self) -> Option<i64> {
-        let several = self.brought.events().chain(self.named.events());
         // What the files have shown says nothing of the hub.
-        [self.from_the_start, self.passed_over.in_the_hub, self.found]
+        let several = [self.found, self.brought, self.named];
+        [self.from_the_start, self.passed_over]
             .into_iter()
             .flatten()
-            .chain(several)
+            .chain(several.into_iter().flat_map(LowestAndHighest::events))
             .map(KnownEvent::number)
             .max()
     }
@@ -201,15 +208,11 @@ impl KnownEvents {
     /// Whether one of them has a lower number than this.
     #[cfg(feature = "storage")]
     pub(super) fn has_one_before(&self, number: i64) -> bool {
-        let several = self.brought.events().chain(self.named.events());
-        let PassedOver {
-            in_the_hub,
-            in_the_files,
-        } = self.passed_over;
-        [self.from_the_start, in_the_hub, in_the_files, self.found]
+        let several = [self.in_the_files, self.found, self.brought, self.named];
+        [self.from_the_start, self.passed_over]
             .into_iter()
             .flatten()
-            .chain(several)
+            .chain(several.into_iter().flat_map(LowestAndHighest::events))
             .any(|known| known.number() < number)
     }
 
@@ -218,9 +221,11 @@ impl KnownEvents {
         let mut passed = Passed::default();
         for place in [
             &mut self.from_the_start,
-            &mut self.passed_over.in_the_hub,
-            &mut self.passed_over.in_the_files,
-            &mut self.found,
+            &mut self.passed_over,
+            &mut self.in_the_files.lowest,
+            &mut self.in_the_files.highest,
+            &mut self.found.lowest,
+            &mut self.found.highest,
             &mut self.brought.lowest,
             &mut self.brought.highest,
             &mut self.named.lowest,
@@ -235,8 +240,14 @@ impl KnownEvents {
                 passed.another = true;
             }
         }
-        self.brought.closes_up();
-        self.named.closes_up();
+        for several in [
+            &mut self.in_the_files,
+            &mut self.found,
+            &mut self.brought,
+            &mut self.named,
+        ] {
+            several.closes_up();
+        }
         passed
     }
 }

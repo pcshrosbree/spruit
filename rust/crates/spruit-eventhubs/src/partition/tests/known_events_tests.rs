@@ -274,6 +274,22 @@ fn what_is_behind_the_stream_makes_room() {
     assert_eq!(named, LowestAndHighest::default());
 }
 
+/// Several looks of a live read into the files can each show one, and so can several looks at the hub. If one pushed another out, the stream would go past that without a word.
+#[test]
+fn of_several_events_that_looks_have_shown_the_lowest_and_the_highest_stay() {
+    for goes_in in [KnownEvents::is_in_the_files, KnownEvents::is_found] {
+        for events in [[5, 7, 8], [8, 7, 5], [7, 5, 8]] {
+            let mut known = KnownEvents::default();
+            for number in events {
+                goes_in(&mut known, KnownEvent::Number(number));
+            }
+            assert_eq!(known.passes(at(6, 60)), LOWER, "{events:?}");
+            assert_eq!(known.passes(at(9, 90)), LOWER, "{events:?}");
+            assert_eq!(known.passes(at(10, 100)), NONE, "{events:?}");
+        }
+    }
+}
+
 /// Whichever way the read has come to know of it.
 #[test]
 fn the_highest_number_is_that_of_any_known_event() {

@@ -10,7 +10,7 @@ use tokio::time::Instant;
 
 use super::from_a_checkpoint::AskedForTheNewest;
 use super::{
-    Asked, JoinedItem, JoinedRead, JoinedReadError, Last, ModeChange, Origin, Phase, WhyLive,
+    Asked, JoinedItem, JoinedRead, JoinedReadError, Last, ModeChange, Origin, Phase, WhyElsewhere,
     copy_of,
 };
 use crate::capture::limits::Limits;
@@ -68,6 +68,20 @@ impl LaterFiles {
         Box::new(StoredFiles::not_begun(self.file_count(), self.limits))
     }
 
+    /// One of the files of this list, which still has to be searched for an event.
+    pub(super) fn search_of(&self, list: &KnownFiles<ListedEntry>) -> Box<StoredFiles> {
+        Box::new(StoredFiles::not_begun(list.files().len(), self.limits))
+    }
+
+    /// The read goes on in the files of this list.
+    pub(super) fn is_now(&mut self, list: KnownFiles<ListedEntry>) {
+        self.known = list;
+    }
+
+    pub(super) fn source(&self) -> &dyn FileSource {
+        self.source.as_ref()
+    }
+
     /// Where the files of the last list come from, and that list.
     pub(super) fn listed(&self) -> (&dyn FileSource, &[FileInTheList<ListedEntry>]) {
         (self.source.as_ref(), self.known.files())
@@ -85,6 +99,8 @@ pub(super) struct NewFiles {
     files: FetchedFiles,
     /// Whether an event has come out of them.
     has_come: bool,
+    /// The hub's first event had another epoch, in a switch that a gap item of these files has ended. It counts until they have brought an event: before that, they may still end the read.
+    another_epoch: Option<LiveReadError>,
 }
 
 impl NewFiles {
@@ -116,6 +132,11 @@ impl Listing {
 
     pub(super) fn has_ended(&self) -> bool {
         self.list.is_some()
+    }
+
+    /// What has come of it. `None` if it is still under way.
+    pub(super) fn ends(self) -> Option<Result<FileList, NotFetched>> {
+        self.list
     }
 
     pub(super) async fn is_there(&mut self) {
@@ -178,7 +199,7 @@ where
                 self.later.known.has_the_checkpoints_event(file);
             }
         }
-        self.rules = BehindTheFiles::new(waits, self.stands_to(number) != Ahead::No);
+        self.rules = BehindTheFiles::new(waits, self.stands_to(number));
         self.goes_on_behind(Box::new(last));
     }
 
@@ -277,6 +298,7 @@ where
             Box::new(NewFiles {
                 files,
                 has_come: false,
+                another_epoch: None,
             }),
             hub,
         );
@@ -284,8 +306,12 @@ where
 
     /// The files end the read while one of the hub is open. A question of that one can have failed before, and the two errors have their order (decision 0200).
     fn fails_beside(&mut self, hub: Option<Box<Asked<P>>>, error: impl Into<JoinedReadError>) {
-        let question = hub.and_then(|mut hub| hub.read.take_failed_question());
-        self.fails(first_of(error.into(), question.map(Into::into)));
+        let Some(mut hub) = hub else {
+            return self.fails(error);
+        };
+        let question = hub.read.take_failed_question();
+        let error = first_of(error.into(), question.map(Into::into));
+        self.fails_at_the_hub(&mut hub.read, error);
     }
 
     /// The last list had no new file with an event.
@@ -317,17 +343,20 @@ where
         match files.files.next(source, list) {
             FilesNext::AfterAPart => self.phase = Phase::ReadsNewFiles { files, hub },
             FilesNext::Give(item) => {
-                let question = hub.as_mut().and_then(|hub| hub.read.take_failed_question());
-                if let Some(question) = question {
-                    return self.fails_at_a_new_file(question, *files, item);
+                if let Some(hub) = &mut hub
+                    && let Some(question) = hub.read.take_failed_question()
+                {
+                    return self.fails_at_a_new_file(&mut hub.read, question, *files, item);
                 }
                 // An item for a break between two files has an event of the next one behind it, so it ends a switch too.
-                if let Some(hub) = hub.take_if(|hub| hub.read.is_deciding()) {
+                if let Some(mut hub) = hub.take_if(|hub| hub.read.is_deciding()) {
                     self.gives_up_the_switch(&hub.read);
+                    files.another_epoch = hub.read.take_another_epoch();
                 }
                 if let Item::Events(_) = &item {
                     // The files can go on by themselves, so the receiver isn't needed any more.
                     hub = None;
+                    files.another_epoch = None;
                     files.has_come = true;
                     let known = &mut self.later.known;
                     let file = files.files.last_event_in();
@@ -338,7 +367,10 @@ where
                 self.phase = Phase::ReadsNewFiles { files, hub };
                 self.gives(Origin::Files, item);
             }
-            FilesNext::Fail(why) => self.fails_beside(hub, why),
+            FilesNext::Fail(why) => match files.another_epoch.take() {
+                Some(sign) => self.fails(sign),
+                None => self.fails_beside(hub, why),
+            },
             FilesNext::End => {
                 let Some(last) = self.last_of_the_files.take() else {
                     debug_assert!(false, "it was put there before the first step");
@@ -358,13 +390,19 @@ where
 
     /// The hub was asked because of the switch, and that failure ends the read although the files go on (decision 0187, point 2). An event of theirs stays away. An item
     /// that is due comes out, and if they hold a number that doesn't rise, that goes before the failure (decision 0200, points 1 and 5).
-    fn fails_at_a_new_file(&mut self, question: LiveReadError, files: NewFiles, item: Item) {
+    fn fails_at_a_new_file(
+        &mut self,
+        hub: &mut LiveRead<P>,
+        question: LiveReadError,
+        files: NewFiles,
+        item: Item,
+    ) {
         let of_the_files = files.into_what_has_ended_it(&self.later);
         if let Item::Gap(_) = &item {
             self.gives(Origin::Files, item);
         }
         let error: JoinedReadError = first_of(question.into(), of_the_files.map(Into::into));
-        self.fails(error.after(self.last_sequence_number));
+        self.fails_at_the_hub(hub, error.after(self.last_sequence_number));
     }
 
     /// The hub has given nothing in the answer time, neither this event nor a later one. It can have had later ones and have removed them, so it is asked.
@@ -447,10 +485,13 @@ where
         match gap.map(|gap| (gap.reason, gap)) {
             // The gap item for another offset is the first thing that the read of the hub gives, behind the mode change.
             None | Some((GapReason::PositionUnproven, _)) => {
+                if self.ends_at_the_return(&mut hub) {
+                    return;
+                }
                 // Before the first event, the stream has not gone anywhere yet (ITEM-13).
                 if self.last_sequence_number.is_some() {
                     self.ready.push_back(Ok(JoinedItem::ModeChange(ModeChange {
-                        reason: WhyLive::CaughtUp,
+                        reason: WhyElsewhere::CaughtUp,
                         reference: last.event.position.sequence_number,
                     })));
                 }
@@ -461,8 +502,11 @@ where
                 hub.take_ready();
                 let events = match hub.take_ready() {
                     Some(Err(LiveReadError::PositionMismatch(events))) => events,
-                    // The strategy has panicked, or memory has run out. The item still comes.
+                    // The strategy has panicked, or memory has run out. The item still comes, but for another epoch, which says more.
                     Some(Err(error)) => {
+                        if let Some(sign) = hub.take_another_epoch() {
+                            return self.fails(sign);
+                        }
                         if self.disagrees.is_none() {
                             self.ready.push_back(Ok(JoinedItem::Gap(gap)));
                         }
@@ -497,13 +541,37 @@ where
             return self.fails(self.no_answer(None));
         };
         if needs_it || !is_only_a_failed_check(&error) {
-            return self.fails(error);
+            return self.fails_at_the_hub(&mut hub, error);
         }
         // The read would go on behind this one. So it hides no failure that ends the read (decisions 0187, point 11, and 0200, point 2).
         match hub.take_what_gave_way() {
-            Some(failure) => self.fails(failure),
+            Some(failure) => self.fails_at_the_hub(&mut hub, failure),
             None => self.has_checked(last, Checked::OutOfReach),
         }
+    }
+
+    /// The read ends while this read of the hub is in hand. If the hub's first event since the read left it has another epoch, that comes, whatever ends the read, also in a check that would have
+    /// left the read in the files. A number that doesn't rise gives way in such a check, since a new read can meet it again. The other epoch it can't: it has none to compare with.
+    pub(super) fn fails_at_the_hub(
+        &mut self,
+        hub: &mut LiveRead<P>,
+        error: impl Into<JoinedReadError>,
+    ) {
+        match hub.take_another_epoch() {
+            Some(sign) => self.fails(sign),
+            None => self.fails(error),
+        }
+    }
+
+    /// The read of the hub becomes the program's. If the hub's first event has another epoch than the one with which the read went to the files, the read is over, and this says so. What has
+    /// ended the hub's read, or waits there, gives way.
+    pub(super) fn ends_at_the_return(&mut self, hub: &mut LiveRead<P>) -> bool {
+        let error = hub.take_another_epoch();
+        let ends = error.is_some();
+        if let Some(error) = error {
+            self.fails(error);
+        }
+        ends
     }
 
     /// The read goes live at an event that both sources have. If they had disagreed, only what the hub says from here on counts (decision 0191, point 4).
@@ -557,6 +625,8 @@ fn is_only_a_failed_check(error: &LiveReadError) -> bool {
         | LiveReadError::PositionMismatch(_)
         | LiveReadError::MismatchWithoutOffset(_)
         | LiveReadError::HasGoneBack(_)
-        | LiveReadError::NotTheSame { .. } => false,
+        | LiveReadError::NotTheSame { .. }
+        // Only a read that the program has already ends with it.
+        | LiveReadError::AnotherEpoch { .. } => false,
     }
 }

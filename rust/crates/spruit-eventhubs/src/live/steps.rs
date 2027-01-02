@@ -167,6 +167,9 @@ pub(crate) struct LiveSteps {
     last_number: Option<i64>,
     /// If the stream goes past one of these without it, a gap item says so. What the hub names while this read is open isn't here: a jump over that means a lost place.
     known: KnownEvents,
+    /// The same from before the event with which the place was lost, until it is taken.
+    #[cfg(feature = "storage")]
+    known_before_the_loss: Option<KnownEvents>,
     /// After a break, until it is known where the read stands.
     awaited: Option<Awaited>,
     /// Nothing had come before the break, and the start is made again. The event of the checkpoint has to come back then as well.
@@ -222,6 +225,8 @@ impl LiveSteps {
             begins_behind,
             last_number: None,
             known: KnownEvents::default(),
+            #[cfg(feature = "storage")]
+            known_before_the_loss: None,
             awaited: None,
             starts_again: false,
             absence: Absence::Loses,
@@ -244,6 +249,23 @@ impl LiveSteps {
     #[cfg(feature = "storage")]
     pub(crate) fn remembers_all(&mut self, known: KnownEvents) {
         self.known = known;
+    }
+
+    /// The files have this event, as a look has shown.
+    #[cfg(feature = "storage")]
+    pub(crate) fn has_seen_in_the_files(&mut self, event: KnownEvent) {
+        self.known.is_in_the_files(event);
+    }
+
+    #[cfg(feature = "storage")]
+    pub(crate) fn known(&self) -> KnownEvents {
+        self.known
+    }
+
+    /// The events that the read knew of before the last one came, if the place was lost with that one.
+    #[cfg(feature = "storage")]
+    pub(crate) fn take_known_before_the_loss(&mut self) -> Option<KnownEvents> {
+        self.known_before_the_loss.take()
     }
 
     /// The number of the last event that has come, also if it couldn't be read.
@@ -364,8 +386,13 @@ impl LiveSteps {
             gap = before;
         }
         // An item for a break covers what is between its bounds, and none but `known-event-missing` another event under the number of the next one.
-        let is_covered = self.absence == Absence::IsCovered
-            || gap.is_some_and(|gap| gap.reason == GapReason::LivePositionMissing);
+        let has_lost_its_place =
+            gap.is_some_and(|gap| gap.reason == GapReason::LivePositionMissing);
+        let is_covered = self.absence == Absence::IsCovered || has_lost_its_place;
+        #[cfg(feature = "storage")]
+        {
+            self.known_before_the_loss = has_lost_its_place.then_some(self.known);
+        }
         let passed = self.known.passes(event.position);
         let passes_one = has_a_reference && (passed.another || passed.lower && !is_covered);
         let is_missing = passes_one || has_a_reference && named.has_another_than(event.position);

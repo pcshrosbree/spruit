@@ -213,7 +213,7 @@ proptest! {
     ) {
         let most_checks = listing_interval / check_interval + 1;
         let [listing_interval, check_interval, silence] = [listing_interval, check_interval, silence].map(Duration::from_secs);
-        let mut rules = BehindTheFiles::new(WaitTimes { listing_interval, check_interval, silence }, false);
+        let mut rules = BehindTheFiles::new(WaitTimes { listing_interval, check_interval, silence }, Ahead::No);
         let mut now = Instant::now();
         let mut checks = 0;
         let mut has_stalled = false;
@@ -256,7 +256,7 @@ proptest! {
     ) {
         let mut history = History { listing_interval, check_interval, silence, is_ahead, rows: Vec::new() };
         let [listing_interval, check_interval, silence] = [listing_interval, check_interval, silence].map(Duration::from_secs);
-        let mut rules = BehindTheFiles::new(WaitTimes { listing_interval, check_interval, silence }, is_ahead);
+        let mut rules = BehindTheFiles::new(WaitTimes { listing_interval, check_interval, silence }, if is_ahead { Ahead::Known } else { Ahead::No });
         let mut now = Instant::now();
         for chance in chances {
             let due = rules.due(now);

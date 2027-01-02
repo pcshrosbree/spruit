@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// Below `crates/spruit-eventhubs/src/`: what waits, sends, reads files or looks at a clock, and a few that only the tests use. Every other file counts as one with rules, so a
 /// new one is checked without a word here. Such a file can decide something too, and nobody looks at that here. So whoever adds a name keeps the rules in another file.
-const NOT_RULES: [&str; 50] = [
+const NOT_RULES: [&str; 52] = [
     "canonical_form.rs",
     "capture_file/file_events.rs",
     "credential_call.rs",
@@ -44,6 +44,7 @@ const NOT_RULES: [&str; 50] = [
     // The same for a search. What it wants next, each search decides in a file of its own.
     "partition/fetched_search.rs",
     "partition/joined_read.rs",
+    "partition/joined_read/at_a_lost_place/its_wait.rs",
     "partition/joined_read/at_a_number.rs",
     // It waits for the hub, a listing and a new file side by side.
     "partition/joined_read/at_a_stall.rs",
@@ -61,6 +62,7 @@ const NOT_RULES: [&str; 50] = [
     "storage/held_place.rs",
     "storage/lookup.rs",
     "storage/partition_files.rs",
+    "storage/progress.rs",
     "storage/shared_desk.rs",
     "storage/token_keeper.rs",
     "storage/token_run.rs",
@@ -70,7 +72,7 @@ const NOT_RULES: [&str; 50] = [
 
 /// These hold rules, and name just these words: they are told the time in the types of the clocks, or an answer in those of a library, or the word means something else
 /// there. They may not look at a clock.
-const MAY_NAME: [(&str, &[&str]); 19] = [
+const MAY_NAME: [(&str, &[&str]); 21] = [
     ("live/amqp/read.rs", &["Sender"]),
     ("live/amqp/write.rs", &["Sender"]),
     ("live/hub_receiver/renewal.rs", &["Instant", "since_1970"]),
@@ -79,6 +81,11 @@ const MAY_NAME: [(&str, &[&str]); 19] = [
     ("live/talk/event_link.rs", &["Instant", "Sender"]),
     ("live/talk/token_exchange.rs", &["Sender", "azure_core"]),
     ("partition/behind_the_files.rs", &["Instant"]),
+    ("partition/file_source.rs", &["Instant"]),
+    (
+        "partition/joined_read/at_a_lost_place.rs",
+        &["Instant", "Request"],
+    ),
     ("partition/shared_time.rs", &["Instant"]),
     ("read_error.rs", &["io"]),
     (

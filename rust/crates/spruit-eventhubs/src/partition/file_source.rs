@@ -4,6 +4,8 @@ use std::ops::Range;
 use std::pin::Pin;
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
 use super::which_error::{Rank, Ranked, first_of};
@@ -83,6 +85,9 @@ pub(crate) trait FileSource: Send {
 
     /// How long any request may take, with all its tries. `None` for no limit.
     fn limit_of_a_request(&self) -> Option<Duration>;
+
+    /// When a request last brought what it had asked for, or bytes of a file that no earlier try of it has brought (decision 0186, point 8). `None` if none has yet.
+    fn last_progress(&self) -> Option<Instant>;
 
     /// For an error. The list has no names, since it can have ten million files.
     fn name_of(&self, file: &FileOrder) -> String;

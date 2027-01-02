@@ -12,6 +12,8 @@ pub(super) mod bytes;
 mod convert_tests;
 mod cursor_tests;
 #[cfg(feature = "storage")]
+mod epoch_tests;
+#[cfg(feature = "storage")]
 mod first_checkpoint_tests;
 #[cfg(feature = "storage")]
 mod first_hub_read_tests;
@@ -36,6 +38,8 @@ mod limit_cases;
 pub(crate) mod live_case_tests;
 #[cfg(feature = "storage")]
 mod live_read_tests;
+#[cfg(feature = "storage")]
+mod lost_place_tests;
 #[cfg(feature = "storage")]
 pub(crate) mod messages;
 #[cfg(feature = "storage")]

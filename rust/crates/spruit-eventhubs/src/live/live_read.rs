@@ -15,8 +15,10 @@
 
 mod at_a_checkpoint;
 mod at_a_forced_switch;
+mod at_a_lost_place;
 mod at_a_number;
 mod at_an_offset;
+mod at_the_return;
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -52,9 +54,11 @@ use crate::retry::clock::passes;
 use crate::retry::run::SharedPanic;
 use crate::retry::steps::RequestEnd;
 pub(crate) use at_a_checkpoint::{FailedAt, FailedStart, HubAtTheCheckpoint, NextOfTheHub};
+pub(crate) use at_a_lost_place::LostPlace;
 use at_a_number::{FirstEvent, hears};
 use at_an_offset::not_reached;
 pub(crate) use at_an_offset::{FirstAtTheOffset, HubsWord, OffsetStart, OtherEvent};
+pub(crate) use at_the_return::WithEpoch;
 
 /// After so long with an open receiver at the right place, the connection counts as repaired, also if nothing new has come (decision 0110, point 3).
 const REPAIRED_AFTER: Duration = Duration::from_secs(30);
@@ -139,6 +143,17 @@ pub(crate) enum LiveReadError {
         awaited: EventPosition,
         found: EventPosition,
     },
+    /// The read had gone to the files, and the hub's first event as it came back has another epoch, or none. So the hub may have lost events meanwhile and given others their numbers.
+    /// It stands here until a notice in the stream takes its place.
+    #[error(
+        "the hub may have another history now than before the read went to the files: it left the hub with {left}, and has found {found}"
+    )]
+    AnotherEpoch {
+        left: WithEpoch,
+        found: WithEpoch,
+        /// Of the last event that came out.
+        last_sequence_number: Option<i64>,
+    },
 }
 
 impl Ranked for LiveReadError {
@@ -155,6 +170,8 @@ impl Ranked for LiveReadError {
                 Rank::Memory
             }
             Self::PlaceRefused { .. }
+            // A new read has no epoch to compare with, so it would never meet this again.
+            | Self::AnotherEpoch { .. }
             | Self::Message(LiveError::Event {
                 fault: LiveFault::SequenceNumberNotRising,
                 ..
@@ -411,6 +428,11 @@ pub(crate) struct LiveRead<P: HubPartition> {
     /// The hub's first event in a read from the earliest one or from a number, until it is taken.
     first: Option<Reference>,
     first_checkpoint: FirstCheckpoint,
+    /// Until the gap item for it is out.
+    lost: Option<Result<LostPlace, LiveError>>,
+    /// The event with which the program's read left the hub, until the hub's first event is compared with it.
+    left_with: Option<WithEpoch>,
+    another_epoch: Option<LiveReadError>,
     /// What follows from the last message and has not been given: three items, or two and an error, at most.
     ready: VecDeque<Result<Item, LiveReadError>>,
 }
@@ -508,6 +530,9 @@ where
             state,
             first: None,
             first_checkpoint: FirstCheckpoint::kept_elsewhere(),
+            lost: None,
+            left_with: None,
+            another_epoch: None,
             ready: VecDeque::new(),
         };
         if let Some(error) = lack {
@@ -550,14 +575,22 @@ where
         }
     }
 
-    /// The next item. It waits for as long as the hub has none. An error is the last thing that comes, and `None` follows.
+    /// Waits until the next item is there, or the read is over. The item stays in [`Self::ready`].
     ///
     /// If the future is dropped, nothing is lost, and the next call goes on where it was.
-    pub(crate) async fn next(&mut self) -> Option<Result<Item, LiveReadError>> {
+    pub(crate) async fn comes_to_its_next_item(&mut self) {
         self.silence_counts = true;
         while self.ready.is_empty() && !self.is_over() {
             self.goes_on().await;
         }
+    }
+
+    /// The next item. It waits for as long as the hub has none. An error is the last thing that comes, and `None` follows.
+    ///
+    /// If the future is dropped, nothing is lost, and the next call goes on where it was.
+    pub(crate) async fn next(&mut self) -> Option<Result<Item, LiveReadError>> {
+        self.comes_to_its_next_item().await;
+        self.lost = None;
         if let Some(Ok(item)) = self.ready.front()
             && let Err(error) = self.first_checkpoint.sees(item.events())
         {
@@ -1214,6 +1247,7 @@ where
             Some(why) => self.weighs(not_told(why, last_sequence_number), Some(error)),
             None => error,
         };
+        let error = self.another_epoch_in_hand().unwrap_or(error);
         if matches!(error.rank(), Rank::Strategy | Rank::Memory) && self.ready.is_empty() {
             self.ready
                 .extend(self.known_to_be_missing().map(|gap| Ok(Item::Gap(gap))));
@@ -1237,7 +1271,7 @@ where
     }
 
     /// A message can't be placed, or there is no memory for it. The gap item before that, if one is due, comes first.
-    fn cannot_use(&mut self, error: LiveError) -> Result<(), LiveReadError> {
+    fn cannot_use(&mut self, error: LiveError, message: &[u8]) -> Result<(), LiveReadError> {
         if let LiveError::Event {
             sequence_number,
             enqueued_time,
@@ -1259,8 +1293,10 @@ where
             }
             // A gap item that is due comes out also if the strategy panics.
             let told = self.has_answered();
+            let known = self.steps.known();
             let gap = self.steps.cannot_be_placed(sequence_number, enqueued_time);
             self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
+            self.puts_its_place_aside(gap.as_ref(), known, message);
             return Err(first_of(error.into(), told.err()));
         }
         Err(error.into())
@@ -1269,6 +1305,7 @@ where
     /// Works out what follows from a message.
     fn look_at(&mut self, message: Message) -> Result<(), LiveReadError> {
         self.catches_up();
+        self.compares_the_epoch(message.bytes())?;
         self.finds_the_offset(message.bytes())?;
         // Each event has memory of its own, since the program can keep it.
         let mut batch = EventBatch::new();
@@ -1285,7 +1322,7 @@ where
         };
         let reading = match self.reader.read(message.bytes(), state, &mut batch) {
             Ok(reading) => reading,
-            Err(error) => return self.cannot_use(error),
+            Err(error) => return self.cannot_use(error, message.bytes()),
         };
         let arrival = arrival_of(&reading, &batch)?;
         let position = arrival.position;
@@ -1303,6 +1340,7 @@ where
             self.silence.an_event_came();
         }
         self.ready.extend(outcome.gap.map(|gap| Ok(Item::Gap(gap))));
+        self.may_put_its_place_aside(outcome.gap.as_ref(), message.bytes());
         if matches!(outcome.then, Then::Give | Then::GiveInstead(_))
             && let Some(panic) = told.take()
         {
@@ -1333,13 +1371,7 @@ where
                 Item::Gap(gap)
             }
             Then::PassOver => {
-                if !has_been_opened_again {
-                    self.kept.last = Some(message);
-                    self.kept.named = None;
-                }
-                if !self.steps.looks_for_its_place() {
-                    self.tries.stands_still();
-                }
+                self.has_passed_over(message, has_been_opened_again);
                 return Ok(());
             }
             Then::NotRising | Then::Mismatch(_) | Then::NotTheSame(_) => {
@@ -1351,6 +1383,16 @@ where
             .extend(outcome.known_missing.map(|gap| Ok(Item::Gap(gap))));
         self.gives(item, position, outcome.jump, last_sequence_number);
         Ok(())
+    }
+
+    fn has_passed_over(&mut self, message: Message, has_been_opened_again: bool) {
+        if !has_been_opened_again {
+            self.kept.last = Some(message);
+            self.kept.named = None;
+        }
+        if !self.steps.looks_for_its_place() {
+            self.tries.stands_still();
+        }
     }
 
     /// At a start, or behind a jump, the item has to wait.

@@ -30,6 +30,7 @@ use super::held_place::HeldPlace;
 use super::list_page::{ListPage, WhichPage};
 use super::lookup::Lookup;
 use super::page_bounds::MOST_ENTRIES;
+use super::progress::Progress;
 use super::token_desk::{GoesOut, Need, Own};
 use super::token_keeper::TokenKeeper;
 use super::wire::{Fault, NoClient, Watch, Wire};
@@ -393,10 +394,11 @@ pub(crate) struct PartSender {
 }
 
 impl PartSender {
-    pub(crate) fn asking(container: Container, part: FilePart) -> Self {
+    /// `progress` hears of what comes.
+    pub(super) fn asking(container: Container, part: FilePart, progress: Progress) -> Self {
         Self {
             container,
-            arrived: Arrived::none_of(part.length),
+            arrived: Arrived::none_of(part.length, progress),
             part,
             attempt: Attempt::default(),
         }

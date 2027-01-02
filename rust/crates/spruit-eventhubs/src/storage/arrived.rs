@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::Unusable;
 use super::file_part::{FilePart, room};
+use super::progress::Progress;
 
 /// Outlives each try, since one that is given up is dropped where it waits, and none of its code runs after that. So nothing has to be put right at its end:
 /// whoever looks at the bytes next, the following try or the one who takes them, works out which of them count.
@@ -21,6 +22,10 @@ struct Bytes {
     this_try: u64,
     /// The whole part is there, and the answer with its last byte has ended.
     is_whole: bool,
+    /// How many the try that came furthest had. A later one can bring some of them again.
+    furthest: usize,
+    /// Hears of each byte that comes for the first time.
+    progress: Progress,
 }
 
 /// What one try asks for: the bytes of the part that do not count yet. It goes with the try, down to our own HTTP client.
@@ -41,13 +46,15 @@ impl fmt::Debug for Arrived {
 
 impl Arrived {
     /// None yet, of a part with so many.
-    pub(super) fn none_of(most: u64) -> Self {
+    pub(super) fn none_of(most: u64, progress: Progress) -> Self {
         Self(Arc::new(Mutex::new(Bytes {
             held: Vec::new(),
             most,
             before_this_try: 0,
             this_try: 0,
             is_whole: false,
+            furthest: 0,
+            progress,
         })))
     }
 
@@ -113,6 +120,10 @@ impl Missing {
                 .map_err(|_| Unusable::NoMemory)?;
         }
         bytes.held.extend_from_slice(piece);
+        if bytes.held.len() > bytes.furthest {
+            bytes.furthest = bytes.held.len();
+            bytes.progress.is_made();
+        }
         Ok(())
     }
 

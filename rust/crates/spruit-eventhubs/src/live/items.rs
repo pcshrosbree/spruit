@@ -9,6 +9,8 @@ use super::value::{Compound, Value};
 pub(super) struct Items<'m> {
     cursor: Cursor<'m>,
     left: u32,
+    /// The message ends before the size that it announces for them does.
+    is_cut_off: bool,
 }
 
 impl<'m> Items<'m> {
@@ -16,6 +18,15 @@ impl<'m> Items<'m> {
         Self {
             cursor: Cursor::new(compound.bytes, compound.position),
             left: compound.count,
+            is_cut_off: false,
+        }
+    }
+
+    /// Those of a broken message that are still there. Behind the last one comes an error.
+    pub(super) fn cut_off(compound: Compound<'m>) -> Self {
+        Self {
+            is_cut_off: true,
+            ..Self::new(compound)
         }
     }
 
@@ -24,6 +35,7 @@ impl<'m> Items<'m> {
         Self {
             cursor: Cursor::new(&[], 0),
             left: 0,
+            is_cut_off: false,
         }
     }
 
@@ -33,10 +45,12 @@ impl<'m> Items<'m> {
             self.left = left;
             return self.cursor.read().map(Some);
         }
-        if self.cursor.at_end() {
-            Ok(None)
-        } else {
+        if !self.cursor.at_end() {
             Err(MessageFault::BytesLeftOver.at(self.cursor.position()))
+        } else if self.is_cut_off {
+            Err(MessageFault::Truncated.at(self.cursor.position()))
+        } else {
+            Ok(None)
         }
     }
 
