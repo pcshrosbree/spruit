@@ -1,0 +1,20 @@
+{
+  "about": "The listing gives the second of three files the length 0, and storage answers with another version. So the file has changed, and a new read can start at 9. With no byte to ask for, nothing but this answer shows the change.",
+  "rules": ["ITEM-22", "ITEM-24"],
+  "wrong_reader": [
+    "Calls the file damaged, without a look at the version",
+    "Goes on with a gap item"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "empty-and-changed"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": 9,
+  "read": "files-only",
+  "start": "earliest",
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "100", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

@@ -19,7 +19,7 @@ import sys
 
 from make_cases import DOCUMENTED, FIVE, FOUR, INT64_MAX, INT64_MIN, OTHER_SYNC, SYNC
 from make_cases import block, entry, header, long, raw, stored, text
-from partition_starts import ARCHIVED, END_KEYS, RESUMES, Read, Unsettled, begins_again, is_start, named
+from partition_starts import ARCHIVED, END_KEYS, NO_LENGTH, RESUMES, Read, Unsettled, begins_again, is_start, named
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Each folder of cases, with what a case there asks: the read of one file, or of a partition's files.
@@ -61,7 +61,15 @@ BLOCK_DAMAGE = {
     "bad-union-index": "union-index-out-of-range",
 }
 # What can happen to a file between the listing and the first request for it, each with its error (ITEM-22).
-STORAGE_ERRORS = {"changed": "file-changed", "gone": "file-gone", "archived": ARCHIVED}
+STORAGE_ERRORS = {
+    "changed": "file-changed",
+    "gone": "file-gone",
+    "archived": ARCHIVED,
+    "empty": "truncated",
+    "empty-and-changed": "file-changed",
+    "empty-without-an-etag": NO_LENGTH,
+    "length-unknown": NO_LENGTH,
+}
 # The fields of the properties section (EVENT-10), each with the type of its value.
 FIELDS = {
     **dict.fromkeys(["message-id", "to", "subject", "reply-to", "correlation-id"], "string"),
@@ -417,7 +425,8 @@ def check_expected(data, case, files):
     gaps = [(kinds[:n].count("event"), line["gap"]) for n, line in enumerate(lines) if "gap" in line]
     wanted = gaps_due(events, placed, error)
     need(same(gaps, wanted), f"the gap items, each with the number of events before it, are {json.dumps(wanted)}")
-    of_storage = error in STORAGE_ERRORS.values()
+    given_by_storage = {one["file"] for one in case.get("storage", [])}
+    of_storage = error is not None and error == of_file and case["files"][first] in given_by_storage
     need(("failed_file" in case) == of_storage, "failed_file is there with an error of storage")
     need(not of_storage or case["failed_file"] == case["files"][first], "failed_file is the first file that fails")
     need(("new_start" in case) == (case["read"] != "file" and error is not None), "new_start is there with an error")
@@ -426,8 +435,8 @@ def check_expected(data, case, files):
         need(same(case["first_checkpoint"], wanted), f"first_checkpoint is {json.dumps(wanted)}")
     if "new_start" in case:
         failed = first if error == of_file else placed[len(given)][-1]
-        # An error of the archive tier names no new start: the file is sound (ITEM-22).
-        wanted = None if error == ARCHIVED else new_start_due(files, failed, given, failing)
+        # If somebody has to act, the error names no new start: the file can be sound (ITEM-22).
+        wanted = None if error in (ARCHIVED, NO_LENGTH) else new_start_due(files, failed, given, failing)
         if stopped_at is not None and given:
             last, fault = placed[len(given) - 1], placed[len(given)]
             if last[-1] != fault[-1] and begins_again(last, fault):

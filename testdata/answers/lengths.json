@@ -144,6 +144,14 @@
     "length": null
   },
   {
+    "name": "empty-by-the-listing-and-a-length-without-an-etag",
+    "description": "The answer has a length above 0, and nobody knows whether it is for the listed version.",
+    "listed": {"etag": "0x8D", "length": 0},
+    "headers": [["Content-Length", "508"]],
+    "result": "somebody-has-to-act",
+    "length": null
+  },
+  {
     "name": "empty-by-the-listing-and-a-weak-etag",
     "description": "A weak ETag counts as none, also if its text is the listed one.",
     "listed": {"etag": "0x8D", "length": 0},

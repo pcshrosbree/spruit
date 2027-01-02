@@ -151,6 +151,18 @@ fn each_fault_of_a_file_has_its_kind() {
             FilesError::unavailable(Unavailable::InArchiveTier),
             FailureKind::InArchiveTier,
         ),
+        (
+            FilesError::unavailable(Unavailable::WithoutEtag),
+            FailureKind::Damaged,
+        ),
+        (
+            FilesError::unavailable(Unavailable::Empty),
+            FailureKind::Damaged,
+        ),
+        (
+            FilesError::unavailable(Unavailable::LengthNotKnown),
+            FailureKind::SomebodyHasToAct,
+        ),
         (ReadError::OutOfMemory.into(), FailureKind::CannotGoOn),
     ] {
         assert_eq!(error.kind(), kind, "{error}");

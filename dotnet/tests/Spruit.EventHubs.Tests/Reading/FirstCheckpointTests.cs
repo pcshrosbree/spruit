@@ -64,9 +64,9 @@ public sealed class FirstCheckpointTests
             StoredPartition.AnswerTime
         );
 
-    /// <summary>The same cases as those of the files in memory, over storage.</summary>
+    /// <summary>The same cases as those of the files in memory, over storage, and those that only storage can play.</summary>
     [Theory]
-    [MemberData(nameof(PartitionCaseTests.Cases), MemberType = typeof(PartitionCaseTests))]
+    [MemberData(nameof(PartitionCaseTests.AllCases), MemberType = typeof(PartitionCaseTests))]
     public async Task Find_StoredFilesOfAPartitionCase_GivesItsCheckpointAndChangesNothing(string name)
     {
         string folder = Path.Combine(PartitionCaseTests.s_root, name);

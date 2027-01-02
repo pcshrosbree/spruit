@@ -14,8 +14,9 @@ EPOCH = datetime.datetime(1970, 1, 1)
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}([0-9]{4})?Z")
 POSITION = ("seq", "offset", "enqueued")
 ARCHIVED = "file-in-archive-tier"
+NO_LENGTH = "file-length-unknown"
 # Files with these errors end the read at every start that needs them. The first set counts first: a new read lists the files again.
-ENDS_THE_READ = ({"file-changed", "file-gone"}, {"unsupported-codec"})
+ENDS_THE_READ = ({"file-changed", "file-gone"}, {"unsupported-codec", NO_LENGTH})
 # An event with a lower number has to be later than the checkpoint's by more than this, in milliseconds, to show that the
 # files hold another history (decision 0097).
 ANOTHER_HISTORY = 10_000
@@ -137,6 +138,7 @@ class Read:
 
     def __init__(self, case, files, errors):
         self.names, self.start, self.errors = case["files"], case["start"], errors
+        self.of_storage = {one["file"] for one in case.get("storage", [])}
         self.blocks, self.files = files, []
         damage = case.get("damage", {})
         for n, blocks in enumerate(files):
@@ -170,8 +172,10 @@ class Read:
 
     def fail(self, error, file, event=None, again=None):
         """An error of a file. It names a number for a new start, if it can: `again`, or one behind the file (ITEM-22)."""
-        keys = {"new_start": None if error == ARCHIVED else self.new_start(file) if again is None else again}
-        if error.startswith("file-"):
+        keys = {
+            "new_start": None if error in (ARCHIVED, NO_LENGTH) else self.new_start(file) if again is None else again
+        }
+        if self.names[file] in self.of_storage:
             keys["failed_file"] = self.names[file]
         if event:
             keys["stopped_at"] = event[0]

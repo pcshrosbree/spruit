@@ -135,7 +135,8 @@ impl FilesError {
             Self::Unavailable(file) => match file.why {
                 Unavailable::Changed | Unavailable::Gone => FailureKind::ChangedOrGone,
                 Unavailable::InArchiveTier => FailureKind::InArchiveTier,
-                Unavailable::WithoutEtag => FailureKind::Damaged,
+                Unavailable::WithoutEtag | Unavailable::Empty => FailureKind::Damaged,
+                Unavailable::LengthNotKnown => FailureKind::SomebodyHasToAct,
             },
             Self::Read(ReadError::Capture(error)) => {
                 if error.kind() == CaptureErrorKind::LimitExceeded {
@@ -168,7 +169,10 @@ impl FilesError {
         match self {
             Self::Unavailable(file) => match file.why {
                 Unavailable::Changed | Unavailable::Gone => Group::ChangedOrGone,
-                Unavailable::InArchiveTier | Unavailable::WithoutEtag => Group::CannotBeRead,
+                Unavailable::InArchiveTier | Unavailable::WithoutEtag | Unavailable::Empty => {
+                    Group::CannotBeRead
+                }
+                Unavailable::LengthNotKnown => Group::Refused,
             },
             Self::Read(ReadError::Capture(error)) => match error.kind() {
                 CaptureErrorKind::UnexpectedSchema

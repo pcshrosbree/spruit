@@ -604,14 +604,78 @@ fn a_request_that_fails_in_the_first_step_ends_the_read() {
     assert!(matches!(read.next(&shelf, &list), FilesNext::End));
 }
 
-/// A listed file without an ETag is like a damaged one: a start can do without it where it could do without that, and the error says where a new read can start.
+/// A listed file without an ETag is like a damaged one, and so is one of 0 bytes: a start can do without it where it could do without that, and the error says where a new read can start.
 #[test]
-fn a_start_goes_past_a_listed_file_without_an_etag() {
-    let without_an_etag = |second| {
+fn a_start_goes_past_a_listed_file_that_cannot_be_read() {
+    goes_past(Unavailable::WithoutEtag, || {
+        NoMoreBytes::Unavailable(Unavailable::WithoutEtag)
+    });
+    goes_past(Unavailable::Empty, || {
+        NoMoreBytes::Unavailable(Unavailable::Empty)
+    });
+}
+
+/// Somebody has to act where nobody knows how long a file is. So no start does without the file if it can matter, and the error names no new one. But a search weighs the fault only when it
+/// knows that: it can find its event elsewhere first.
+#[test]
+fn a_file_of_unknown_length_ends_a_start_only_if_it_matters() {
+    let ruling_out = |second| {
         let shelf = three_files();
         shelf.rules_out(second, || {
-            NoMoreBytes::Unavailable(Unavailable::WithoutEtag)
+            NoMoreBytes::Unavailable(Unavailable::LengthNotKnown)
         });
+        shelf
+    };
+    let fails = |read: &mut StoredFiles, shelf: &Shelf, words: &str| {
+        let FilesNext::Fail(NoMoreFiles::File(FilesError::Unavailable(file))) =
+            next_of(read, shelf)
+        else {
+            panic!("{words}: the file's error");
+        };
+        assert_eq!(
+            (file.why, file.new_start),
+            (Unavailable::LengthNotKnown, None),
+            "{words}"
+        );
+    };
+    let Start::Resume(resume) = behind(4) else {
+        panic!("a checkpoint");
+    };
+    let past = Start::Resume(Resume {
+        past_unreadable: true,
+        ..resume
+    });
+    for (second, start) in [(30, Start::Newest), (20, past), (20, behind(4))] {
+        let words = format!("{start:?}");
+        let shelf = ruling_out(second);
+        fails(&mut StoredFiles::new(3, start, limits()), &shelf, &words);
+    }
+
+    // On the way back to a number, and on the way forward to an offset, the search meets the file before it finds the event.
+    let at_offset = Start::AtOffset {
+        offset: "9".to_owned(),
+        sequence_number: None,
+    };
+    for (start, numbers, comes_to_it) in [
+        (Start::AtNumber(2), &[2, 3][..], true),
+        (at_offset, &[9], false),
+    ] {
+        let words = format!("{start:?}");
+        let shelf = ruling_out(20);
+        let mut read = StoredFiles::new(3, start, limits());
+        for number in numbers {
+            assert_eq!(numbers_of(next_of(&mut read, &shelf)), [*number], "{words}");
+        }
+        if comes_to_it {
+            fails(&mut read, &shelf, &words);
+        }
+    }
+}
+
+fn goes_past(why: Unavailable, ruled_out: fn() -> NoMoreBytes) {
+    let ruling_out = |second| {
+        let shelf = three_files();
+        shelf.rules_out(second, ruled_out);
         shelf
     };
     let gap_of = |next| {
@@ -621,7 +685,7 @@ fn a_start_goes_past_a_listed_file_without_an_etag() {
         gap.reason
     };
     // The last event can be in it.
-    let shelf = without_an_etag(30);
+    let shelf = ruling_out(30);
     let mut read = StoredFiles::new(3, Start::Newest, limits());
     assert_eq!(
         gap_of(next_of(&mut read, &shelf)),
@@ -630,7 +694,7 @@ fn a_start_goes_past_a_listed_file_without_an_etag() {
     assert!(matches!(next_of(&mut read, &shelf), FilesNext::End));
 
     // So can the checkpoint's. The program has chosen to go past files that can't be read.
-    let shelf = without_an_etag(20);
+    let shelf = ruling_out(20);
     let Start::Resume(resume) = behind(4) else {
         panic!("a checkpoint");
     };
@@ -647,17 +711,14 @@ fn a_start_goes_past_a_listed_file_without_an_etag() {
 
     // Without that choice, and wherever the read comes to the file.
     for start in [behind(4), behind(3)] {
-        let shelf = without_an_etag(20);
+        let shelf = ruling_out(20);
         let mut read = StoredFiles::new(3, start, limits());
         let FilesNext::Fail(NoMoreFiles::File(FilesError::Unavailable(file))) =
             next_of(&mut read, &shelf)
         else {
             panic!("the file's error");
         };
-        assert_eq!(
-            (file.why, file.new_start),
-            (Unavailable::WithoutEtag, Some(9))
-        );
+        assert_eq!((file.why, file.new_start), (why, Some(9)));
         assert!(!shelf.fetched().contains(&"20.avro".to_owned()));
     }
 }
