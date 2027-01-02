@@ -16,7 +16,7 @@ mode changes and gap items, the case's format says what may differ.
 | `partition-lists/failed-blocks.jsonl` | not yet | all |
 | `live/`: each message by itself | all | all |
 | `live/`: whole streams that need the hub alone | all | all |
-| `live/`: whole streams of the cases marked `files-first` | all, but not two in which both sources hold the event at the start's offset | those that start at the earliest event, at or after a sequence number or an offset, at a time, at the newest event, or from the event of a checkpoint, but not the eleven in which a live read looks into the files |
+| `live/`: whole streams of the cases marked `files-first` | all, but not two in which both sources hold the event at the start's offset | those that start at the earliest event, at or after a sequence number or an offset, at a time, at the newest event, or from the event of a checkpoint, but not four in which a live read looks into the files |
 | `live/`: the other whole streams | three of those marked `live-first`, with a read that takes the files first | not yet |
 | `message-limits/`, `pairs/` | all | all |
 | `names/` | all, but not `warnings.json` | all, but not `warnings.json` |

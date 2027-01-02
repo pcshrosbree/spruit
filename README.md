@@ -62,7 +62,7 @@ Standard. The receiver's speed varied widely in tuning, so neither figure is a p
 ## What is planned
 
 - A public per-partition hybrid reader that will move between the files and the live hub as often as
-  it needs to. Both libraries have a first version inside. So far, only .NET's can go back to the files. At each seam (a switch between the two) it checks continuity,
+  it needs to. Both libraries have a first version inside. Both can go back to the files, .NET's in more cases than Rust's. At each seam (a switch between the two) it checks continuity,
   and reports a possible gap if it goes on without having established it.
 - Starting anywhere: the oldest event, only new events, a time, a sequence number, an offset or a checkpoint. The first versions
   inside both libraries can already do all of these.
