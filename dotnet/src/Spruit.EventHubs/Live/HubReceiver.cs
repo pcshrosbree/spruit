@@ -112,7 +112,7 @@ internal sealed class HubReceiver : IHubReceiver
             return ending;
         }
         _receiving = _seat.Receives();
-        _receiving.HasToEnd.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(EndWithoutMemory);
+        _receiving.HasToEnd.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(EndWithoutMemoryForTheToken);
         lock (_gate)
         {
             // From now on, an ending is one of the reading. One that has come just now still belongs to the opening.
@@ -368,6 +368,9 @@ internal sealed class HubReceiver : IHubReceiver
     }
 
     private void EndWithoutMemory() => End(HubEndingKind.ConnectionLacksMemory);
+
+    /// <summary>The token was being renewed. What has come before that still goes to the caller.</summary>
+    private void EndWithoutMemoryForTheToken() => End(HubEndingKind.TokenLacksMemory);
 
     /// <summary>Something has thrown here. If the link or the connection is over, that is the reason, and otherwise the failure is one of this side.</summary>
     private void EndBy(Exception failure)

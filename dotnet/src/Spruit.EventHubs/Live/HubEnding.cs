@@ -46,6 +46,11 @@ internal enum HubEndingKind
     /// </summary>
     ConnectionLacksMemory,
 
+    /// <summary>
+    /// Memory ran out as a token was fetched or handed to the hub, for an opening or for a receiver that is open. No other try helps with that: the read ends with the lack of memory (decision 0132, point 7).
+    /// </summary>
+    TokenLacksMemory,
+
     /// <summary>The hub closed the link or the connection and gave no error.</summary>
     ClosedWithoutError,
 

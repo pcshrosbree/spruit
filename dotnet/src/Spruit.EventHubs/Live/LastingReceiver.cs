@@ -284,7 +284,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             }
             else if (delivery.Ending is { } ending)
             {
-                over = HearEnd(ending);
+                over = HearEndOrThrow(ending);
             }
             else if (reply is not null)
             {
@@ -452,13 +452,20 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     }
 
     /// <summary>What the opening has brought.</summary>
+    /// <exception cref="OutOfMemoryException">There was not enough memory for the token.</exception>
     private LastingDelivery? Take(HubOpening came)
     {
         if (came.Receiver is not { } receiver)
         {
             HubEnding ending = came.Ending ?? new HubEnding(HubEndingKind.Other, HubStep.OpeningLink);
             NoteWhatWorked(ending);
-            return HearEnd(ending);
+            if (came.Thrown is { } thrown)
+            {
+                // No try went out. So the strategy hears of this opening only once the caller closes this.
+                _lastEnding = ending;
+                return new LastingDelivery(LiveFailure.Of(ending, thrown));
+            }
+            return HearEndOrThrow(ending);
         }
         access.Worked.TokenCame();
         access.Worked.NameWasFound();
@@ -527,7 +534,7 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
         }
         if (delivery.Ending is { } ending)
         {
-            return HearEnd(ending);
+            return HearEndOrThrow(ending);
         }
         if (stop.IsCancellationRequested && reply is null)
         {
@@ -776,6 +783,24 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
                 ? LiveFailure.Of(new PlaceLost(known, Found: null))
                 : LiveFailure.Of(ending)
         );
+    }
+
+    /// <summary>The same for what the connector or the receiver says. If memory ran out for a token, that ends the read, and there is no other try (decision 0132, point 7).</summary>
+    /// <exception cref="OutOfMemoryException">There was not enough memory for a token.</exception>
+    private LastingDelivery? HearEndOrThrow(HubEnding ending)
+    {
+        if (ending.Kind is not HubEndingKind.TokenLacksMemory)
+        {
+            return HearEnd(ending);
+        }
+        if (ending.Connection is not null)
+        {
+            // If the opening still waits for its outcome, it has failed (decision 0148, point 1). Without a connection, no try went out. The strategy hears which of the two once the caller closes this.
+            _tries.Failed(RetryFailure.BrokenOff);
+        }
+#pragma warning disable CA2201, MA0012 // As in every other read (decisions 0043 and 0074). The runtime's own has ended the opening or the receiver, which hand on values alone.
+        throw new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
     }
 
     /// <summary>

@@ -1971,6 +1971,117 @@ public sealed class NewFilesTests
         );
     }
 
+    /// <summary>
+    /// A switch waits for the hub. While the files are listed once more, memory runs out as the receiver's token is renewed, and a new file comes, in which the read would go on. What that file shows or needs goes first:
+    /// a gap item that is due, a number that doesn't rise, and what the strategy for storage has thrown, unless that is a lack of memory too (decision 0200, points 1, 2 and 5).
+    /// </summary>
+    [Theory]
+    [InlineData("3", null, "no memory")]
+    [InlineData("4", null, "a gap, no memory")]
+    [InlineData("3 1", null, "the number")]
+    [InlineData("4 1", null, "a gap, the number")]
+    [InlineData("3", "a mistake", "the strategy")]
+    [InlineData("4", "a mistake", "a gap, the strategy")]
+    [InlineData("3 1", "a mistake", "the number")]
+    [InlineData("4 1", "a mistake", "a gap, the number")]
+    [InlineData("3", "no memory", "no memory")]
+    public async Task ReadAsync_MemoryRunsOutForATokenWhileASwitchListsTheFiles_TheNewFileGoesFirst(
+        string sketch,
+        string? thrown,
+        string stream
+    )
+    {
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+        Exception? mistake = thrown switch
+        {
+            null => null,
+            "no memory" => new OutOfMemoryException(),
+            _ => new InvalidOperationException("the program's mistake"),
+        };
+#pragma warning restore CA2201, MA0012
+        HubStandIn then = EmptyHub(Held(2));
+        using Stage stage = new(["1 2"], HubWith(Held(1)), HubWith(Held(5)), then)
+        {
+            MayLook = true,
+            Mistake = mistake,
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            while (then.OpenCalls == 0)
+            {
+                await stage.PassAsync(asked, s_step);
+            }
+            await SwitchRestsAsync(stage, then, asked);
+            bool hasCome = false;
+            stage.AtListing = () =>
+            {
+                if (!hasCome)
+                {
+                    hasCome = true;
+                    stage.Comes(1, sketch);
+                    then.Partition().EndReceivers(HubEndingKind.TokenLacksMemory);
+                }
+                return null;
+            };
+            for (int steps = 0; !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(60, "the files are never listed");
+                await SwitchCaseTests.PassAtSwitchAsync(then, stage.Clock, () => asked.IsCompleted, s_step);
+            }
+
+            hasCome.ShouldBeTrue();
+            if (stream.StartsWith("a gap", StringComparison.Ordinal))
+            {
+                (await asked).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+                stage.Reader.Gap.ShouldBe(new Gap(GapReason.FilesContinuityUnproven, Position(2), Position(4)));
+            }
+            else
+            {
+                // Nothing comes in front of the error.
+                await Should.ThrowAsync<Exception>(() => asked);
+            }
+            if (stream.EndsWith("the number", StringComparison.Ordinal))
+            {
+                await ShouldEndAtOneAsync(stage.Reader);
+            }
+            else if (stream.EndsWith("the strategy", StringComparison.Ordinal))
+            {
+                (await ShouldThrowAsync<InvalidOperationException>(stage.Reader)).ShouldBeSameAs(mistake);
+            }
+            else
+            {
+                await ShouldThrowAsync<OutOfMemoryException>(stage.Reader);
+            }
+            stage.Reader.Failure.ShouldBeNull();
+        });
+    }
+
+    /// <summary>The same, and a question has failed too. That the strategy has thrown there goes before the lack of memory, behind the new file's gap item.</summary>
+    [Fact]
+    public Task ReadAsync_MemoryRunsOutForATokenBesideTheQuestionOfASwitch_EndsWithTheQuestion()
+    {
+        RangeReply reply = SilenceTests.EndsTheRead("the strategy throws");
+        return FailAtASwitchAsync(
+            "4",
+            reply,
+            comesFirst: false,
+            static (_, hub) =>
+            {
+                hub.Partition().EndReceivers(HubEndingKind.TokenLacksMemory);
+                return null;
+            },
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+                stage.Reader.Gap.ShouldBe(new Gap(GapReason.FilesContinuityUnproven, Position(2), Position(4)));
+                (await ShouldFailAsync(stage.Reader)).Hub.ShouldNotBeNull().Question.ShouldBe(reply.Failure);
+            }
+        );
+    }
+
     /// <summary>The program has had 2, and event 1 behind a good one ends the read.</summary>
     private static async Task ShouldEndAtOneAsync(PartitionReader reader)
     {

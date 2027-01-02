@@ -72,7 +72,7 @@ internal sealed class HubConnector : IHubConnector
             ending = opening.EndingOf(failure);
         }
         opening.Close();
-        return new HubOpening(ending);
+        return new HubOpening(ending, opening.Thrown);
     }
 
     /// <summary>One opening, and all that it has opened by now.</summary>
@@ -85,8 +85,14 @@ internal sealed class HubConnector : IHubConnector
         private Task<HubConnectionOpening>? _greeting;
         private HubConnection? _connection;
 
+        /// <summary>A token is being fetched or handed over. A lack of memory there ends the read, and is no connection that broke.</summary>
+        private bool _isAtTheToken;
+
         /// <summary>The receiver. Null until all before it is there.</summary>
         public HubReceiver? Receiver { get; private set; }
+
+        /// <inheritdoc cref="HubOpening.Thrown"/>
+        public RequestEnd? Thrown { get; private set; }
 
         /// <summary>The token comes first: a hub does not keep a connection for long on which nobody signs in.</summary>
         /// <returns>Why there is no open receiver. Null if there is one.</returns>
@@ -101,26 +107,32 @@ internal sealed class HubConnector : IHubConnector
                 connector._clock
             );
             HubTokenUse use = new();
+            _isAtTheToken = true;
             TokenFetch fetch = await _signIn.EnsureAsync(use, left: null, stop).ConfigureAwait(false);
             if (!fetch.IsThere)
             {
+                // The fetch has settled already what counts if the caller gives up in the same moment.
+                Thrown = fetch.End is { Reason: RequestEndReason.StrategyThrew } end ? end : null;
                 return Ending(
-                    fetch.LacksMemory ? HubEndingKind.ConnectionLacksMemory
-                    : stop.IsCancellationRequested ? HubEndingKind.GivenUp
+                    fetch.LacksMemory ? HubEndingKind.TokenLacksMemory
+                    : Thrown is null && stop.IsCancellationRequested ? HubEndingKind.GivenUp
                     : HubEndingKind.NoToken
                 );
             }
+            _isAtTheToken = false;
             if (await ConnectAsync(stop).ConfigureAwait(false) is { } none)
             {
                 return none;
             }
             HubConnection connection = _connection!; // Without an ending, there is one.
             HubSeat seat = _signIn.On(connection, new HubTokenLink(connection, request.Namespace));
+            _isAtTheToken = true;
             HubTokenResult result = await seat.SignInAsync(use, this, stop).ConfigureAwait(false);
             if (!result.IsTaken)
             {
-                return result.Ending ?? Ending(HubEndingKind.ConnectionLacksMemory);
+                return result.Ending ?? Ending(HubEndingKind.TokenLacksMemory);
             }
+            _isAtTheToken = false;
             _step = HubStep.OpeningLink;
             Receiver = new HubReceiver(connection, _signIn, seat, source, request.Limits, request.Epoch);
             return await Receiver.OpenAsync(stop).ConfigureAwait(false);
@@ -149,7 +161,11 @@ internal sealed class HubConnector : IHubConnector
 
         /// <summary>What an exception means.</summary>
         public HubEnding EndingOf(Exception failure) =>
-            Ending(LackOfMemory.IsIn(failure) ? HubEndingKind.ConnectionLacksMemory : HubEndingKind.Other);
+            Ending(
+                !LackOfMemory.IsIn(failure) ? HubEndingKind.Other
+                : _isAtTheToken ? HubEndingKind.TokenLacksMemory
+                : HubEndingKind.ConnectionLacksMemory
+            );
 
         /// <summary>
         /// Closes what has been opened. If memory was lacking just as a wait began, the step that it was for can go on. What comes of it is closed then.
