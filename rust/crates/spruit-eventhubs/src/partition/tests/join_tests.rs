@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::time;
 
+use super::checkpoint_tests::has_a_checkpoint_behind_each_event;
 use super::joined_number_tests::{another_without_an_offset, without_a_time};
 use super::made_files::FileMaker;
 use super::shelf::Shelf;
@@ -328,6 +329,11 @@ fn goes_on_with(
                     });
                     lines.push(line);
                 }
+                has_a_checkpoint_behind_each_event(
+                    events,
+                    Some(&case.events),
+                    origin == Origin::Live,
+                );
                 hub.sees_an_event_come_out();
             }
             Some(Err(error)) => {

@@ -9,6 +9,8 @@ mod begun;
 pub(crate) mod behind_the_files;
 mod by_steps;
 #[cfg(feature = "storage")]
+pub(crate) mod checkpoint;
+#[cfg(feature = "storage")]
 pub(crate) mod fetched_files;
 #[cfg(feature = "storage")]
 mod fetched_search;

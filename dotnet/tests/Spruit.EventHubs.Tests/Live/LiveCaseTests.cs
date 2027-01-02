@@ -309,11 +309,7 @@ public sealed class LiveCaseTests
             reader.Close();
         }
 
-        lines.Count.ShouldBe(expected.Length, string.Join('\n', lines));
-        foreach ((JsonNode line, string wanted) in lines.Zip(expected))
-        {
-            JsonNode.DeepEquals(line, JsonNode.Parse(wanted)).ShouldBeTrue($"{line.ToJsonString()}\n{wanted}");
-        }
+        SwitchCaseTests.ShouldBe(lines, folder);
         CheckFailure(reader.Failure, question, lines);
     }
 
@@ -411,7 +407,7 @@ public sealed class LiveCaseTests
                 {
                     case PartitionItem.Events:
                         reader.Events.ShouldNotBeEmpty();
-                        lines.AddRange(reader.Events.Select(one => Written(one, includeOffset)));
+                        lines.AddRange(CheckpointLines.Of(reader.Events, one => Written(one, includeOffset)));
                         break;
                     case PartitionItem.Gap:
                         lines.Add(Written(reader.Gap));

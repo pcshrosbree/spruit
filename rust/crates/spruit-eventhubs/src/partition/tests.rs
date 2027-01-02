@@ -9,6 +9,8 @@ mod at_the_end_tests;
 #[cfg(feature = "storage")]
 mod behind_the_files_random_tests;
 #[cfg(feature = "storage")]
+pub(crate) mod checkpoint_tests;
+#[cfg(feature = "storage")]
 mod fetched_files_tests;
 #[cfg(feature = "storage")]
 mod join_tests;

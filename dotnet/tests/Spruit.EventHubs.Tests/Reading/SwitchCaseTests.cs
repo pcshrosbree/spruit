@@ -176,6 +176,7 @@ public sealed class SwitchCaseTests
         });
 
         lines.Count.ShouldBe(expected.Count, string.Join('\n', lines));
+        CheckpointLines.TakeOff(lines, [.. expected.Select(static line => line.ToJsonString())], folder);
         lines.Zip(expected).ShouldAllBe(static pair => JsonNode.DeepEquals(pair.First, pair.Second));
     }
 
@@ -282,7 +283,7 @@ public sealed class SwitchCaseTests
     internal static IEnumerable<JsonNode> LinesOf(PartitionReader reader, PartitionItem item, bool includeOffset) =>
         item switch
         {
-            PartitionItem.Events => reader.Events.Select(one =>
+            PartitionItem.Events => CheckpointLines.Of(reader.Events, one =>
                 LiveCaseTests.Written(one, includeOffset, reader.Origin is ReadOrigin.Files ? "files" : "live")
             ),
             PartitionItem.Gap => [LiveCaseTests.Written(reader.Gap)],
@@ -308,7 +309,7 @@ public sealed class SwitchCaseTests
             },
         };
 
-    /// <summary>The lines have to be those of the case, one by one.</summary>
+    /// <summary>The lines have to be those of the case, one by one, and so does the checkpoint after each event.</summary>
     internal static void ShouldBe(List<JsonNode> lines, string folder, Func<string, string>? asHere = null)
     {
         string[] expected =
@@ -316,6 +317,7 @@ public sealed class SwitchCaseTests
             .. File.ReadAllLines(Path.Combine(folder, "expected.jsonl")).Select(line => asHere?.Invoke(line) ?? line),
         ];
         lines.Count.ShouldBe(expected.Length, string.Join('\n', lines));
+        CheckpointLines.TakeOff(lines, expected, folder);
         foreach ((JsonNode line, string wanted) in lines.Zip(expected))
         {
             JsonNode.DeepEquals(line, JsonNode.Parse(wanted)).ShouldBeTrue($"{line.ToJsonString()}\n{wanted}");
