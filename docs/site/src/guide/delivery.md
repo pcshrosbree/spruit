@@ -58,6 +58,7 @@ The calls for this aren't built yet. The design shows [a handler and a loop](../
 | Between two Capture files | Yes, if the read has an event on each side and the number rises by more than one. It can be a false alarm, since a hub can skip numbers |
 | Before the place where a first read starts | No. But if you ask for a sequence number that is older than all that is left, there is a gap item, or the read ends with an error |
 | Behind the last file, in a read of files only that waits for more | Only if it may ask the hub, and the hub names a later event |
+| Behind the last file, in a read of files and hub | Normally, with a gap item, if no file brings an event for a set time and the hub names a later event that it no longer gives ([decision 0192](../../../decisions/0192-the-reader-asks-the-hub-if-a-check-brings-nothing.md)). If the hub gives neither a useful answer nor a later event, nothing says so |
 | Behind the last file, in a read that ends when it has caught up | No. It ends normally, also if Capture has stopped |
 | Inside a file | A jump in the numbers alone gives no gap item. But Spruit normally tells you if it passes over an event that it remembers from the hub |
 | Between two live events | At a jump in the numbers, Spruit normally asks the hub. If the hub has lost the reader's place, there is a gap item, unless the read goes on from that place in the files. If no answer helps, there is a gap item, and the read goes on live |
