@@ -1,0 +1,44 @@
+{
+  "about": "The read starts at a time. The files hold 9 from an older history, and then 5 and 10, both from that time on. The 9 is too old to count: it is 10.1 seconds older than 5, the first event of the read. The hub holds 4, 8 and 10, and has lost what lies between 4 and 8. Its receiver begins a little early, with 8, which is from a millisecond before the time. So the reader has met 8, and passes over it at the start. The hub still holds 4, so no gap item comes before 5. The files go from 5 to 10, and a gap item tells of 8.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Keeps only the event with the greatest number of both sources, which is the old 9, and goes from 5 to 10 without a word",
+    "Begins with event 8, although it is from before the time"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:15.000Z"
+  },
+  "first_checkpoint": {
+    "at_event": {
+      "seq": 5,
+      "offset": "4656",
+      "enqueued": "2026-12-17T09:00:15.100Z"
+    }
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro"
+  ],
+  "hub": {
+    "holds": [
+      4,
+      10
+    ],
+    "last_given": 10,
+    "lacks": [
+      5,
+      9
+    ],
+    "begins_early": 8
+  },
+  "steps": [],
+  "lines_at_rest": [
+    4
+  ]
+}

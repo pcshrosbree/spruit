@@ -1,0 +1,37 @@
+{
+  "about": "The read starts at a time. The files hold 5 and 10 from before that time, and then 7, the first one from it on. So they begin again with 7. Both earlier ones are more than ten seconds older than the first event of the read. The new history had an event 4 from that time on, and the hub has removed it. Its oldest event is now another event 5. The numbers in front of the place where the files begin again don't say where the new history begins. So the reader asks the hub, and that holds nothing in front of its event 5. A gap item says that events may be missing, from 0 on.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Goes by the files' event 5, and ends with position-mismatch",
+    "Goes by the hub's oldest number, and gives event 5 without a gap item",
+    "Goes by the number after the files' event 5, and gives event 5 without a gap item",
+    "Begins with event 7 from the files"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "first_checkpoint": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro"
+  ],
+  "hub": {
+    "holds": [
+      5,
+      7
+    ],
+    "last_given": 7
+  },
+  "steps": [],
+  "lines_at_rest": [
+    4
+  ]
+}

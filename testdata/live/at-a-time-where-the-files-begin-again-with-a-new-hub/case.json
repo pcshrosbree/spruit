@@ -1,0 +1,40 @@
+{
+  "about": "The read starts at a time. The files hold 10 from before that time, and then 2, the first one from it on. So they begin again with 2, as if the hub had been deleted and made again. Event 10 is more than ten seconds older than the first event of the read. The hub holds 0 to 2, all from that time on. Nothing can lie in front of event 0. So the read begins with it, without a further question and without a gap item.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Gives a gap item before event 0, since the files begin again",
+    "Begins with event 2 from the files",
+    "Ends with position-mismatch, since 0 is lower than 10 and much later"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "first_checkpoint": {
+    "at_event": {
+      "seq": 0,
+      "offset": "4096",
+      "enqueued": "2026-12-17T09:00:17.000Z"
+    }
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro"
+  ],
+  "hub": {
+    "holds": [
+      0,
+      2
+    ],
+    "last_given": 2
+  },
+  "steps": [],
+  "lines_at_rest": [
+    3
+  ]
+}

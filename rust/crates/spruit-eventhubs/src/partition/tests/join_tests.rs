@@ -146,13 +146,29 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 36] = [
+const LEFT_OUT: [(&str, &str); 47] = [
     (
         "at-a-time-ahead-and-the-hub-has-another-newest-event",
         START,
     ),
     ("at-a-time-ahead-when-the-hub-ends-before-the-files", START),
+    (
+        "at-a-time-and-an-event-from-before-the-files-begin-again",
+        START,
+    ),
+    (
+        "at-a-time-and-an-old-event-in-the-files-hides-none-of-the-hub",
+        START,
+    ),
     ("at-a-time-and-both-hold-the-first-event", START),
+    (
+        "at-a-time-and-each-source-has-an-event-from-just-before-it",
+        START,
+    ),
+    (
+        "at-a-time-and-the-events-from-just-before-it-go-one-by-one",
+        START,
+    ),
     ("at-a-time-and-the-hub-begins-lower-and-later", START),
     (
         "at-a-time-and-the-hub-has-another-event-under-the-last-number",
@@ -166,9 +182,19 @@ const LEFT_OUT: [(&str, &str); 36] = [
     ("at-a-time-before-files-and-hub", START),
     ("at-a-time-behind-files-and-hub", START),
     ("at-a-time-behind-files-and-hub-and-events-go", START),
+    ("at-a-time-behind-files-that-begin-again", START),
+    (
+        "at-a-time-behind-files-that-begin-again-and-events-go",
+        START,
+    ),
     ("at-a-time-beside-a-hub-that-never-had-an-event", START),
     ("at-a-time-between-the-files-and-the-hub", START),
     ("at-a-time-in-a-hole-of-the-files", START),
+    (
+        "at-a-time-in-files-that-begin-again-and-the-hub-begins-lower",
+        START,
+    ),
+    ("at-a-time-in-files-that-begin-again-before-it", START),
     ("at-a-time-in-the-files", START),
     (
         "at-a-time-in-the-files-when-the-hub-has-not-come-so-far",
@@ -177,6 +203,15 @@ const LEFT_OUT: [(&str, &str); 36] = [
     ("at-a-time-that-only-the-hub-reaches", START),
     ("at-a-time-that-only-the-hub-still-holds", START),
     ("at-a-time-when-the-hub-ends-inside-the-files-block", START),
+    ("at-a-time-where-the-files-begin-again-and-events-go", START),
+    (
+        "at-a-time-where-the-files-begin-again-and-nothing-goes",
+        START,
+    ),
+    (
+        "at-a-time-where-the-files-begin-again-with-a-new-hub",
+        START,
+    ),
     (
         "events-go-behind-the-files-and-a-file-holds-them",
         LIVE_FIRST,

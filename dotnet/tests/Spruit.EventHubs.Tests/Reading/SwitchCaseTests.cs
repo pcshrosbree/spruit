@@ -22,7 +22,7 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class SwitchCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more.</summary>
-    private const int AtLeast = 170;
+    private const int AtLeast = 220;
 
     /// <summary>What the hub is like until the stream has given its first event.</summary>
     private const string AtFirst = "at_first";
@@ -224,7 +224,15 @@ public sealed class SwitchCaseTests
         {
             hub.Partition().AgeOut(newest);
         }
+        if (said.TryGetProperty("lacks", out JsonElement lacks))
+        {
+            foreach (JsonElement one in LiveCaseTests.ItemsOf(lacks))
+            {
+                hub.Partition().Lose(one.GetInt64());
+            }
+        }
         hub.Partition().Brings = LiveCaseTests.NumberIn(said, "brings");
+        hub.Partition().BeginsEarlyAt = LiveCaseTests.NumberIn(said, "begins_early");
         return hub;
     }
 

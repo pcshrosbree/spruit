@@ -55,7 +55,7 @@ internal sealed class RememberedEvents
     /// <summary>The hub has named these.</summary>
     public void Named(KnownEvents those) => Change(ref _named, _named.With(those));
 
-    /// <summary>The files have shown this event, and the read goes on in the hub, or begins there.</summary>
+    /// <summary>The files have shown this event, and the read hasn't come to it.</summary>
     public void InFiles(KnownEvent one) => Change(ref _ofFiles, _ofFiles.With(one));
 
     /// <summary>The read leaves the hub for the files. If it comes back, the events that the hub has named are not lost at a jump, but by the files.</summary>

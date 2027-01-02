@@ -1781,6 +1781,43 @@ public sealed class NewFilesTests
         come.ShouldBe(["3", "PositionMismatch at 3", end], string.Join(" | ", come));
     }
 
+    /// <summary>
+    /// A start at second 15. The hub has shown 8 from just before it, and the files begin with 5. A check then finds another 5. So nothing that the hub has shown says what is missing in the files, and no gap item comes
+    /// for the 8 (decisions 0062, point 3, and 0193, point 5).
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_AtATimeAndTheHubThatShowedAnEarlierEventDisagrees_ForgetsThatEventToo()
+    {
+        HubStandIn first = HubWith(Held(4), Held(8, later: 6_999), Held(10, later: 6_000));
+        first.Partition().BeginsEarlyAt = 8;
+        using Stage stage = new(["5@15100"], first, HubWith(Held(5, later: 10_200)))
+        {
+            Start = new Start.AtTime(FileSketch.Moment.AddSeconds(15)),
+        };
+        HeldEvent newest = Held(10, later: 6_000);
+        HeldEvent another = Held(5, later: 10_200);
+        stage.Question.Answer(Names(4, newest));
+        stage.Question.Answer(Names(4, newest));
+        for (int i = 0; i < 8; i++)
+        {
+            stage.Question.Answer(Names(5, another));
+        }
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 5);
+            (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+            stage.Reader.Gap.Reason.ShouldBe(GapReason.PositionMismatch);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            stage.Comes(1, "6@15500 10@16000");
+            await stage.ShouldBringAsync(asked, PartitionItem.Events);
+            stage.ShouldHave(ReadOrigin.Files, 6, 10);
+        });
+
+        static RangeReply Names(long oldest, HeldEvent last) =>
+            new(QuestionWay.Https, new RangeAnswer(new PartitionRange(oldest, last.Number, last.Offset, last.Time)));
+    }
+
     /// <summary>The hub disagrees and has named 9. Behind the next check it names only 4. As long as it disagrees, an answer isn't compared with those behind earlier checks, so the reader doesn't retry that question (decision 0192, point 3).</summary>
     [Fact]
     public async Task ReadAsync_TheHubDisagreesAndNamesLessThanBefore_IsNotAskedAgain()

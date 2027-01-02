@@ -2,7 +2,7 @@
 
 > *A read starts at a time and has no event yet. The reader sometimes looks at the hub's newest event, to see whether it is still the same hub. What such a look shows counts from now on, until the first event comes out. An event that the look brings, and that the read lets go, counts as one that was there. And an answer that the look has refuted no longer counts.*
 
-- **Status:** Superseded in part by [0191](0191-more-events-are-remembered.md)
+- **Status:** Superseded in part by [0191](0191-more-events-are-remembered.md) and [0193](0193-which-event-before-a-start-at-a-time-counts.md)
 - **Date:** 2026-12-31
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0165](0165-events-that-are-gone-at-a-start-at-a-time.md) (points 2 and 5): that only the hub's answers show that an event was there, and that every answer does. And [0180](0180-what-settles-a-look-at-the-newest-event.md) (point 3): that a later event which a look has brought only sends the reader back to the start, whatever can't be used in it

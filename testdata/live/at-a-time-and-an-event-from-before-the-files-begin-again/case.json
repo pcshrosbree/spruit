@@ -1,0 +1,40 @@
+{
+  "about": "The read starts at a time. The files hold 10 from just before that time, and then 7 and 8. So they begin again with 7, the first event of the read. The hub holds 7, 8 and another event 10. It holds nothing in front of 7, so no gap item comes there. The reader has met the files' event 10, which is less than ten seconds older than 7. It can belong to the read, though it stands in front of the place where the files begin again. So a gap item tells of it before the hub's event 10.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Forgets event 10, since the files begin again behind it",
+    "Gives a gap item before event 7",
+    "Takes the hub's event 10 for the one in the files"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "first_checkpoint": {
+    "at_event": {
+      "seq": 7,
+      "offset": "4880",
+      "enqueued": "2026-12-17T09:00:17.000Z"
+    }
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro"
+  ],
+  "hub": {
+    "holds": [
+      7,
+      10
+    ],
+    "last_given": 10
+  },
+  "steps": [],
+  "lines_at_rest": [
+    5
+  ]
+}

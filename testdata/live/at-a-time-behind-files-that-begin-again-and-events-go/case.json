@@ -1,0 +1,36 @@
+{
+  "about": "The read starts at a time. The files hold 9, and the next file begins again with 3, as after a failover. Both are before that time. The hub has removed everything up to 5, and its first event is 6. Event 3 is the last one of the files, so events can be missing from 4 on, and a gap item says so before 6.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Goes by the greatest number in the files, and gives event 6 without a gap item",
+    "Names 10 in the gap item, the number after the greatest one",
+    "Ends with position-mismatch, since 6 is lower than 9"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "first_checkpoint": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro"
+  ],
+  "hub": {
+    "holds": [
+      6,
+      6
+    ],
+    "last_given": 6
+  },
+  "steps": [],
+  "lines_at_rest": [
+    2
+  ]
+}

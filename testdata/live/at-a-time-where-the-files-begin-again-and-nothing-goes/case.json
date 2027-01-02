@@ -1,0 +1,41 @@
+{
+  "about": "The read starts at a time. The files hold 3 and 10 from before that time, and then 7, the first one from it on. So they begin again with 7, as after a failover. Event 10 is more than ten seconds older than the first event of the read. The hub holds 3 to 8, and 4 is from before the time too. The reader opens the hub at the time, and the first event is 5. The hub still holds events in front of it and has not given them, so they are from before the time. Nothing is missing, and no gap item comes.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Gives a gap item before event 5, since the files begin again",
+    "Begins with event 7 from the files",
+    "Gives event 4, which is from before the time",
+    "Ends with position-mismatch, since 5 is lower than 10 and much later"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "first_checkpoint": {
+    "at_event": {
+      "seq": 5,
+      "offset": "4656",
+      "enqueued": "2026-12-17T09:00:17.000Z"
+    }
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro"
+  ],
+  "hub": {
+    "holds": [
+      3,
+      8
+    ],
+    "last_given": 8
+  },
+  "steps": [],
+  "lines_at_rest": [
+    4
+  ]
+}

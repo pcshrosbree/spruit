@@ -1,0 +1,41 @@
+{
+  "about": "The read starts at a time. The files hold 5, then 3 from a newer history, then 6, which is the first one from that time on. The old 5 is more than ten seconds older than the first event of the read. The hub has an event 4 and another event 5, both from that time on, and the files lack them. The old 5 has the number right before 6, and doesn't stand right in front of it. So the reader opens the hub at the time, and the read begins with 4.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19"
+  ],
+  "wrong_reader": [
+    "Takes the old event 5 for the one right before 6, begins with 6 and never asks the hub",
+    "Gives a gap item for 4 and 5, though the hub holds them",
+    "Gives a gap item for the old event 5"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:16.000Z"
+  },
+  "first_checkpoint": {
+    "at_event": {
+      "seq": 4,
+      "offset": "4544",
+      "enqueued": "2026-12-17T09:00:17.000Z"
+    }
+  },
+  "files": [
+    "blobs/1.avro",
+    "blobs/2.avro",
+    "blobs/3.avro"
+  ],
+  "hub": {
+    "holds": [
+      3,
+      6
+    ],
+    "last_given": 6
+  },
+  "steps": [],
+  "lines_at_rest": [
+    3
+  ]
+}
