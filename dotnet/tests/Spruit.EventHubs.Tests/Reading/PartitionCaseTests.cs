@@ -18,7 +18,7 @@ public sealed class PartitionCaseTests
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
     private const int AtLeast = 274;
 
-    private static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
+    internal static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
     public static TheoryData<string> Cases() =>
         [
@@ -28,7 +28,7 @@ public sealed class PartitionCaseTests
                 .Order(StringComparer.Ordinal),
         ];
 
-    private static JsonElement JsonOf(string folder, string file)
+    internal static JsonElement JsonOf(string folder, string file)
     {
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, file)));
         return document.RootElement.Clone();
@@ -95,7 +95,7 @@ public sealed class PartitionCaseTests
     /// The files of a case, each with a name that sorts in this order. One that storage does not give has its state in place of
     /// its bytes.
     /// </summary>
-    private static ListedFile[] FilesOf(string folder, JsonElement question)
+    internal static ListedFile[] FilesOf(string folder, JsonElement question)
     {
         Dictionary<string, Unavailable> states = new(StringComparer.Ordinal);
         if (question.TryGetProperty("storage", out JsonElement storage))
@@ -173,7 +173,7 @@ public sealed class PartitionCaseTests
         }
     }
 
-    private static bool IncludesOffset(JsonElement question) => question.GetProperty("include_offset").GetBoolean();
+    internal static bool IncludesOffset(JsonElement question) => question.GetProperty("include_offset").GetBoolean();
 
     /// <summary>
     /// The reader has every event's offset, also if the case does not ask for it, and a batch has the events of one block.
@@ -199,6 +199,28 @@ public sealed class PartitionCaseTests
         int given = seen.Offsets.Count;
         seen.Offsets.ShouldBe(stored.SelectMany(CanonicalForm.OffsetsOf).Skip(skipped).Take(given));
         seen.Batches.ShouldBe(BatchesOf(stored.SelectMany(BlocksOf), skipped, given));
+        CheckCheckpoints(seen);
+    }
+
+    /// <summary>
+    /// The checkpoint after each event has its number and times from the event's line, and its offset, all of which have been compared with the case by now.
+    /// </summary>
+    private static void CheckCheckpoints(Seen seen)
+    {
+        JsonNode[] events = [.. seen.Lines.Select(line => line["event"]).OfType<JsonNode>()];
+        seen.Checkpoints.Count.ShouldBe(events.Length);
+        foreach ((JsonNode given, string offset, Checkpoint place) in events.Zip(seen.Offsets, seen.Checkpoints))
+        {
+            JsonObject after = new()
+            {
+                ["seq"] = given["seq"]?.DeepClone(),
+                ["offset"] = offset,
+                ["enqueued"] = given["enqueued"]?.DeepClone(),
+                ["merge_time"] = given["merge_time"]?.DeepClone(),
+            };
+            JsonNode found = CheckpointLines.Written(place);
+            JsonNode.DeepEquals(found, after).ShouldBeTrue($"{found}\n{after}");
+        }
     }
 
     /// <summary>The place in the list of the file that an error names.</summary>
@@ -350,23 +372,26 @@ public sealed class PartitionCaseTests
     /// <param name="Numbers">The number of each event.</param>
     /// <param name="Offsets">The offset of each event.</param>
     /// <param name="Batches">How many events came at a time.</param>
+    /// <param name="Checkpoints">The checkpoint after each event, as if its batch ended there.</param>
     /// <param name="Error">What ended it, if it is the fault of a file whose bytes are there.</param>
     /// <param name="Failure">Anything else that ended it.</param>
-    private sealed record Seen(
+    internal sealed record Seen(
         List<JsonNode> Lines,
         List<long> Numbers,
         List<string> Offsets,
         List<int> Batches,
+        List<Checkpoint> Checkpoints,
         CaptureFormatException? Error,
         FilesFailure? Failure
     );
 
-    private static Seen ReadAll(ListedFile[] files, Start start, bool includeOffset)
+    internal static Seen ReadAll(ListedFile[] files, Start start, bool includeOffset)
     {
         List<JsonNode> lines = [];
         List<long> numbers = [];
         List<string> offsets = [];
         List<int> batches = [];
+        List<Checkpoint> checkpoints = [];
         FilesReader reader = new(files, start, CaptureLimits.Default);
         CaptureFormatException? error = null;
         try
@@ -380,6 +405,11 @@ public sealed class PartitionCaseTests
                     continue;
                 }
                 batches.Add(reader.Events.Count);
+                checkpoints.AddRange(
+                    Enumerable
+                        .Range(1, reader.Events.Count)
+                        .Select(end => Checkpoint.After(reader.Events.GetRange(0, end)))
+                );
                 foreach (EventHubsEvent found in reader.Events)
                 {
                     lines.Add(CanonicalForm.Written(found, includeOffset));
@@ -401,7 +431,7 @@ public sealed class PartitionCaseTests
         reader.Read().ShouldBe(PartitionItem.End, "nothing comes after the end");
         string? ended = error is null ? NameOf(reader.Failure) : CanonicalForm.ErrorName(error.Error);
         lines.Add(CanonicalForm.End(ended));
-        return new Seen(lines, numbers, offsets, batches, error, reader.Failure);
+        return new Seen(lines, numbers, offsets, batches, checkpoints, error, reader.Failure);
     }
 
     /// <summary>The name that the specification gives an error.</summary>

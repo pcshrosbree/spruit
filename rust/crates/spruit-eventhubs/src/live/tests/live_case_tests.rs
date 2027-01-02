@@ -29,6 +29,7 @@ use crate::live::steps::LiveStart;
 use crate::live::time_start::first_millisecond;
 use crate::partition::Item;
 use crate::partition::resume::Side;
+use crate::partition::tests::checkpoint_tests::has_a_checkpoint_behind_each_event;
 use crate::partition::tests::moment;
 
 /// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
@@ -49,6 +50,9 @@ const TIMED: [(&str, usize, usize); 11] = [
     ("the-link-breaks-and-everything-goes", 0, 1),
     ("the-link-breaks-on-a-quiet-partition", 0, 1),
 ];
+
+/// Beside the keys of a case, [`takes`] looks for its `events.json` under this one.
+const EVENTS: &str = "events";
 
 /// So often the receiver ends in the case.
 pub(crate) fn breaks(asked: &Value) -> usize {
@@ -311,6 +315,7 @@ fn notes(next: Option<Result<Item, LiveReadError>>, asked: &Value, lines: &mut V
                 lines.push(line);
             }
             assert!(lines.len() > before, "a batch is empty");
+            has_a_checkpoint_behind_each_event(events, asked.get(EVENTS), true);
         }
         Some(Err(error)) => {
             if let LiveReadError::PositionMismatch(events) = &error {
@@ -413,10 +418,11 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
 async fn the_cases_with_the_hub_alone_give_their_streams() {
     let mut played = 0;
     for folder in cases("live") {
-        let asked = json_of(&folder.join("case.json"));
+        let mut asked = json_of(&folder.join("case.json"));
         if asked.get("files").is_some() {
             continue;
         }
+        asked[EVENTS] = json_of(&folder.join("events.json"));
         for hands_over in [HandsOver::One, HandsOver::All] {
             play(&folder, &asked, hands_over, StandIn::clone).await;
         }
