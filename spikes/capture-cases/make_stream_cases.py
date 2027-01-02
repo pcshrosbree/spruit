@@ -19,7 +19,18 @@ import sys
 
 from make_cases import DOCUMENTED, FIVE, FOUR, INT64_MAX, INT64_MIN, OTHER_SYNC, SYNC
 from make_cases import block, entry, header, long, raw, stored, text
-from partition_starts import ARCHIVED, END_KEYS, NO_LENGTH, RESUMES, Read, Unsettled, begins_again, is_start, named
+from partition_starts import (
+    ARCHIVED,
+    END_KEYS,
+    NO_LENGTH,
+    NO_RIGHT,
+    RESUMES,
+    Read,
+    Unsettled,
+    begins_again,
+    is_start,
+    named,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Each folder of cases, with what a case there asks: the read of one file, or of a partition's files.
@@ -69,6 +80,7 @@ STORAGE_ERRORS = {
     "empty-and-changed": "file-changed",
     "empty-without-an-etag": NO_LENGTH,
     "length-unknown": NO_LENGTH,
+    "refused": NO_RIGHT,
 }
 # The fields of the properties section (EVENT-10), each with the type of its value.
 FIELDS = {
@@ -436,7 +448,7 @@ def check_expected(data, case, files):
     if "new_start" in case:
         failed = first if error == of_file else placed[len(given)][-1]
         # If somebody has to act, the error names no new start: the file can be sound (ITEM-22).
-        wanted = None if error in (ARCHIVED, NO_LENGTH) else new_start_due(files, failed, given, failing)
+        wanted = None if error in (ARCHIVED, NO_LENGTH, NO_RIGHT) else new_start_due(files, failed, given, failing)
         if stopped_at is not None and given:
             last, fault = placed[len(given) - 1], placed[len(given)]
             if last[-1] != fault[-1] and begins_again(last, fault):

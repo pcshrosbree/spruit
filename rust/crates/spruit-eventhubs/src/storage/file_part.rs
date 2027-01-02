@@ -8,6 +8,7 @@ use super::Unusable;
 use super::answer_head::{AnswerHead, StorageCode, only};
 use super::entry_address::EntryAddress;
 use super::list_page::{Entry, is_etag};
+use crate::partition::listed_file::Unavailable;
 
 /// How many bytes one request asks for at most (`docs/design/performance.md` has the reasons).
 pub(crate) const MOST_OF_A_PART: usize = 4 * 1024 * 1024;
@@ -42,6 +43,17 @@ pub(crate) enum NotAsked {
     /// Only where an address has 32 bits.
     #[error("the file has {length} bytes, and this system can't count so many in memory")]
     TooLong { length: u64 },
+}
+
+impl From<NotAsked> for Unavailable {
+    fn from(why: NotAsked) -> Self {
+        match why {
+            NotAsked::NoAddress => Self::NoAddress,
+            NotAsked::NoEtag => Self::WithoutEtag,
+            NotAsked::NoLength => Self::LengthNotKnown,
+            NotAsked::TooLong { length } => Self::TooLong { length },
+        }
+    }
 }
 
 /// How long a file is, if that is known. If the list doesn't say so, storage has been asked.

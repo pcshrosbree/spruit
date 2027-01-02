@@ -705,11 +705,12 @@ before the first batch; a mode change never does (ITEM-9, ITEM-13).
   | `sequence-number-not-rising` | An event's sequence number is not greater than that of the event before it, in the same blob or from one blob to the next with events (ITEM-18, "From blob to blob"), or than that of the message before it from the same receiver, also if that one could not be read (ITEM-18, "An unreadable event"). Or the first message of a receiver that the reader has opened at its reference has a lower number than the reference, at a resume, after a break, after a silence or at the switch after a stall. If there is no reference, the same holds for one opened at the newest event that the reader has reported as unreadable (ITEM-25). That alone brings no gap item |
   | `file-changed`, `file-gone` | A blob has changed since it was listed, or is no longer there |
   | `file-in-archive-tier` | A blob has to be restored first |
+  | `file-refused` | Storage refuses the right to read a blob. Somebody has to act |
   | `file-length-unknown` | The listing gives a blob no length or the length 0, and the answer about its properties does not settle how long the listed version is (ITEM-24). Somebody has to act |
   | `offset-not-found` | The search for an offset has looked everywhere and has found no event that fits the start (ITEM-19) |
   | `position-mismatch` | An origin disagrees, or the two origins offer different events under one number and no reference tells which is right ("A mismatch" in ITEM-18). Or the files, or the files and the hub together, show another history ("Another history" and "A lost place" there). Or at a start the hub's newest number is below one in the files (ITEM-19) |
 
-  The last two, `sequence-number-unusable` and `file-length-unknown` are names in the test data and not public names. `position-mismatch` is also the reason of a gap item (ITEM-18). They are not the same: the gap item reports a disagreement when it is found, and the error ends the stream because of it. That can be right after the gap item, or later, and then no second gap item comes. If the disagreement never ends the stream, the gap item alone reports it.
+  The last two, `sequence-number-unusable`, `file-refused` and `file-length-unknown` are names in the test data and not public names. `position-mismatch` is also the reason of a gap item (ITEM-18). They are not the same: the gap item reports a disagreement when it is found, and the error ends the stream because of it. That can be right after the gap item, or later, and then no second gap item comes. If the disagreement never ends the stream, the gap item alone reports it.
 
 ### The partition's blobs
 

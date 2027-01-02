@@ -313,7 +313,7 @@ async fn the_error_is_that_of_the_files_last_failure() {
     }
 }
 
-/// Somebody has to act on such a failure, so no start goes on without the file. Neither does a start at a time or at an offset, whatever the failure.
+/// The failure is no fault of the file, and no other try could help, so no start goes on without the file. Neither does a start at a time or at an offset, whatever the failed request. A file that storage refuses, or that Spruit can't ask for, is another matter: each search weighs it like a fault of that file.
 #[tokio::test(start_paused = true)]
 async fn these_failures_end_a_search_at_once() {
     let at_offset = Start::AtOffset {

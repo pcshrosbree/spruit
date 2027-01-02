@@ -63,6 +63,7 @@ STATES = {
     "empty-and-changed": "file-changed",
     "empty-without-an-etag": "file-length-unknown",
     "length-unknown": "file-length-unknown",
+    "refused": "file-refused",
 }
 
 # Each rule that --break takes out or turns round: its name, the text in partition_reader.py, and what stands there instead.
@@ -99,13 +100,13 @@ BROKEN = [
     ),
     (
         "new start: none for the archive tier",
-        '(FAILED, "file-in-archive-tier", "file-length-unknown", "limit-exceeded")',
-        '(FAILED, "file-length-unknown", "limit-exceeded")',
+        '(FAILED, "file-in-archive-tier", "file-length-unknown", "file-refused", "limit-exceeded")',
+        '(FAILED, "file-length-unknown", "file-refused", "limit-exceeded")',
     ),
     (
         "new start: none after a limit",
-        '(FAILED, "file-in-archive-tier", "file-length-unknown", "limit-exceeded")',
-        '(FAILED, "file-in-archive-tier", "file-length-unknown")',
+        '(FAILED, "file-in-archive-tier", "file-length-unknown", "file-refused", "limit-exceeded")',
+        '(FAILED, "file-in-archive-tier", "file-length-unknown", "file-refused")',
     ),
     ("newest: gone before refused", "in (GONE, REFUSED | {FAILED}):", "in (GONE | REFUSED | {FAILED},):"),
     (

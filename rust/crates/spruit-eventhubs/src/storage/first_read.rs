@@ -10,7 +10,7 @@ use azure_core::credentials::TokenCredential;
 
 use super::answer_head::AnswerHead;
 use super::container::{Container, NoContainer};
-use super::file_part::{MOST_OF_A_PART, NotAsked};
+use super::file_part::MOST_OF_A_PART;
 use super::partition_files::{
     FilesInStorage, ListBounds, NotFetched, Storage, WhichFiles, WholeList,
 };
@@ -23,6 +23,7 @@ use crate::names::partition_names::PartitionNames;
 use crate::partition::Item;
 use crate::partition::fetched_files::{FetchedFiles, FilesNext, NoMoreFiles};
 use crate::partition::files_error::FilesError;
+use crate::partition::listed_file::Unavailable;
 use crate::read_error::ReadError;
 use crate::retry::StorageMemory;
 use crate::retry::backoff::Backoff;
@@ -198,7 +199,7 @@ pub(super) async fn reads(
             }
             FilesNext::Fail(why) => {
                 let mut told = match why {
-                    NoMoreFiles::File(error) => FirstReadError::of(&kind_of(&error), None),
+                    NoMoreFiles::File(error) => of_a_file(&error),
                     NoMoreFiles::Request(error) => of(&error),
                 };
                 told.counts = counts;
@@ -247,15 +248,6 @@ fn of(error: &NotFetched) -> FirstReadError {
         NotFetched::TooManyEtagCharacters { .. } => {
             FirstReadError::of("too-many-etag-characters", None)
         }
-        NotFetched::NotAsked(why) => FirstReadError::of(
-            match why {
-                NotAsked::NoAddress => "file-without-address",
-                NotAsked::NoEtag => "file-without-etag",
-                NotAsked::NoLength => "file-without-length",
-                NotAsked::TooLong { .. } => "file-too-long",
-            },
-            None,
-        ),
         NotFetched::Answer(answer) => {
             FirstReadError::of(&format!("answer: {:?}", answer.why), answer.head)
         }
@@ -273,11 +265,37 @@ fn of(error: &NotFetched) -> FirstReadError {
     }
 }
 
+fn of_a_file(error: &FilesError) -> FirstReadError {
+    let head = if let FilesError::Unavailable(file) = error {
+        match file.why {
+            Unavailable::Refused(head) | Unavailable::NotWhatWasAskedFor(head) => head,
+            Unavailable::Changed
+            | Unavailable::Gone
+            | Unavailable::InArchiveTier
+            | Unavailable::WithoutEtag
+            | Unavailable::Empty
+            | Unavailable::LengthNotKnown
+            | Unavailable::NoAddress
+            | Unavailable::TooLong { .. } => None,
+        }
+    } else {
+        None
+    };
+    FirstReadError::of(&kind_of(error), head)
+}
+
 pub(crate) fn kind_of(error: &FilesError) -> String {
     match error {
         FilesError::Read(ReadError::Capture(error)) => format!("capture: {:?}", error.kind()),
         FilesError::Read(ReadError::OutOfMemory) => "out-of-memory".to_owned(),
         FilesError::Read(ReadError::Io(_)) => "io".to_owned(),
+        // What an error says of an answer stands beside the kind.
+        FilesError::Unavailable(file) if matches!(file.why, Unavailable::Refused(_)) => {
+            "unavailable: Refused".to_owned()
+        }
+        FilesError::Unavailable(file) if matches!(file.why, Unavailable::NotWhatWasAskedFor(_)) => {
+            "unavailable: NotWhatWasAskedFor".to_owned()
+        }
         FilesError::Unavailable(file) => format!("unavailable: {:?}", file.why),
         FilesError::OffsetNotFound { .. } => "offset-not-found".to_owned(),
         FilesError::PositionMismatch(_) => "position-mismatch".to_owned(),

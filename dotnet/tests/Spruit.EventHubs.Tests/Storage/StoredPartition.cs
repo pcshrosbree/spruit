@@ -42,6 +42,9 @@ public enum EntryState
 
     /// <summary>The answer about its properties has no ETag.</summary>
     NoETagInTheAnswer,
+
+    /// <summary>The program has no right to read it.</summary>
+    Refused,
 }
 
 /// <summary>An entry of the container.</summary>
@@ -340,7 +343,8 @@ internal static class StoredPartition
         }
         // Storage has one entry with a name. If the listing gave two, the one with bytes is the file.
         StoredEntry entry = entries.Where(one => one.IsNamed(name)).MaxBy(one => one.Bytes.Length).ShouldNotBeNull();
-        return request.Method is "HEAD"
+        return entry.State is EntryState.Refused ? Refusal(403, "AuthorizationPermissionMismatch")
+            : request.Method is "HEAD"
                 ? PropertiesOf(entries.Where(one => one.IsNamed(name)).MinBy(one => one.Bytes.Length).ShouldNotBeNull())
             : entry.State is EntryState.Changed ? Refusal(412, "ConditionNotMet")
             : entry.State is EntryState.Gone ? Refusal(404, "BlobNotFound")

@@ -5,7 +5,7 @@ use serde_json::value::Index;
 use serde_json::{Value, json};
 
 use super::file;
-use crate::partition::listed_file::Unavailable;
+use crate::partition::listed_file::{Answered, Unavailable};
 
 /// The limit on the records of a block for these lists. No list has a block with more events than that.
 pub(super) const MOST_RECORDS: u64 = 8;
@@ -60,6 +60,9 @@ fn unavailable(fault: &str, blocks: &[Value]) -> Option<Unavailable> {
         "file-gone" => Unavailable::Gone,
         "file-changed" => Unavailable::Changed,
         "file-in-archive-tier" => Unavailable::InArchiveTier,
+        "file-refused" => Unavailable::Refused(Answered::default()),
+        "not-what-was-asked-for" => Unavailable::NotWhatWasAskedFor(Answered::default()),
+        "file-length-unknown" => Unavailable::LengthNotKnown,
         _ => return None,
     };
     assert!(blocks.is_empty(), "nothing of such a file can be read");

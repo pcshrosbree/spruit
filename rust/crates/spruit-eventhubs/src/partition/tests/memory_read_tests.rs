@@ -12,7 +12,7 @@ use crate::ReadError;
 use crate::canonical_form::{cases, json_of, written};
 use crate::capture::limits::Limits;
 use crate::partition::files_error::FilesError;
-use crate::partition::listed_file::Unavailable;
+use crate::partition::listed_file::{Answered, Unavailable};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::search::Start;
 use crate::partition::steps::FailureKind;
@@ -161,6 +161,22 @@ fn each_fault_of_a_file_has_its_kind() {
         ),
         (
             FilesError::unavailable(Unavailable::LengthNotKnown),
+            FailureKind::SomebodyHasToAct,
+        ),
+        (
+            FilesError::unavailable(Unavailable::Refused(Answered::default())),
+            FailureKind::SomebodyHasToAct,
+        ),
+        (
+            FilesError::unavailable(Unavailable::NotWhatWasAskedFor(Answered::default())),
+            FailureKind::SomebodyHasToAct,
+        ),
+        (
+            FilesError::unavailable(Unavailable::NoAddress),
+            FailureKind::SomebodyHasToAct,
+        ),
+        (
+            FilesError::unavailable(Unavailable::TooLong { length: 9 }),
             FailureKind::SomebodyHasToAct,
         ),
         (ReadError::OutOfMemory.into(), FailureKind::CannotGoOn),

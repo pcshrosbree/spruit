@@ -171,6 +171,7 @@ public sealed class StorageCaseTests
             { Kind: FileFailureKind.Changed, Obstacle: null, Request.Head.Status: 412 } => "file-changed",
             { Kind: FileFailureKind.Changed, Obstacle: FileObstacle.Changed, Request: null } => "file-changed",
             { Kind: FileFailureKind.Gone, Obstacle: null, Request.Head.Status: 404 } => "file-gone",
+            { Kind: FileFailureKind.SomebodyHasToAct, Obstacle: null, Request.Head.Status: 403 } => "file-refused",
             { Kind: FileFailureKind.SomebodyHasToAct, Obstacle: FileObstacle.InArchiveTier } => "file-in-archive-tier",
             {
                 Kind: FileFailureKind.SomebodyHasToAct,

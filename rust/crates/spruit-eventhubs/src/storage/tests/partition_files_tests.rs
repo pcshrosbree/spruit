@@ -15,10 +15,14 @@ use crate::canonical_form::json_of;
 use crate::capture::limits::Limits;
 use crate::names::format::DEFAULT;
 use crate::partition::Item;
+use crate::partition::Start;
+use crate::partition::fetched_files::{FilesNext, NoMoreFiles};
 use crate::partition::file_source::{FileSource, NoMoreBytes};
+use crate::partition::files_error::FilesError;
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::new_files::{FileInTheList, KnownFiles};
+use crate::partition::stored_files::StoredFiles;
 use crate::partition::tests::numbered;
 use crate::retry::programs_own::Shared;
 use crate::retry::run::RequestError;
@@ -445,31 +449,113 @@ async fn a_name_that_is_listed_last_without_a_byte_is_asked_about() {
     }
 }
 
-/// After any other refusal, somebody has to act.
+/// The list itself is refused, so there is no file to read.
 #[tokio::test]
-async fn any_other_refusal_ends_it_with_an_error() {
-    let file = numbered(&[&[1]]);
-    let entries = [of(&name(0), &file, 0), of(&name(1), &file, 1)].concat();
-    let list = answer("200 OK", &page(&entries, ""));
-    let doubtful = answer("200 OK", &page(&listed(&name(0), 0, 0), ""));
-    for (answers, count) in [
-        (vec![refused(403)], 1),
-        (vec![list.clone(), refused(403)], 2),
-        (vec![list, answer_with(&file, "0x0"), refused(403)], 3),
-        // The question whether it is a folder.
-        (vec![doubtful, properties("403 No", "")], 2),
-    ] {
-        let server = answering(answers).await;
-        let error = error_of(&server).await;
-        let NotFetched::Answer(answer) = error else {
-            panic!("{error:?}")
-        };
-        assert_eq!(answer.why, Unusable::Refused);
-        assert_eq!(server.requests().len(), count);
-    }
+async fn a_list_that_is_refused_ends_it_with_an_error() {
+    let server = answering(vec![refused(403)]).await;
+    let error = error_of(&server).await;
+    let NotFetched::Answer(answer) = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(answer.why, Unusable::Refused);
+    assert_eq!(server.requests().len(), 1);
     // Another try could help, but the strategy allows none.
     let server = Server::always(refused(503)).await;
     assert!(matches!(error_of(&server).await, NotFetched::Request(_)));
+}
+
+/// It is a fault of that file alone, whether storage refuses its bytes or the question whether it is a folder. The other file is read. What the error says of the answer has nothing that the
+/// server wrote.
+#[tokio::test]
+async fn a_file_that_storage_does_not_give_is_told_to_the_reader() {
+    let file = numbered(&[&[1]]);
+    let list = |first: String| {
+        let entries = [first, of(&name(1), &file, 1)].concat();
+        answer("200 OK", &page(&entries, ""))
+    };
+    let (whole, in_doubt) = (of(&name(0), &file, 0), listed(&name(0), 0, 0));
+    let another = answer("200 OK", SECRET.as_bytes());
+    for (list, answers, is_refused, status) in [
+        (list(whole.clone()), refused(403), true, 403),
+        (list(in_doubt.clone()), properties("403 No", ""), true, 403),
+        (list(whole), another, false, 200),
+        (list(in_doubt), properties("206 Part", ""), false, 206),
+    ] {
+        let server = answering(vec![list, answers, answer_with(&file, "0x1")]).await;
+        let fetched = files_of(&server).await.unwrap();
+        let [(_, Err(why)), (_, Ok(bytes))] = &fetched.files[..] else {
+            panic!("the second file alone");
+        };
+        assert!(!format!("{why}{why:?}").contains(SECRET));
+        let (found, head) = if let Unavailable::Refused(head) = why {
+            (true, head)
+        } else if let Unavailable::NotWhatWasAskedFor(head) = why {
+            (false, head)
+        } else {
+            panic!("{why:?}")
+        };
+        assert_eq!((found, head.unwrap().status), (is_refused, status));
+        assert!(*bytes == file);
+        assert_eq!(server.requests().len(), 3);
+    }
+}
+
+/// A name format that gives such a name is refused when it is set, so no list shows one. If it ever did, that would be a fault of the file, and nothing would be asked.
+#[tokio::test]
+async fn a_name_that_no_address_can_mean_is_a_fault_of_its_file() {
+    let server = answering(Vec::new()).await;
+    let said = storage_at(&server).what_is("a/../b.avro").await.unwrap();
+    assert_eq!(said, Err(Unavailable::NoAddress));
+    assert_eq!(server.requests().len(), 0);
+    for (why, fault) in [
+        (NotAsked::NoAddress, Unavailable::NoAddress),
+        (NotAsked::NoEtag, Unavailable::WithoutEtag),
+        (NotAsked::NoLength, Unavailable::LengthNotKnown),
+        (
+            NotAsked::TooLong { length: 9 },
+            Unavailable::TooLong { length: 9 },
+        ),
+    ] {
+        assert_eq!(Unavailable::from(why), fault);
+    }
+}
+
+/// The way from storage's answer to the search: the second file is refused, and the search meets it before it finds its event in the first one.
+#[tokio::test]
+async fn a_start_gives_the_events_in_front_of_a_refused_file() {
+    let file = numbered(&[&[1, 2]]);
+    let entries = [of(&name(0), &file, 0), listed(&name(1), 9, 1)].concat();
+    let server = answering(vec![
+        answer("200 OK", &page(&entries, "")),
+        refused(403),
+        answer_with(&file, "0x0"),
+        refused(403),
+    ])
+    .await;
+    let source = FilesInStorage::new(Arc::new(storage_at(&server)), WHICH.names().unwrap());
+    let list = source.lists().await.unwrap();
+    let start = Start::AtNumber(1);
+    let mut read = StoredFiles::alone(list.len(), start, Limits::default(), &source);
+    let mut numbers = Vec::new();
+    let error = loop {
+        match read.next(&source, &list) {
+            FilesNext::AfterAPart => read.are_there().await,
+            FilesNext::Give(Item::Events(events)) => {
+                numbers.extend(events.events().map(|event| event.sequence_number()));
+            }
+            FilesNext::Fail(NoMoreFiles::File(error)) => break error,
+            FilesNext::Give(_) | FilesNext::Fail(_) | FilesNext::End => panic!("no such item"),
+        }
+    };
+    assert_eq!(numbers, [1, 2]);
+    let FilesError::Unavailable(error) = error else {
+        panic!("{error}");
+    };
+    assert!(matches!(error.why, Unavailable::Refused(Some(head)) if head.status == 403));
+    assert_eq!(
+        (error.last_sequence_number, error.new_start),
+        (Some(2), None)
+    );
 }
 
 /// How the list shows the file of this second without a byte, or without a length.
@@ -626,19 +712,14 @@ async fn a_file_without_a_listed_length_is_the_same_one_in_the_next_list() {
     }
 }
 
-/// Storage has answered, or there was nothing to ask it for. Another try would come to the same (decision 0130, point 8).
+/// Storage has answered. Another try would come to the same (decision 0130, point 8).
 #[test]
-fn no_other_try_helps_against_an_answer_or_an_entry_of_the_list() {
-    let refused = AnswerError {
+fn no_other_try_helps_against_an_answer() {
+    let refused = NotFetched::Answer(AnswerError {
         why: Unusable::Refused,
         head: None,
-    };
-    for error in [
-        NotFetched::Answer(refused),
-        NotFetched::NotAsked(NotAsked::NoEtag),
-    ] {
-        assert!(!error.another_try_could_help(), "{error:?}");
-    }
+    });
+    assert!(!refused.another_try_could_help());
 }
 
 /// Sixty files of a tebibyte each. Of the first one, the first part is asked for, and refused.
@@ -1026,7 +1107,7 @@ async fn the_trial_run_hears_the_kind_of_an_error_and_nothing_that_storage_wrote
     let (heard, end) = first_run(&server).await;
     assert!(heard.is_empty());
     let error = end.unwrap_err();
-    assert_eq!(error.kind, "answer: Refused");
+    assert_eq!(error.kind, "unavailable: Refused");
     assert_eq!(
         (error.status, error.code.as_deref()),
         (Some(403), Some("AuthorizationFailure"))
@@ -1043,7 +1124,7 @@ async fn the_trial_run_hears_the_kind_of_an_error_and_nothing_that_storage_wrote
     let error = end.unwrap_err();
     assert_eq!(
         (error.kind.as_str(), error.counts.events, error.counts.files),
-        ("answer: Refused", 1, 2)
+        ("unavailable: Refused", 1, 2)
     );
     // An unknown code is a text of the server's.
     let server = answering(vec![list.clone()]).await;
