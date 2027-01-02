@@ -156,8 +156,9 @@ img.glyph {
 }
 
 /* ---------- The stream's look: the home page, the drawing of the stream, and the top of every page ----------
-   Dashed means planned and solid means that it exists, on every page. Rules bound with :where(...) hold in that part of
-   a page alone. The choices need :has(), which browsers have had since 2023; without it, everything shows at once. */
+   On the home page, dashed means planned, and a solid line means that it is built. The drawing on the page of the reader
+   shows a design, and is all dashed. Rules bound with :where(...) hold in that part of
+   a page alone. The choices need :has(), which browsers have had since 2023; without it, every text shows at once. */
 
 :root,
 [data-bs-theme="light"] {
@@ -344,6 +345,9 @@ article > h4 {
   border-style: solid;
   background: var(--water);
 }
+:where(.home) .road li.built::before {
+  border-style: solid;
+}
 :where(.home) .road li:not(:last-child)::after {
   content: "";
   position: absolute;
@@ -351,6 +355,12 @@ article > h4 {
   top: 19px;
   bottom: -1px;
   border-left: 1.5px dashed var(--muted);
+}
+:where(.home) .road span {
+  display: block;
+}
+:where(.home) .road span + span {
+  margin-top: 8px;
 }
 :where(.home) .road strong {
   display: block;
@@ -505,7 +515,8 @@ article > h4 {
 }
 
 /* ---------- The lane: one partition, drawn with boxes and lines ----------
-   Dashed means planned, solid means it exists. A choice below the lane lights up its part.
+   Dashed means planned. On the home page, a solid line means that it is built, and filled events are those that a program can
+   read today. A choice below the lane lights up its part.
    Used on the landing page (nine ideas) and on the inner page (five states). */
 
 .home .model {
@@ -520,12 +531,16 @@ article > h4 {
 }
 :where(.model) .key {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: 0.875rem;
   color: var(--muted);
+}
+:where(.model) .key li {
+  white-space: nowrap;
 }
 :where(.model) .sw {
   display: inline-block;
@@ -536,9 +551,28 @@ article > h4 {
   border-radius: 3px;
   border: 1.5px dashed var(--water);
 }
-:where(.model) .sw-solid {
+:where(.model) .sw-built,
+:where(.model) .sw-today {
+  position: relative;
   border-style: solid;
+}
+:where(.model) .sw-today {
   background: var(--surface);
+}
+/* An event, hollow or filled, as in the drawing. */
+:where(.model) .sw-built::after,
+:where(.model) .sw-today::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 6px;
+  height: 6px;
+  margin: auto;
+  border: 1.5px solid var(--water);
+  border-radius: 1px;
+}
+:where(.model) .sw-today::after {
+  background: var(--water);
 }
 
 :where(.model) .lane {
@@ -623,7 +657,7 @@ article > h4 {
   border: 1.5px solid var(--water);
   border-radius: 2px;
 }
-/* The one thing that exists today: the read of one file. */
+/* The one read that a program can use today: that of one file. */
 :where(.model) .file-today {
   border-style: solid;
   background: var(--surface);
@@ -638,6 +672,20 @@ article > h4 {
   top: calc(100% + 2px);
   height: calc(var(--pad) + 26px);
   border-left: 1.5px solid var(--water);
+}
+
+/* On the home page, the lane of one partition is solid: a first version of its reader is built. */
+:where(.home) .trk {
+  border-block-style: solid;
+}
+:where(.home) .trk-archive {
+  border-left-style: solid;
+}
+:where(.home) .file {
+  border-style: solid;
+}
+:where(.home) .trk-seam::before {
+  border-left-style: solid;
 }
 
 /* The way out to the right, and the thin lanes of other partitions. */
@@ -665,6 +713,9 @@ article > h4 {
   border-right: 1.5px solid var(--muted);
   transform: rotate(45deg);
 }
+:where(.home) .out::before {
+  border-top-style: solid;
+}
 :where(.model) .ghost {
   grid-column: 1 / 4;
   align-self: center;
@@ -672,8 +723,8 @@ article > h4 {
   border: 1.5px dashed var(--water);
   border-right: 0;
   border-radius: 7px 0 0 7px;
-  /* its events, as small marks */
-  background: repeating-linear-gradient(90deg, transparent 0 41px, var(--water) 41px 46px) 0 50% / 100% 5px no-repeat;
+  /* its events, as thin marks: a filled one would say that a program can read it today */
+  background: repeating-linear-gradient(90deg, transparent 0 42px, var(--water) 42px 43.5px) 0 50% / 100% 7px no-repeat;
   opacity: 0.75;
   visibility: hidden;
 }
@@ -853,6 +904,9 @@ article > h4 {
   color: var(--sand);
   white-space: nowrap;
 }
+:where(.model) .pill-built {
+  border-style: solid;
+}
 
 @supports selector(:has(*)) {
   :where(.model) .panel {
@@ -865,6 +919,13 @@ article > h4 {
     border-color: var(--water);
     background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--water);
+  }
+  /* On the home page, what is planned is dashed here too. */
+  .home .chip:has(:is([value="group"], [value="merge"], [value="watermark"])) {
+    border-style: dashed;
+  }
+  .home .chip:has(:is([value="group"], [value="merge"], [value="watermark"]):checked) {
+    box-shadow: none;
   }
   :where(.model) .chip:focus-within {
     outline: none;
@@ -893,7 +954,7 @@ article > h4 {
     display: block;
   }
 
-  /* Which part of the lane lights up. The dashes stay: a light is not a claim that it exists. */
+  /* Which part of the lane lights up. The lines stay as they are: a light is not a claim that a program can use it. */
   .model:has([value="partition"]:checked) .trk,
   .model:has(:is([value="archive"], [value="2"]):checked) .trk-archive,
   .model:has(:is([value="seam"], [value="gap"], [value="3"]):checked) .trk-seam,
@@ -931,6 +992,10 @@ article > h4 {
   /* Gap: the event that the reader looks for is not there. */
   .model:has([value="gap"]:checked) .trk-live .ev.same {
     visibility: hidden;
+  }
+  /* What leaves the join is the merged stream, which is planned. */
+  .home .model:has(:is([value="group"], [value="merge"], [value="watermark"]):checked) .out::before {
+    border-top-style: dashed;
   }
   .model:has([value="merge"]:checked) :is(.join, .ghost) {
     border-color: var(--sand);
