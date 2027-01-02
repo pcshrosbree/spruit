@@ -10,7 +10,7 @@ mode changes and gap items, the case's format says what may differ.
 | Cases | .NET runs | Rust runs |
 | --- | --- | --- |
 | `capture/`, `stream/` | all | all |
-| `partition/` | all, but not `first_checkpoint` | all, but not `first_checkpoint` |
+| `partition/` | all | all |
 | `partition-lists/lists.jsonl` | all | all |
 | `partition-lists/failed-requests.jsonl` | all | not yet |
 | `partition-lists/failed-blocks.jsonl` | not yet | not yet |
@@ -34,7 +34,7 @@ mode changes and gap items, the case's format says what may differ.
 | `amqp/` | not meant for it | all |
 | `merge/` | not yet | not yet |
 
-The tests of both libraries compare the checkpoint after each event. None compares `first_checkpoint` yet. The files in `samples/` are no shared cases.
+The tests of both libraries compare the checkpoint before the first event, and the one after each event. The files in `samples/` are no shared cases.
 
 Planned contents:
 
