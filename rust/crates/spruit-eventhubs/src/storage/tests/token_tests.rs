@@ -80,7 +80,7 @@ async fn each_kind_of_request_carries_the_one_token() {
     let address = EntryAddress::of("a/b").unwrap();
     let sender = KindSender::asking(container, address);
     let kind = question(sender, &Tries::at_most(1)).outcome().await;
-    assert_eq!(kind.unwrap(), Ok(EntryKind::File));
+    assert!(matches!(kind.unwrap(), Ok(EntryKind::File(_))));
     assert_eq!(tokens(&server), ["Bearer one"; 3]);
     assert_eq!(credential.calls(), 1);
 }

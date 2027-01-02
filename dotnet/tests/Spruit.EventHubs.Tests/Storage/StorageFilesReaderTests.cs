@@ -180,6 +180,7 @@ public sealed class StorageFilesReaderTests
     internal static StoredEntry[] EntriesOf(JsonElement question, string folder)
     {
         Dictionary<string, EntryState> states = new(StringComparer.Ordinal);
+        HashSet<string> empty = new(StringComparer.Ordinal);
         if (question.TryGetProperty("storage", out JsonElement storage))
         {
             foreach (JsonElement one in Enumerable.Range(0, storage.GetArrayLength()).Select(index => storage[index]))
@@ -189,8 +190,16 @@ public sealed class StorageFilesReaderTests
                     "changed" => EntryState.Changed,
                     "gone" => EntryState.Gone,
                     "archived" => EntryState.Archived,
+                    "empty" => EntryState.Sound,
+                    "empty-and-changed" => EntryState.Changed,
+                    "empty-without-an-etag" => EntryState.NoETagInTheAnswer,
+                    "length-unknown" => EntryState.NoLengthAnywhere,
                     var other => throw new InvalidDataException(other),
                 };
+                if ($"{one.GetProperty("state")}".StartsWith("empty", StringComparison.Ordinal))
+                {
+                    empty.Add($"{one.GetProperty("file")}");
+                }
             }
         }
         return
@@ -203,9 +212,9 @@ public sealed class StorageFilesReaderTests
                     (path, index) =>
                         new StoredEntry(
                             StoredPartition.NameAt(index),
-                            // Of a file that cannot be had, the listing still says that it has bytes.
-                            states.ContainsKey(path)
-                                ? [0]
+                            empty.Contains(path) ? []
+                                // Of any other file that cannot be had, the listing still says that it has bytes, or nothing.
+                                : states.ContainsKey(path) ? [0]
                                 : File.ReadAllBytes(Path.Combine(folder, path)),
                             states.GetValueOrDefault(path)
                         )
@@ -213,7 +222,11 @@ public sealed class StorageFilesReaderTests
         ];
     }
 
-    /// <summary>The shared cases with another start than the earliest event, from that start, in parts of both sizes.</summary>
+    /// <summary>Only storage can say this of a file, so a read from memory has nothing to compare. <see cref="StorageCaseTests"/> has such cases.</summary>
+    private static bool IsOfStorageAlone(StoredEntry entry) =>
+        entry.State is EntryState.NoETagInTheAnswer or EntryState.NoLengthAnywhere;
+
+    /// <summary>The shared cases with another start than the earliest event that memory can play too, from that start, in parts of both sizes.</summary>
     [Theory]
     [InlineData(StorageFileReader.PartBytes)]
     [InlineData(300)]
@@ -231,6 +244,10 @@ public sealed class StorageFilesReaderTests
                 continue;
             }
             StoredEntry[] entries = EntriesOf(question.RootElement, folder);
+            if (entries.Any(IsOfStorageAlone))
+            {
+                continue;
+            }
 
             Came came = await ReadAsync(entries, new PartitionRead { Part = part, Start = start });
 
@@ -251,7 +268,7 @@ public sealed class StorageFilesReaderTests
     }
 
     /// <summary>
-    /// The files of every shared case, from the earliest event on, whatever start the case has for them. With parts of the real size, and with small ones that cut
+    /// The files of every shared case that memory can play too, from the earliest event on, whatever start the case has for them. With parts of the real size, and with small ones that cut
     /// headers and blocks at many places.
     /// </summary>
     [Theory]
@@ -267,6 +284,10 @@ public sealed class StorageFilesReaderTests
                 await File.ReadAllBytesAsync(Path.Combine(folder, "case.json"), Cancel)
             );
             StoredEntry[] entries = EntriesOf(question.RootElement, folder);
+            if (entries.Any(IsOfStorageAlone))
+            {
+                continue;
+            }
 
             Came came = await ReadAsync(entries, new PartitionRead { Part = part });
 
@@ -279,7 +300,7 @@ public sealed class StorageFilesReaderTests
             cases++;
             ends += end.Length;
         }
-        cases.ShouldBeGreaterThanOrEqualTo(274);
+        cases.ShouldBeGreaterThanOrEqualTo(276);
         ends.ShouldBeInRange(50, cases - 50, "many of them end with an error, and many don't");
     }
 

@@ -1,0 +1,20 @@
+{
+  "about": "The read starts at 1, which the first of three files holds. Neither the listing nor storage's answer says how long the second one is. That matters only once the read gets there, so 1 comes out first. Then somebody has to act, and the error names no number for a new start.",
+  "rules": ["ITEM-19", "ITEM-22", "ITEM-24"],
+  "wrong_reader": [
+    "Gives the error of a later file before the event that is asked for",
+    "Names 9 as a new start"
+  ],
+  "storage": [
+    {"file": "blobs/2.avro", "state": "length-unknown"}
+  ],
+  "failed_file": "blobs/2.avro",
+  "new_start": null,
+  "read": "files-only",
+  "start": {"at_sequence_number": 1},
+  "first_checkpoint": {"at_event": {"seq": 1, "offset": "100", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"]
+}

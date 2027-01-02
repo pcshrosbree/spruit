@@ -117,6 +117,8 @@ fn written_error(error: &FilesError) -> String {
             Unavailable::Gone => "file-gone",
             Unavailable::InArchiveTier => "file-in-archive-tier",
             Unavailable::WithoutEtag => "file-without-etag",
+            Unavailable::Empty => "truncated",
+            Unavailable::LengthNotKnown => "file-length-unknown",
         }
         .to_owned(),
         FilesError::OffsetNotFound { .. } => "offset-not-found".to_owned(),
@@ -200,6 +202,9 @@ impl Files {
                 "changed" => Unavailable::Changed,
                 "gone" => Unavailable::Gone,
                 "archived" => Unavailable::InArchiveTier,
+                "empty" => Unavailable::Empty,
+                "empty-and-changed" => Unavailable::Changed,
+                "empty-without-an-etag" | "length-unknown" => Unavailable::LengthNotKnown,
                 other => panic!("{other}"),
             })
         };

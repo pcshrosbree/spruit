@@ -36,6 +36,12 @@ public enum EntryState
 
     /// <summary>It is a file, and the listing does not say how long it is.</summary>
     NoLength,
+
+    /// <summary>Neither the listing nor the answer about its properties says how long it is.</summary>
+    NoLengthAnywhere,
+
+    /// <summary>The answer about its properties has no ETag.</summary>
+    NoETagInTheAnswer,
 }
 
 /// <summary>An entry of the container.</summary>
@@ -375,7 +381,9 @@ internal static class StoredPartition
             CultureInfo.InvariantCulture,
             $"<Content-Length>{entry.Bytes.Length}</Content-Length>"
         );
-        return entry.State is EntryState.NoLength ? text.Replace(length, "", StringComparison.Ordinal) : text;
+        return entry.State is EntryState.NoLength or EntryState.NoLengthAnywhere
+            ? text.Replace(length, "", StringComparison.Ordinal)
+            : text;
     }
 
     private static ServerAnswer PropertiesOf(StoredEntry entry) =>
@@ -384,7 +392,16 @@ internal static class StoredPartition
             : new ServerAnswer(
                 200,
                 [],
-                $"ETag: \"{(entry.State is EntryState.Changed ? "0x8E" : Tag)}\"\r\nContent-Length: {entry.Bytes.Length}\r\n"
+                (
+                    entry.State is EntryState.NoETagInTheAnswer
+                        ? ""
+                        : $"ETag: \"{(entry.State is EntryState.Changed ? "0x8E" : Tag)}\"\r\n"
+                )
+                    + (
+                        entry.State is EntryState.NoLengthAnywhere
+                            ? ""
+                            : string.Create(CultureInfo.InvariantCulture, $"Content-Length: {entry.Bytes.Length}\r\n")
+                    )
                     + $"x-ms-resource-type: {(entry.State is EntryState.Folder ? "directory" : "file")}\r\n",
                 GivesLength: false,
                 KeepsOpen: true

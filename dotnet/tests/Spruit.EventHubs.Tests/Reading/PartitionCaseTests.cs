@@ -16,17 +16,31 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class PartitionCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 274;
+    private const int AtLeast = 278;
 
     internal static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
+    /// <summary>These only storage can say of a file. A file in memory has a length.</summary>
+    private static readonly string[] s_ofStorageAlone = ["empty-without-an-etag", "length-unknown"];
+
+    private static IEnumerable<string> Names() =>
+        Directory.EnumerateDirectories(s_root).Select(folder => Path.GetFileName(folder)).Order(StringComparer.Ordinal);
+
+    /// <summary>What storage does with the files of a case. Empty if the case says nothing of it.</summary>
+    private static string[] StatesOf(string name) =>
+        JsonOf(Path.Combine(s_root, name), "case.json").TryGetProperty("storage", out JsonElement storage)
+            ? [.. ItemsOf(storage).Select(one => $"{one.GetProperty("state")}")]
+            : [];
+
+    /// <summary>Every case. Only a read from storage can play them all.</summary>
+    public static TheoryData<string> AllCases() => [.. Names()];
+
+    /// <summary>The cases that files in memory can play too.</summary>
     public static TheoryData<string> Cases() =>
-        [
-            .. Directory
-                .EnumerateDirectories(s_root)
-                .Select(folder => Path.GetFileName(folder))
-                .Order(StringComparer.Ordinal),
-        ];
+        [.. Names().Where(name => !StatesOf(name).Any(s_ofStorageAlone.Contains))];
+
+    /// <summary>The cases in which storage does something with a file.</summary>
+    public static TheoryData<string> CasesWithStorage() => [.. Names().Where(name => StatesOf(name).Length > 0)];
 
     internal static JsonElement JsonOf(string folder, string file)
     {
@@ -98,13 +112,21 @@ public sealed class PartitionCaseTests
     internal static ListedFile[] FilesOf(string folder, JsonElement question)
     {
         Dictionary<string, Unavailable> states = new(StringComparer.Ordinal);
+        HashSet<string> empty = new(StringComparer.Ordinal);
         if (question.TryGetProperty("storage", out JsonElement storage))
         {
             foreach (JsonElement one in ItemsOf(storage))
             {
-                states[$"{one.GetProperty("file")}"] = one.GetProperty("state").GetString() switch
+                string file = $"{one.GetProperty("file")}";
+                string? state = one.GetProperty("state").GetString();
+                if (state is "empty")
                 {
-                    "changed" => Unavailable.Changed,
+                    _ = empty.Add(file);
+                    continue;
+                }
+                states[file] = state switch
+                {
+                    "changed" or "empty-and-changed" => Unavailable.Changed,
                     "gone" => Unavailable.Gone,
                     "archived" => Unavailable.InArchiveTier,
                     string other => throw new InvalidDataException(other),
@@ -121,19 +143,40 @@ public sealed class PartitionCaseTests
                         string name = $"namespace/hub/0/{index:D2}.avro";
                         return states.TryGetValue(path, out Unavailable state)
                             ? new ListedFile(name, state)
-                            : new ListedFile(name, File.ReadAllBytes(Path.Combine(folder, path)));
+                            : new ListedFile(
+                                name,
+                                empty.Contains(path) ? [] : File.ReadAllBytes(Path.Combine(folder, path))
+                            );
                     }
                 ),
         ];
     }
 
-    private static string[] PathsOf(JsonElement question) =>
+    internal static string[] PathsOf(JsonElement question) =>
         [.. ItemsOf(question.GetProperty("files")).Select(path => $"{path}")];
 
     [Fact]
     public void Cases_Shared_AreNotFewerThanExpected()
     {
-        Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
+        AllCases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
+        Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast - 2);
+        CasesWithStorage().Count.ShouldBeGreaterThanOrEqualTo(79);
+        // No state has lost its last case. A case with another one needs the words for it in both readers of these cases.
+        Names()
+            .SelectMany(StatesOf)
+            .Distinct(StringComparer.Ordinal)
+            .ShouldBe(
+                [
+                    "archived",
+                    "changed",
+                    "empty",
+                    "empty-and-changed",
+                    "empty-without-an-etag",
+                    "gone",
+                    "length-unknown",
+                ],
+                ignoreOrder: true
+            );
     }
 
     [Theory]
@@ -158,15 +201,15 @@ public sealed class PartitionCaseTests
         }
         JsonElement events = JsonOf(folder, "events.json");
         JsonElement[] stored = [.. PathsOf(question).Select(path => events.GetProperty(path))];
-        // A file that cannot be had gives no event, whatever the folder of the case has for it.
-        CheckEvents(seen, [.. stored.Where((_, index) => files[index].Why is null)]);
+        // A file that cannot be had, or that is empty, gives no event, whatever the folder of the case has for it.
+        CheckEvents(seen, [.. stored.Where((_, index) => !files[index].Bytes.IsEmpty)]);
         switch ((seen.Error, seen.Failure))
         {
             case (CaptureFormatException error, null):
                 CheckError(error, question, files, stored, seen.Numbers.Count);
                 break;
             case (null, FilesFailure failure):
-                CheckFailure(failure, question, files);
+                CheckFailure(failure, question, NamesOf(files));
                 break;
             default:
                 (seen.Error, seen.Failure).ShouldBe((null, null));
@@ -256,15 +299,17 @@ public sealed class PartitionCaseTests
         }
     }
 
+    private static string[] NamesOf(ListedFile[] files) => [.. files.Select(file => file.Name)];
+
     /// <summary>The place in the list of the file that an error names.</summary>
-    private static int IndexOf(ListedFile[] files, string? name)
+    private static int IndexOf(string[] names, string? name)
     {
-        int index = Array.FindIndex(files, file => string.Equals(file.Name, name, StringComparison.Ordinal));
+        int index = Array.IndexOf(names, name);
         index.ShouldBeGreaterThanOrEqualTo(0, "the error names a file of the list");
         return index;
     }
 
-    private static void CheckNewStart(long? found, JsonElement question)
+    internal static void CheckNewStart(long? found, JsonElement question)
     {
         JsonElement newStart = question.GetProperty("new_start");
         found.ShouldBe(newStart.ValueKind is JsonValueKind.Null ? null : newStart.GetInt64());
@@ -279,7 +324,7 @@ public sealed class PartitionCaseTests
         int given
     )
     {
-        int failed = IndexOf(files, error.FileName);
+        int failed = IndexOf(NamesOf(files), error.FileName);
         string path = PathsOf(question)[failed];
         ReadOnlyMemory<byte> bytes = files[failed].Bytes;
         error.Error.ShouldNotBe(CaptureError.LimitExceeded, "the file cannot be used");
@@ -293,7 +338,11 @@ public sealed class PartitionCaseTests
             (error.Offset, error.Record).ShouldBe(CanonicalForm.PlaceAfter(place, bytes.Span, stored[file]));
             return;
         }
-        path.ShouldBe(question.GetProperty("damage").GetProperty("file").GetString());
+        path.ShouldBe(
+            bytes.IsEmpty
+                ? question.GetProperty("failed_file").GetString()
+                : question.GetProperty("damage").GetProperty("file").GetString()
+        );
         // The fault is where the decoder alone finds it, which does not judge the events.
         CaptureFormatException alone = Should.Throw<CaptureFormatException>(() =>
         {
@@ -330,7 +379,8 @@ public sealed class PartitionCaseTests
     }
 
     /// <summary>What any other error of a case says.</summary>
-    private static void CheckFailure(FilesFailure error, JsonElement question, ListedFile[] files)
+    /// <param name="names">The names of the files, as the test gave them.</param>
+    internal static void CheckFailure(FilesFailure error, JsonElement question, string[] names)
     {
         string[] paths = PathsOf(question);
         if (error.Mismatch is Mismatch mismatch)
@@ -343,7 +393,7 @@ public sealed class PartitionCaseTests
         {
             error.FileName.ShouldBeNull();
             error
-                .UnreadFiles.Select(name => paths[IndexOf(files, name)])
+                .UnreadFiles.Select(name => paths[IndexOf(names, name)])
                 .ShouldBe(ItemsOf(question.GetProperty("unread")).Select(path => $"{path}"));
             error.UnreadCount.ShouldBe(error.UnreadFiles.Count);
             error.LastSequenceNumber.ShouldBeNull("nothing has come out");
@@ -356,7 +406,7 @@ public sealed class PartitionCaseTests
             error.OtherNumber.ShouldBe(isNumber ? other.GetInt64() : null);
             return;
         }
-        paths[IndexOf(files, error.FileName)].ShouldBe(question.GetProperty("failed_file").GetString());
+        paths[IndexOf(names, error.FileName)].ShouldBe(question.GetProperty("failed_file").GetString());
         CheckNewStart(error.NewStart, question);
     }
 
@@ -495,7 +545,7 @@ public sealed class PartitionCaseTests
             _ => "offset-not-found",
         };
 
-    private static JsonObject Written(Gap gap) =>
+    internal static JsonObject Written(Gap gap) =>
         new()
         {
             ["gap"] = new JsonObject

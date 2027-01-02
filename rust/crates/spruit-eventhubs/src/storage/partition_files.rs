@@ -191,6 +191,8 @@ pub(crate) struct ListedEntry {
     /// Storage has said by now that none of its bytes can be had. It is asked only about a name whose last entry has the length 0 or none, and that one counts then,
     /// unless the name is a folder.
     unavailable: Option<Unavailable>,
+    /// The same for a file that it has, and whose length settles nothing. Otherwise the length stands in the version, as if the list had given it.
+    length_fault: Option<Unavailable>,
 }
 
 /// The files of the partition by one list.
@@ -240,6 +242,9 @@ impl FileSource for FilesInStorage {
         }
         if file.version.etag.is_none() {
             return Err(NoMoreBytes::Unavailable(Unavailable::WithoutEtag));
+        }
+        if let Some(why) = file.file.length_fault {
+            return Err(NoMoreBytes::Unavailable(why));
         }
         let length = listed_length(file.version.length)
             .and_then(|length| usize::try_from(length).map_err(|_| NotAsked::TooLong { length }));
@@ -323,6 +328,7 @@ impl Storage {
                     file: ListedEntry {
                         is_archived: entry.is_archived,
                         unavailable: None,
+                        length_fault: None,
                     },
                 };
                 match listed.files.add(&entry.name, entry.length, kept)? {
@@ -354,16 +360,20 @@ impl Storage {
         while let Some(name) = files.next_in_doubt()? {
             let address = EntryAddress::of(&name).ok_or(NotAsked::NoAddress)?;
             let question = KindSender::asking(self.container.clone(), address);
-            let unavailable = match self.asks(RequestKind::ReadFile, question).await? {
-                Ok(EntryKind::File) => None,
+            let said = match self.asks(RequestKind::ReadFile, question).await? {
+                Ok(EntryKind::File(said)) => Ok(said),
                 Ok(EntryKind::Folder) => {
                     files.is_a_folder();
                     continue;
                 }
-                Err(error) => Some(unavailable_by(error).ok_or(NotFetched::Answer(error))?),
+                Err(error) => Err(unavailable_by(error).ok_or(NotFetched::Answer(error))?),
             };
-            if let Some(kept) = files.is_a_file() {
-                kept.file.unavailable = unavailable;
+            let Some(kept) = files.is_a_file() else {
+                continue;
+            };
+            match said {
+                Ok(said) => kept.file.length_fault = said.completes(&mut kept.version).err(),
+                Err(why) => kept.file.unavailable = Some(why),
             }
         }
         let files = files.files().map(|(order, kept)| FileInTheList {

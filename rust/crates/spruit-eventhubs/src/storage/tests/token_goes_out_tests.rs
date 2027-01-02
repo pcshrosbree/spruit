@@ -277,7 +277,7 @@ async fn a_question_about_an_entry_has_its_one_more_chance_too() {
     let sender = KindSender::asking(container(&server, &keeper), address);
     let meanwhile = [Meanwhile::RunsOut, Meanwhile::Nothing];
     let (outcome, heard) = decided(&keeper, RequestKind::ReadFile, sender, &meanwhile).await;
-    assert_eq!(outcome.unwrap(), Ok(EntryKind::File));
+    assert!(matches!(outcome.unwrap(), Ok(EntryKind::File(_))));
     assert_eq!(heard, [FAILED, THEN_ANSWERED]);
     assert_eq!(tokens(&server), ["Bearer x", "Bearer y"]);
 }
@@ -523,7 +523,7 @@ async fn a_good_token_costs_nothing_more() {
         let address = EntryAddress::of("a/b").unwrap();
         let sender = KindSender::asking(container(&server, &keeper), address);
         let kind = question(sender, &Tries::at_most(1)).outcome().await;
-        assert_eq!(kind.unwrap(), Ok(EntryKind::File));
+        assert!(matches!(kind.unwrap(), Ok(EntryKind::File(_))));
     }
     assert_eq!(credential.calls(), 1);
 }

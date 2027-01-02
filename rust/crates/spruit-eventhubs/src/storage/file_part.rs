@@ -36,15 +36,15 @@ pub(crate) enum NotAsked {
     /// Without it, nobody could tell the listed version from another one (decision 0072, point 7).
     #[error("the list of files has no usable ETag for the file")]
     NoEtag,
-    /// What follows then is not built yet (decision 0130, points 5 to 7).
-    #[error("the list of files has no length for the file, or the length 0")]
+    /// Somebody has to act (decision 0130, points 5 to 7).
+    #[error("storage leaves open how long the listed version of the file is")]
     NoLength,
     /// Only where an address has 32 bits.
     #[error("the file has {length} bytes, and this system can't count so many in memory")]
     TooLong { length: u64 },
 }
 
-/// How long a file is, if the list says so.
+/// How long a file is, if that is known. If the list doesn't say so, storage has been asked.
 pub(crate) fn listed_length(length: Option<u64>) -> Result<u64, NotAsked> {
     length
         .filter(|length| *length > 0)
@@ -122,9 +122,18 @@ fn refusal(head: AnswerHead) -> Unusable {
 }
 
 /// The ETag of an answer, in the one form that counts (decision 0127, point 3).
-fn inside_quotes(etag: &str) -> Option<&str> {
+pub(super) fn inside_quotes(etag: &str) -> Option<&str> {
     let inside = etag.strip_prefix('"')?.strip_suffix('"')?;
     is_etag(inside).then_some(inside)
+}
+
+/// The most digits that a length can have (ITEM-24).
+const MOST_DIGITS: usize = 19;
+
+/// What a header `Content-Length` says, if that can be right (ITEM-24).
+pub(super) fn possible_length(length: &str) -> Option<u64> {
+    let length = Some(length).filter(|length| length.len() <= MOST_DIGITS);
+    (length.and_then(number)).filter(|length| i64::try_from(*length).is_ok())
 }
 
 /// A number of digits alone. Zeros before it change nothing.

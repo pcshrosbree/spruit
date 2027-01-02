@@ -27,7 +27,7 @@ pub(super) fn properties(status: &str, headers: &str) -> Vec<u8> {
 }
 
 /// The answer of a case, with the headers that the case names and no other one.
-fn answer_of(case: &Value) -> Vec<u8> {
+pub(super) fn answer_of(case: &Value, status: &str) -> Vec<u8> {
     let headers: String = case["headers"]
         .as_array()
         .unwrap()
@@ -37,7 +37,7 @@ fn answer_of(case: &Value) -> Vec<u8> {
             format!("{name}: {value}\r\n")
         })
         .collect();
-    format!("HTTP/1.1 {} Said\r\n{headers}\r\n", case["status"]).into_bytes()
+    format!("HTTP/1.1 {status} Said\r\n{headers}\r\n").into_bytes()
 }
 
 pub(super) fn asking_for(name: &str, server: &Server) -> KindSender {
@@ -91,7 +91,7 @@ async fn a_request_names_the_entry_and_no_other_one() {
         let address = EntryAddress::of(name).unwrap();
         let asking = KindSender::asking(container.clone(), address);
         let outcome = question(asking, &Tries::at_most(1)).outcome().await;
-        assert_eq!(outcome.unwrap(), Ok(EntryKind::File), "{name}");
+        assert!(matches!(outcome.unwrap(), Ok(EntryKind::File(_))), "{name}");
     }
     let requests = server.requests();
     let asked: Vec<_> = requests
@@ -122,17 +122,19 @@ fn a_name_that_no_address_means_has_none() {
 #[tokio::test]
 async fn only_a_directory_is_a_folder() {
     let of = |value: &str| format!("x-ms-resource-type: {value}\r\n");
-    for (headers, expected) in [
-        (String::new(), EntryKind::File),
-        (of("file"), EntryKind::File),
-        (of("directory"), EntryKind::Folder),
-        (of("Directory"), EntryKind::Folder),
-        (of(""), EntryKind::File),
-        (of(SECRET), EntryKind::File),
-        (of("directory").repeat(2), EntryKind::File),
+    for (headers, is_a_folder) in [
+        (String::new(), false),
+        (of("file"), false),
+        (of("directory"), true),
+        (of("Directory"), true),
+        (of(""), false),
+        (of(SECRET), false),
+        (of("directory").repeat(2), false),
     ] {
         let server = Server::always(properties("200 OK", &headers)).await;
-        assert_eq!(kind(&server).await.unwrap(), Ok(expected), "{headers}");
+        let kind = kind(&server).await.unwrap().unwrap();
+        assert_eq!(kind == EntryKind::Folder, is_a_folder, "{headers}");
+        assert!(!format!("{kind:?}").contains(SECRET));
     }
 }
 
@@ -183,7 +185,7 @@ async fn a_question_that_failed_is_asked_again() {
     let outcome = question(asking_for("a", &server), &strategy)
         .outcome()
         .await;
-    assert_eq!(outcome.unwrap(), Ok(EntryKind::File));
+    assert!(matches!(outcome.unwrap(), Ok(EntryKind::File(_))));
     let failures = [
         None,
         Some(RetryFailure::Busy),
@@ -235,7 +237,10 @@ async fn a_question_without_an_answer_ends_after_the_silence() {
 async fn the_silence_ends_with_the_headers() {
     let server = Server::always(properties("200 OK", "")).await;
     let (mut asked, hearing) = shown_question(asking_for("a", &server), &Tries::at_most(1));
-    assert_eq!(asked.outcome().await.unwrap(), Ok(EntryKind::File));
+    assert!(matches!(
+        asked.outcome().await.unwrap(),
+        Ok(EntryKind::File(_))
+    ));
     assert_eq!(hearing.get().unwrap().heard_at(), None);
 }
 
@@ -243,7 +248,7 @@ async fn the_silence_ends_with_the_headers() {
 fn meaning(outcome: &Result<Result<EntryKind, AnswerError>, RequestError>) -> &'static str {
     match outcome {
         Ok(Ok(EntryKind::Folder)) => "folder",
-        Ok(Ok(EntryKind::File)) => "file",
+        Ok(Ok(EntryKind::File(_))) => "file",
         Ok(Err(error)) => match error.why {
             Unusable::Gone => "file-gone",
             Unusable::Unexpected => "not-what-was-asked-for",
@@ -267,7 +272,8 @@ async fn each_answer_about_an_entry_means_what_its_case_says() {
     // So that cases cannot get lost. There can be more, and each is read.
     assert!(cases.len() >= 24);
     for case in &cases {
-        let server = Server::always(answer_of(case)).await;
+        let status = case["status"].to_string();
+        let server = Server::always(answer_of(case, &status)).await;
         let outcome = kind(&server).await;
         assert_eq!(Value::from(meaning(&outcome)), case["result"], "{case}");
         assert_eq!(server.requests().len(), 1);

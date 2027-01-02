@@ -28,7 +28,7 @@ class File(NamedTuple):
 # ITEM-19, "At these two starts, some faults": the three groups. Every other name of CAP-33 is damage, and with the archive
 # tier that is the third.
 GONE = {"file-changed", "file-gone"}
-REFUSED = {"unexpected-schema", "unsupported-codec", "limit-exceeded"}
+REFUSED = {"unexpected-schema", "unsupported-codec", "limit-exceeded", "file-length-unknown"}
 FALLS = "sequence-number-not-rising"
 # ITEM-18, "Another history", in milliseconds.
 ANOTHER_HISTORY = 10_000
@@ -178,7 +178,7 @@ def deliver(files, items, storage, first_file, first_event, last=None, before=No
 def new_start(files, end, given, storage):
     """ITEM-22, "What it says" and "Where the numbers begin again"."""
     # "The error's kind": here somebody has to act. Only a file that cannot be used has a new start.
-    if end.error in (FAILED, "file-in-archive-tier", "limit-exceeded"):
+    if end.error in (FAILED, "file-in-archive-tier", "file-length-unknown", "limit-exceeded"):
         return None
     if end.facts.get("again"):
         return end.facts["event"].number

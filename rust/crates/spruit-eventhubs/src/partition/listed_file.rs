@@ -32,4 +32,18 @@ pub(crate) enum Unavailable {
         allow(dead_code, reason = "only a list from storage has ETags")
     )]
     WithoutEtag,
+    /// No whole Capture file is (decision 0130, point 6).
+    #[error("the file is empty, so it is no whole Capture file")]
+    #[cfg_attr(
+        not(feature = "storage"),
+        allow(dead_code, reason = "only a list from storage has lengths")
+    )]
+    Empty,
+    /// Somebody has to act (decision 0130, points 5 to 7).
+    #[error("storage leaves open how long the listed version of the file is")]
+    #[cfg_attr(
+        not(feature = "storage"),
+        allow(dead_code, reason = "only a list from storage has lengths")
+    )]
+    LengthNotKnown,
 }

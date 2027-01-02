@@ -19,6 +19,7 @@ use super::Unusable;
 use super::answer_head::{AnswerHead, only};
 use super::arrived::Missing;
 use super::entry_kind::EntryKind;
+use super::file_part::possible_length;
 use super::lookup::{Lookup, NameNotFound};
 use super::marker::Marker;
 use super::page_bounds::{self, MOST_BYTES};
@@ -76,7 +77,8 @@ impl Watch {
 
     /// `None` as long as no properties of an entry have come.
     pub(super) fn kind(&self) -> Option<EntryKind> {
-        self.kind.get().copied()
+        // clone: the library can keep the watch for longer than the answer is needed.
+        self.kind.get().cloned()
     }
 }
 
@@ -145,7 +147,8 @@ impl Wire {
     async fn kind(&self, request: &Request, watch: &Watch, token: &Token) -> Result<(), Fault> {
         let answer = self.sent(None, request, watch, token).await;
         watch.hearing.stands_still();
-        let kind = EntryKind::of(only(answer?.headers(), "x-ms-resource-type"));
+        let answer = answer?;
+        let kind = EntryKind::of(|name| only(answer.headers(), name));
         watch.kind.get_or_init(|| kind);
         Ok(())
     }
@@ -267,7 +270,7 @@ impl Wire {
         }
         let to_send = to_send.header(AUTHORIZATION, token.header().clone());
         let answer = to_send.send().await.map_err(|error| why(&error))?;
-        // Before anything else is looked at, the status too. The question about an entry is about its kind alone, whatever the length is.
+        // Before anything else is looked at, the status too. In an answer about an entry, a length that can't be right counts as none (decision 0130, point 5).
         if request.method() != Method::Head && !has_possible_length(answer.headers()) {
             return Err(broken_off());
         }
@@ -305,9 +308,6 @@ impl Wire {
     }
 }
 
-/// The most digits that a length can have (ITEM-24).
-const MOST_DIGITS: usize = 19;
-
 /// Whether the header `Content-Length` can be right (ITEM-24). If it is there more than once, each has to be possible.
 pub(super) fn has_possible_length(headers: &HeaderMap) -> bool {
     // With it, the other header does not count.
@@ -315,11 +315,8 @@ pub(super) fn has_possible_length(headers: &HeaderMap) -> bool {
         return true;
     }
     headers.get_all(CONTENT_LENGTH).iter().all(|length| {
-        length.len() <= MOST_DIGITS
-            && length.as_bytes().iter().all(u8::is_ascii_digit)
-            && length
-                .to_str()
-                .is_ok_and(|length| length.parse::<i64>().is_ok())
+        let length = length.to_str().ok();
+        length.and_then(possible_length).is_some()
     })
 }
 

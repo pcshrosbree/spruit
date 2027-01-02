@@ -55,7 +55,15 @@ IN_BLOCK = {
     "cut-before-sync-marker": "truncated",
     "bad-union-index": "union-index-out-of-range",
 }
-STATES = {"changed": "file-changed", "gone": "file-gone", "archived": "file-in-archive-tier"}
+STATES = {
+    "changed": "file-changed",
+    "gone": "file-gone",
+    "archived": "file-in-archive-tier",
+    "empty": "truncated",
+    "empty-and-changed": "file-changed",
+    "empty-without-an-etag": "file-length-unknown",
+    "length-unknown": "file-length-unknown",
+}
 
 # Each rule that --break takes out or turns round: its name, the text in partition_reader.py, and what stands there instead.
 BROKEN = [
@@ -91,13 +99,13 @@ BROKEN = [
     ),
     (
         "new start: none for the archive tier",
-        '(FAILED, "file-in-archive-tier", "limit-exceeded")',
-        '(FAILED, "limit-exceeded")',
+        '(FAILED, "file-in-archive-tier", "file-length-unknown", "limit-exceeded")',
+        '(FAILED, "file-length-unknown", "limit-exceeded")',
     ),
     (
         "new start: none after a limit",
-        '(FAILED, "file-in-archive-tier", "limit-exceeded")',
-        '(FAILED, "file-in-archive-tier")',
+        '(FAILED, "file-in-archive-tier", "file-length-unknown", "limit-exceeded")',
+        '(FAILED, "file-in-archive-tier", "file-length-unknown")',
     ),
     ("newest: gone before refused", "in (GONE, REFUSED | {FAILED}):", "in (GONE | REFUSED | {FAILED},):"),
     (

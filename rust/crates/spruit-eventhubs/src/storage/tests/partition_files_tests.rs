@@ -1,13 +1,17 @@
 //! From the list in storage to the events of a partition's files.
 
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::{Value, json};
+
 use super::asking::{Tries, container_of};
-use super::entry_tests::properties;
+use super::entry_tests::{answer_of as answer_of_an_entry, properties};
 use super::file_part_tests::answer_with;
 use super::server::{SECRET, Server, Step, answer, entry, page};
+use crate::canonical_form::json_of;
 use crate::capture::limits::Limits;
 use crate::names::format::DEFAULT;
 use crate::partition::Item;
@@ -468,29 +472,157 @@ async fn any_other_refusal_ends_it_with_an_error() {
     assert!(matches!(error_of(&server).await, NotFetched::Request(_)));
 }
 
-/// It is a file, and what follows then isn't built yet. It must not be left out in silence.
+/// How the list shows the file of this second without a byte, or without a length.
+fn without_a_byte(second: usize, length: &Value, etag: &str) -> String {
+    let length = length.as_u64().map_or_else(String::new, |length| {
+        format!("<Content-Length>{length}</Content-Length>")
+    });
+    entry(&name(second), &format!("{length}<Etag>{etag}</Etag>"))
+}
+
+/// The cases are in `testdata/answers/lengths.json`, which both languages share. Each answer goes over a real connection, behind a list that names the file.
 #[tokio::test]
-async fn a_file_that_is_listed_without_a_length_ends_it_with_an_error() {
-    let without = entry(&name(0), "<Etag>0x0</Etag>");
-    for one in [listed(&name(0), 0, 0), without] {
+async fn each_answer_about_a_length_means_what_its_case_says() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../testdata/answers/lengths.json");
+    let cases = json_of(&path).as_array().unwrap().clone();
+    // So that cases cannot get lost. There can be more, and each is read.
+    assert!(cases.len() >= 21);
+    for case in &cases {
+        let etag = case["listed"]["etag"].as_str().unwrap();
+        let listed = without_a_byte(0, &case["listed"]["length"], etag);
         let server = answering(vec![
-            answer("200 OK", &page(&one, "")),
-            properties("200 OK", ""),
+            answer("200 OK", &page(&listed, "")),
+            answer_of_an_entry(case, "200"),
         ])
         .await;
-        let error = error_of(&server).await;
-        assert!(
-            matches!(error, NotFetched::NotAsked(NotAsked::NoLength)),
-            "{error:?}"
+        let source = FilesInStorage::new(Arc::new(storage_at(&server)), WHICH.names().unwrap());
+        let files = source.lists().await.unwrap();
+        assert_eq!(files.len(), 1, "{case}");
+        let (result, length) = match source.length_of(&files[0]) {
+            Ok(length) => ("read", Some(length)),
+            Err(NoMoreBytes::Unavailable(Unavailable::Changed)) => ("file-changed", None),
+            Err(NoMoreBytes::Unavailable(Unavailable::Empty)) => ("damaged", None),
+            Err(NoMoreBytes::Unavailable(Unavailable::LengthNotKnown)) => {
+                ("somebody-has-to-act", None)
+            }
+            Err(_) => ("another end", None),
+        };
+        assert_eq!(
+            (&json!(result), &json!(length)),
+            (&case["result"], &case["length"]),
+            "{case}"
         );
-        // It is asked whether that is a folder.
-        let requests = server.requests();
-        assert!(
-            requests.len() == 2
-                && requests[1].starts_with("HEAD ")
-                && requests[1].contains("00.avro"),
-            "{requests:?}"
-        );
+        // From then on, it is as if the list had given it. The version that is asked for stays the listed one.
+        if let Some(length) = length {
+            assert_eq!(files[0].version.length, Some(length as u64));
+        }
+        assert_eq!(files[0].version.etag.as_deref(), Some(etag), "{case}");
+        assert_eq!(server.requests().len(), 2);
+    }
+}
+
+/// Storage is asked as the list comes, and what follows comes only in the file's turn: first the events of the file before it.
+#[tokio::test]
+async fn what_follows_from_a_length_waits_for_the_files_turn() {
+    let before = numbered(&[&[1]]);
+    for (said, kind) in [
+        (
+            "Content-Length: 0\r\nETag: \"0x1\"\r\n",
+            "unavailable: Empty",
+        ),
+        (
+            "Content-Length: 0\r\nETag: \"0x2\"\r\n",
+            "unavailable: Changed",
+        ),
+        ("Content-Length: 0\r\n", "unavailable: LengthNotKnown"),
+    ] {
+        for length in [json!(0), Value::Null] {
+            let entries = [
+                of(&name(0), &before, 0),
+                without_a_byte(1, &length, "0x1"),
+                of(&name(2), &before, 2),
+            ];
+            let server = answering(vec![
+                answer("200 OK", &page(&entries.concat(), "")),
+                format!("HTTP/1.1 200 OK\r\n{said}\r\n").into_bytes(),
+                answer_with(&before, "0x0"),
+                // For a new start behind it.
+                answer_with(&before, "0x2"),
+            ])
+            .await;
+            let (heard, end) = first_run(&server).await;
+            assert_eq!(heard, ["1 at 100"], "{kind}");
+            assert_eq!(end.unwrap_err().kind, kind, "{length}");
+        }
+    }
+}
+
+/// The list leaves the length out. Every byte of the file is asked for by the length of the answer, and none behind it.
+#[tokio::test]
+async fn a_file_is_read_by_the_length_that_storage_says() {
+    let file = numbered(&[&[1, 2], &[3]]);
+    let said = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", file.len());
+    let mut answers = vec![vec![Step::Send(said.into_bytes())]];
+    answers.extend(parts_of(&file).map(|part| answer_of(&file, &part, "0x0", part.len())));
+    let count = answers.len();
+    let entries = without_a_byte(0, &Value::Null, "0x0");
+    let (heard, end, requests) = read_in_parts(&entries, answers).await;
+    assert_eq!(heard, ["1 at 100", "2 at 200", "3 at 300"]);
+    assert_eq!(end.unwrap().events, 3);
+    assert_eq!(requests.len(), 1 + count);
+    let last = format!("-{}", file.len() - 1);
+    assert!(asked_of(&requests[count]).ends_with(&last));
+}
+
+/// The archive tier and a missing ETag go before what the length says, since they stand in the list itself.
+#[tokio::test]
+async fn what_the_list_says_goes_before_what_follows_from_the_length() {
+    let another = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nETag: \"0x9\"\r\n\r\n";
+    for (properties, why) in [
+        (
+            "<Etag>0x1</Etag><AccessTier>Archive</AccessTier>",
+            Unavailable::InArchiveTier,
+        ),
+        ("", Unavailable::WithoutEtag),
+    ] {
+        for length in WITHOUT_A_BYTE {
+            let list = page(&entry(&name(0), &format!("{length}{properties}")), "");
+            let server =
+                answering(vec![answer("200 OK", &list), another.as_bytes().to_vec()]).await;
+            let fetched = files_of(&server).await.unwrap();
+            assert!(
+                matches!(fetched.listed()[0].content, Content::Unavailable(this) if this == why),
+                "{length} {why:?}"
+            );
+        }
+    }
+}
+
+/// The next list finds the same version again, whichever of the list and the answer says how long it is. So nothing of it is new.
+#[tokio::test]
+async fn a_file_without_a_listed_length_is_the_same_one_in_the_next_list() {
+    let says = |length: u64| {
+        format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nETag: \"0x1\"\r\n\r\n")
+    };
+    for (length, is_asked_again) in [(7, false), (0, true)] {
+        let with = |listed: Value| answer("200 OK", &page(&without_a_byte(0, &listed, "0x1"), ""));
+        let mut answers = vec![
+            with(Value::Null),
+            says(length).into_bytes(),
+            with(json!(length)),
+        ];
+        if is_asked_again {
+            answers.push(says(length).into_bytes());
+        }
+        let count = answers.len();
+        let server = answering(answers).await;
+        let source = FilesInStorage::new(Arc::new(storage_at(&server)), WHICH.names().unwrap());
+        let first = source.lists().await.unwrap();
+        assert_eq!(first[0].version.length, Some(length));
+        let mut known = KnownFiles::of(first);
+        let second = source.lists().await.unwrap();
+        assert!(known.new_ones(second).unwrap().is_empty(), "{length}");
+        assert_eq!(server.requests().len(), count);
     }
 }
 
