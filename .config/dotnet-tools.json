@@ -10,7 +10,7 @@
       "rollForward": true
     },
     "fantomas": {
-      "version": "8.1.4",
+      "version": "8.1.6",
       "commands": [
         "fantomas"
       ],
@@ -24,7 +24,7 @@
       "rollForward": true
     },
     "dotnet-reportgenerator-globaltool": {
-      "version": "5.6.4",
+      "version": "5.6.5",
       "commands": [
         "reportgenerator"
       ],
