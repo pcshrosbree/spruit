@@ -422,7 +422,7 @@ pub(super) fn event_of(message: &[u8]) -> Result<Reference, LiveError> {
 }
 
 /// A copy of an offset, which can be nearly as long as a message.
-pub(super) fn copied(offset: &str) -> Result<String, LiveError> {
+pub(in crate::live) fn copied(offset: &str) -> Result<String, LiveError> {
     let mut copy = String::new();
     copy.try_reserve_exact(offset.len())
         .map_err(|_| BatchError::Allocation(offset.len()))?;

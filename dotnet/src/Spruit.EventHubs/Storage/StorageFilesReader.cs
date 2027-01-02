@@ -55,6 +55,9 @@ internal sealed class StorageFilesReader(
     /// <summary>The place in the list of the last file that has given an event.</summary>
     private int? _lastFile;
 
+    /// <summary>The program has the item that the steps say. Otherwise it is still due, as behind <see cref="FindFirstCheckpointAsync"/>.</summary>
+    private bool _isGiven;
+
     /// <summary>What has ended the read, if that was an exception.</summary>
     private Exception? _error;
 
@@ -107,13 +110,46 @@ internal sealed class StorageFilesReader(
     public StorageFilesFailure? Failure { get; private set; }
 
     /// <summary>
+    /// The checkpoint in front of the first event, as it stands now (ITEM-19). Null at the newest event until <see cref="FindFirstCheckpointAsync"/> or the first <see cref="ReadAsync"/> has found the end of the
+    /// files (without any file, it is the earliest event at once), and for good if the last event can't be named. It may be asked for while a call waits.
+    /// </summary>
+    public Start? FirstCheckpoint => _steps.FirstCheckpoint.Place;
+
+    /// <inheritdoc cref="Reading.FirstCheckpoint.Above"/>
+    public FirstCheckpoint? Above
+    {
+        init => _steps.FirstCheckpoint.Above = value;
+    }
+
+    /// <summary>
+    /// The step in front of the first item: afterwards, <see cref="FirstCheckpoint"/> is as well known as it can be. Only at the newest event does it have to read for that. It gives no item: one that is due comes with
+    /// <see cref="ReadAsync"/>, which does the same if nobody has called this.
+    /// </summary>
+    /// <returns>False if the read has ended on the way: see <see cref="Failure"/>.</returns>
+    /// <exception cref="CaptureFormatException">A file that can hold the last event can't be read, and the read can't go past it. Behind a damaged one, there is no checkpoint, and the gap item for that comes with <see cref="ReadAsync"/>.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    public async ValueTask<bool> FindFirstCheckpointAsync() =>
+        FirstCheckpoint is not null
+        || await RunAsync(untilPlace: true).ConfigureAwait(false) is not PartitionItem.Failed;
+
+    /// <summary>
     /// Goes on to the next item. After an exception or <see cref="PartitionItem.Failed"/> the read is over, and each further call gives the same again. So nobody can take
     /// it for the end of the files.
     /// </summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. The good events before the fault have come out.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    public async ValueTask<PartitionItem> ReadAsync()
+    public async ValueTask<PartitionItem> ReadAsync() =>
+        // Without a place to stop at, it goes on until there is an item.
+        (await RunAsync(untilPlace: false).ConfigureAwait(false)).GetValueOrDefault(PartitionItem.End);
+
+    /// <summary>Goes on to the next item, or only until it is known where the read begins.</summary>
+    /// <returns>Null if that is known, and nothing has come out.</returns>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask<PartitionItem?> RunAsync(bool untilPlace)
     {
         if (_files is not { } list)
         {
@@ -128,8 +164,8 @@ internal sealed class StorageFilesReader(
         _files = null;
         try
         {
-            PartitionItem item = await ReadOnAsync(list).ConfigureAwait(false);
-            goesOn = item is PartitionItem.Events or PartitionItem.Gap;
+            PartitionItem? item = await ReadOnAsync(list, untilPlace).ConfigureAwait(false);
+            goesOn = item is null or PartitionItem.Events or PartitionItem.Gap;
             return item;
         }
         catch (Exception error) when (Keep(error))
@@ -165,19 +201,23 @@ internal sealed class StorageFilesReader(
         return false;
     }
 
-    /// <summary>Does what the rules ask for, until there is an item.</summary>
+    /// <summary>Does what the rules ask for, until there is an item, or until it is known where the read begins.</summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    private async ValueTask<PartitionItem> ReadOnAsync(PartitionListing list)
+    private async ValueTask<PartitionItem?> ReadOnAsync(PartitionListing list, bool untilPlace)
     {
-        if (_steps.Step is FilesStep.GiveGap or FilesStep.GiveEvents)
+        if (_isGiven && !untilPlace)
         {
-            // The program has it by now, or it would not ask for more.
+            _isGiven = false;
             _steps.GoOn();
         }
         while (true)
         {
+            if (untilPlace && !_steps.IsSearching && _steps.Failure is null)
+            {
+                return null;
+            }
             switch (_steps.Step)
             {
                 case FilesStep.OpenFile or FilesStep.NextBlock:
@@ -185,7 +225,7 @@ internal sealed class StorageFilesReader(
                     break;
                 case FilesStep.GiveGap:
                     Gap = _steps.Gap;
-                    return PartitionItem.Gap;
+                    return Give(PartitionItem.Gap);
                 case FilesStep.GiveEvents:
                     _state.Resolver.MakeEvents(
                         _state.Stored.Events,
@@ -196,7 +236,7 @@ internal sealed class StorageFilesReader(
                     );
                     _lastGiven = Events[^1].SequenceNumber;
                     _lastFile = _steps.File;
-                    return PartitionItem.Events;
+                    return Give(PartitionItem.Events);
                 case FilesStep.End:
                     int? lastFile = _lastFile
                         ?? (_steps.CheckpointEnd is { Step: CheckpointStep.AtCheckpoint, File: var its } ? its : null);
@@ -206,6 +246,14 @@ internal sealed class StorageFilesReader(
                     return Fail(list);
             }
         }
+    }
+
+    /// <summary>This comes out. The next call goes on behind it.</summary>
+    private PartitionItem Give(PartitionItem item)
+    {
+        _isGiven = true;
+        _steps.FirstCheckpoint.Comes(item, Events);
+        return item;
     }
 
     /// <summary>Gets what the rules ask for, and tells them what has come.</summary>

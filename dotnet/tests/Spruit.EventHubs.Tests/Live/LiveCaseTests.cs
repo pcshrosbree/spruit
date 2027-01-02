@@ -249,7 +249,8 @@ public sealed class LiveCaseTests
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
         );
-        Task reading = ReadAllAsync(reader, lines, question.GetProperty("include_offset").GetBoolean(), stop.Token);
+        // With one message at a time, the step goes in front. With more, nobody asks for it.
+        Task reading = ReadAllAsync(reader, lines, question, most == 1 ? hub : null, stop.Token);
 
         Queue<JsonElement> steps = new(ItemsOf(question.GetProperty("steps")));
         foreach (JsonElement atRest in ItemsOf(question.GetProperty("lines_at_rest")))
@@ -311,6 +312,7 @@ public sealed class LiveCaseTests
 
         SwitchCaseTests.ShouldBe(lines, folder);
         CheckFailure(reader.Failure, question, lines);
+        FirstCheckpoints.ShouldBe(reader.FirstCheckpoint, StartOf(question), FirstCheckpoints.Of(question, StartOf));
     }
 
     /// <summary>Moves the clock until the reader has asked the hub, and until a new receiver has had its time if the reader opens one.</summary>
@@ -383,19 +385,49 @@ public sealed class LiveCaseTests
         }
     }
 
-    private static async Task ReadAllAsync(
+    /// <summary>The step in front of the first item. At every start but the newest event, it waits for nothing and asks nobody.</summary>
+    /// <returns>False if the read has ended there.</returns>
+    private static async Task<bool> FindFirstAsync(
         HubReader reader,
-        List<JsonNode> lines,
-        bool includeOffset,
+        JsonElement question,
+        HubStandIn hub,
         CancellationToken stop
     )
     {
+        Start start = StartOf(question);
+        ValueTask<bool> step = reader.FindFirstCheckpointAsync(stop);
+        bool isThere = step.IsCompleted;
+        if (!await step)
+        {
+            return false;
+        }
+        (isThere || start is Start.Newest).ShouldBeTrue("only the newest event has to be asked for");
+        (hub.Openings.Count, hub.Questions > 0).ShouldBe((0, start is Start.Newest));
+        FirstCheckpoints.ShouldBeKnown(reader.FirstCheckpoint, start, FirstCheckpoints.Of(question, StartOf));
+        return true;
+    }
+
+    /// <param name="reader">The reader.</param>
+    /// <param name="lines">Get what comes.</param>
+    /// <param name="question">The case.</param>
+    /// <param name="stepsAt">The hub, if the step goes in front of the first item. Null if nobody asks for it.</param>
+    /// <param name="stop">Ends the read.</param>
+    private static async Task ReadAllAsync(
+        HubReader reader,
+        List<JsonNode> lines,
+        JsonElement question,
+        HubStandIn? stepsAt,
+        CancellationToken stop
+    )
+    {
+        bool includeOffset = question.GetProperty("include_offset").GetBoolean();
+        bool goesOn = stepsAt is null || await FindFirstAsync(reader, question, stepsAt, stop);
         while (true)
         {
             PartitionItem item;
             try
             {
-                item = await reader.ReadAsync(stop);
+                item = goesOn ? await reader.ReadAsync(stop) : PartitionItem.Failed;
             }
             catch (OperationCanceledException)
             {

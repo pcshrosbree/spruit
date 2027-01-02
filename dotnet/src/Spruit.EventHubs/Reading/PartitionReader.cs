@@ -104,6 +104,8 @@ internal sealed class PartitionReader
     /// <summary>At a start at a number or a time that no event of the files reaches: their last event.</summary>
     private EventFields? _before;
 
+    private readonly FirstCheckpoint _firstCheckpoint;
+
     /// <summary>An event has come out. A switch before that is no mode change (ITEM-13).</summary>
     private bool _hasGiven;
 
@@ -153,11 +155,15 @@ internal sealed class PartitionReader
         _partition = partition;
         _sources = sources;
         _start = start;
+        _firstCheckpoint = new FirstCheckpoint(start);
         _looksInHub = start is Start.AtOffset or Start.AfterOffset;
         _stop = stop;
         _files = files is null
             ? null
-            : new StorageFilesReader(files, start, sources.FileLimits, sources.Parts, stop, alsoUsesHub: true);
+            : new StorageFilesReader(files, start, sources.FileLimits, sources.Parts, stop, alsoUsesHub: true)
+            {
+                Above = _firstCheckpoint,
+            };
         _list = files;
         _wait = new WaitSteps(sources.Wait, _remembered);
         _toldUntil = sources.Clock.GetTimestamp();
@@ -233,13 +239,39 @@ internal sealed class PartitionReader
     }
 
     /// <summary>
+    /// The checkpoint in front of the first event, as it stands now (ITEM-19). Null at the newest event until the hub has named that. It may be asked for while a call waits.
+    /// </summary>
+    public Start? FirstCheckpoint => _firstCheckpoint.Place;
+
+    /// <summary>
+    /// The step in front of the first item: afterwards, <see cref="FirstCheckpoint"/> is known. Only at the newest event does it have to ask the hub for that, and the read then begins by the same answer. It gives no
+    /// item: an error or a gap item that is due behind the place comes with <see cref="ReadAsync"/>, which does all this if nobody has called it. After an exception or a false, the read is over as it is there.
+    /// </summary>
+    /// <returns>False if the read has ended on the way: see <see cref="Failure"/>.</returns>
+    /// <exception cref="CaptureFormatException">Never by itself: only if the read has ended with it before.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    public async ValueTask<bool> FindFirstCheckpointAsync() =>
+        FirstCheckpoint is not null
+        || await RunAsync(untilPlace: true).ConfigureAwait(false) is not PartitionItem.Failed;
+
+    /// <summary>
     /// Goes on to the next item. It waits for as long as nothing comes, in the files and at the hub. After an exception or <see cref="PartitionItem.Failed"/> the read is over, and each
     /// further call gives the same again. <see cref="PartitionItem.End"/> comes only after <see cref="Close"/>.
     /// </summary>
     /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end. The good events before the fault have come out.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    public async ValueTask<PartitionItem> ReadAsync()
+    public async ValueTask<PartitionItem> ReadAsync() =>
+        // Without a place to stop at, it goes on until there is an item.
+        (await RunAsync(untilPlace: false).ConfigureAwait(false)).GetValueOrDefault(PartitionItem.End);
+
+    /// <summary>Goes on to the next item, or only until it is known where the read begins.</summary>
+    /// <returns>Null if that is known, and nothing has come out.</returns>
+    /// <exception cref="CaptureFormatException">A file cannot be read, or not to its end.</exception>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask<PartitionItem?> RunAsync(bool untilPlace)
     {
         if (_isOver)
         {
@@ -254,8 +286,14 @@ internal sealed class PartitionReader
         _isOver = true;
         try
         {
-            PartitionItem item = await ReadOnAsync().ConfigureAwait(false);
+            if (untilPlace && await FindPlaceAsync().ConfigureAwait(false))
+            {
+                goesOn = true;
+                return null;
+            }
+            PartitionItem item = untilPlace ? PartitionItem.Failed : await ReadOnAsync().ConfigureAwait(false);
             NoteHeard(item);
+            _firstCheckpoint.Comes(item, Events);
             goesOn = item is not (PartitionItem.End or PartitionItem.Failed);
             return item;
         }
@@ -284,6 +322,25 @@ internal sealed class PartitionReader
                 Close();
             }
         }
+    }
+
+    /// <summary>Opens the hub for a start at the newest event, as the first item does, and has it name that event.</summary>
+    /// <returns>False if the hub ends the read: see <see cref="Failure"/>.</returns>
+    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
+    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
+    private async ValueTask<bool> FindPlaceAsync()
+    {
+        // The question would go out also for a program that has given up.
+        _stop.ThrowIfCancellationRequested();
+#pragma warning disable Ex0100 // It can start there.
+        HubReader hub = _hub ??= OpenHub();
+#pragma warning restore Ex0100
+        if (await hub.FindFirstCheckpointAsync(_stop).ConfigureAwait(false))
+        {
+            return true;
+        }
+        Failure = OfHub(hub.Failure);
+        return false;
     }
 
     /// <summary>
@@ -1919,6 +1976,7 @@ internal sealed class PartitionReader
         )
         {
             Remembered = _remembered,
+            Above = _firstCheckpoint,
         };
         hub.Remember(_shown);
         return hub;

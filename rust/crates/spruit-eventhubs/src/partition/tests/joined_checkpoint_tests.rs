@@ -13,6 +13,7 @@ use crate::live::hub::{EndingKind, Place, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::LiveReadError;
+use crate::live::reader::{LiveError, LiveFault};
 use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::{range, range_at};
@@ -525,6 +526,28 @@ async fn an_unreadable_event_of_the_hub_shows_another_history_too() {
             hub.position.enqueued_time.unix_milliseconds(),
         );
         assert_eq!((place, &*hub.offset), ((6, much_later), "six"));
+    }
+}
+
+/// Only whole events are compared (decision 0162, point 4). So its own error ends the read, behind the item for what is missing.
+#[tokio::test(start_paused = true)]
+async fn an_event_of_the_hub_without_an_offset_shows_no_other_history() {
+    for (side, last) in [(AT, "-"), (AFTER, "5")] {
+        let mut stage = reads(side, [numbers(&[4, 7])], [6, 8]);
+        let much_later = time_of(7) + TEN_SECONDS + 1;
+        stage.hub.holds_another(6, message_with(6, much_later, ""));
+        let expected = format!("live-position-missing[{last}..6] hubs-event");
+        assert_eq!(stage.now().await, expected);
+        assert!(matches!(
+            stage.error,
+            Some(JoinedReadError::Hub(LiveReadError::Message(
+                LiveError::Event {
+                    fault: LiveFault::OffsetUnusable,
+                    sequence_number: Some(6),
+                    ..
+                }
+            )))
+        ));
     }
 }
 

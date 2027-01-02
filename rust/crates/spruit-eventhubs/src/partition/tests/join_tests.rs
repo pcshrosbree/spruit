@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use tokio::time;
 
 use super::checkpoint_tests::has_a_checkpoint_behind_each_event;
+use super::first_checkpoint_tests::{first_checkpoint_of, what_the_step_gives};
 use super::joined_number_tests::{another_without_an_offset, without_a_time};
 use super::made_files::FileMaker;
 use super::shelf::Shelf;
@@ -466,8 +467,41 @@ fn begun(later: LaterFiles, hub: &Hub, asked: &Value) -> Read {
     }
 }
 
-async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
-    let name = format!("{}, {hands_over:?}", folder.display());
+/// The checkpoint is that of the case, or still the start if nothing has come out. Behind an offset, it can have changed by then.
+fn checks_the_first_checkpoint(read: &Read, asked: &Value, lines: &[Value], name: &str) {
+    if !lines.is_empty() {
+        let expected = first_checkpoint_of(asked);
+        assert!(
+            read.first_checkpoint() == expected.as_ref(),
+            "{name}: the first checkpoint"
+        );
+    } else if asked["start"].get("after_offset").is_none() {
+        let expected = what_the_step_gives(asked);
+        assert!(
+            read.first_checkpoint() == expected.as_ref(),
+            "{name}: the checkpoint before the first item"
+        );
+    }
+}
+
+/// The step never waits here, since the hub answers at once. Only at the newest event is it asked.
+fn takes_the_step(read: &mut Read, hub: &Hub, asked: &Value, name: &str) {
+    let step =
+        pin!(read.finds_the_first_checkpoint()).poll(&mut Context::from_waker(Waker::noop()));
+    let Poll::Ready(Ok(given)) = step else {
+        panic!("{name}: the step");
+    };
+    assert!(
+        given == what_the_step_gives(asked).as_ref(),
+        "{name}: what the step gives"
+    );
+    let questions = usize::from(asked["start"] == "newest");
+    let asked = (hub.stand_in.questions(), hub.stand_in.openings());
+    assert_eq!(asked, (questions, 0), "{name}: the step");
+}
+
+async fn play(folder: &Path, asked: &Value, hands_over: HandsOver, with_the_step: bool) {
+    let name = format!("{}, {hands_over:?}, {with_the_step}", folder.display());
     let files = Files::of_case(folder, asked);
     let listed = files.listed();
     let shelf = Shelf::with(&listed);
@@ -486,11 +520,15 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
         asked,
         events: json_of(&folder.join("events.json")),
     };
+    if with_the_step {
+        takes_the_step(&mut read, &hub, asked, &name);
+    }
     let (mut lines, mut at_rest) = (Vec::new(), Vec::new());
     let mut rests = takes(&mut read, &mut hub, &case, &mut lines);
     let mut steps = asked["steps"].as_array().unwrap().iter();
     while rests {
         at_rest.push(lines.len());
+        checks_the_first_checkpoint(&read, asked, &lines, &name);
         let Some(step) = steps.next() else {
             break;
         };
@@ -516,6 +554,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
         rests = takes(&mut read, &mut hub, &case, &mut lines);
     }
     assert!(steps.next().is_none(), "{name}: the read ended too early");
+    checks_the_first_checkpoint(&read, asked, &lines, &name);
     let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();
     let expected = expected
         .lines()
@@ -538,9 +577,11 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
             continue;
         }
         for hands_over in BOTH_WAYS {
-            // Each read has a turn of the runtime to itself.
-            tokio::task::yield_now().await;
-            play(&folder, &asked, hands_over).await;
+            for with_the_step in [false, true] {
+                // Each read has a turn of the runtime to itself.
+                tokio::task::yield_now().await;
+                play(&folder, &asked, hands_over, with_the_step).await;
+            }
         }
         played += 1;
     }

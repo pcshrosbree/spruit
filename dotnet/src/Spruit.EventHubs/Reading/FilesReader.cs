@@ -22,6 +22,10 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
 
     /// <summary>Until the read has begun.</summary>
     private Start? _start = start;
+    private readonly FirstCheckpoint _firstCheckpoint = new(start);
+
+    /// <summary>What the step in front of the first item has met. It comes out with the next call of <see cref="Read"/>.</summary>
+    private PartitionItem? _met;
 
     /// <summary>The place in the list of the file behind the one that was opened last, or could not be.</summary>
     private int _next;
@@ -56,6 +60,33 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     public FilesFailure? Failure { get; private set; }
 
     /// <summary>
+    /// The checkpoint in front of the first event, as it stands now (ITEM-19). Null at the newest event until <see cref="FindFirstCheckpoint"/> or the first <see cref="Read"/> has found the end of the files, and
+    /// for good if the last event can't be named.
+    /// </summary>
+    public Start? FirstCheckpoint => _firstCheckpoint.Place;
+
+    /// <summary>
+    /// The step in front of the first item: afterwards, <see cref="FirstCheckpoint"/> is as well known as it can be. Only at the newest event does it have to read for that. It gives no item: one that is due comes with
+    /// <see cref="Read"/>, which does the same if nobody has called this.
+    /// </summary>
+    /// <returns>False if the read has ended on the way: see <see cref="Failure"/>.</returns>
+    /// <exception cref="CaptureFormatException">A file that can hold the last event can't be read.</exception>
+    public bool FindFirstCheckpoint()
+    {
+        if (_start is Start.Newest)
+        {
+            // Such a read has no events, so this is a gap item or the end.
+            PartitionItem item = Read();
+            if (item is PartitionItem.Failed)
+            {
+                return false;
+            }
+            _met = item;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Goes on to the next item. After an exception or <see cref="PartitionItem.Failed"/>, the read is at its end.
     /// </summary>
     /// <exception cref="CaptureFormatException">
@@ -63,6 +94,11 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
     /// </exception>
     public PartitionItem Read()
     {
+        if (_met is { } met)
+        {
+            _met = null;
+            return met;
+        }
         if (_ended)
         {
             return PartitionItem.End;
@@ -73,6 +109,8 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         {
             PartitionItem item = _eventsWait ? PartitionItem.Events : GiveHeld() ?? ReadOnBehindUnproven();
             _eventsWait = item is PartitionItem.Gap && _held is null && Events.Count > 0;
+            // Before the next line: if memory is lacking for it, the read is over.
+            _firstCheckpoint.Comes(item, Events);
             // The end is final, also if the list grows later.
             _ended = item is PartitionItem.End or PartitionItem.Failed;
             return item;
@@ -216,6 +254,14 @@ internal sealed class FilesReader(IReadOnlyList<ListedFile> files, Start start, 
         finally
         {
             _next = search.Next;
+        }
+        if (search.Behind is { } behind)
+        {
+            _firstCheckpoint.BeginsBehind(behind);
+        }
+        else if (search.HasNoEvent)
+        {
+            _firstCheckpoint.HasNoEventYet();
         }
         _unproven = search.Unproven;
         if (search.Unavailable is Unavailable why)

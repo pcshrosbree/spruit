@@ -136,7 +136,7 @@ public sealed class CheckpointRestartTests
     }
 
     /// <summary>
-    /// A stream in few words.Nothing else checks the rests that differ, since the first read never gave them. So an event has its number, offset, enqueued time and merge time here, and a gap item all that it says.
+    /// A stream in few words. Nothing else checks the rests that differ, since the first read never gave them. So an event has its number, offset, enqueued time and merge time here, and a gap item all that it says.
     /// </summary>
     private static string Short(PartitionCaseTests.Seen seen)
     {

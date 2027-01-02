@@ -1,0 +1,17 @@
+{
+  "about": "The checkpoint names event 4, which the program has not had. Neither the files nor the hub hold it. The files go on with event 6, and the hub only with 8. Event 4 is among those that may be missing, so the gap item has no last event known. The read goes on in the files, and then live.",
+  "rules": ["ITEM-12", "ITEM-16", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Names event 4 as the last one known",
+    "Goes on with event 6, and says nothing",
+    "Goes on live with event 8, and leaves out 6 and 7"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}},
+  "first_checkpoint": {"at_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [8, 9], "last_given": 9},
+  "steps": [],
+  "lines_at_rest": [6]
+}

@@ -1,5 +1,6 @@
 //! What a search for a start has found out, and what follows from it, wherever the files are. `resume.rs` and `search.rs` have the rules.
 
+use super::first_checkpoint::FirstCheckpoint;
 #[cfg(feature = "storage")]
 use super::search::LastInTheFiles;
 #[cfg(feature = "storage")]
@@ -13,6 +14,8 @@ pub(super) struct Sought {
     pub(super) next: usize,
     /// That of a checkpoint (MERGE-3).
     pub(super) merge_time: Option<i64>,
+    /// That of the read, if no other one gives its items out.
+    pub(super) first_checkpoint: FirstCheckpoint,
     /// The place in the list of the file with the last event that came out, or with the checkpoint's, as long as none has.
     #[cfg(feature = "storage")]
     pub(super) last_event_in: Option<usize>,
@@ -31,6 +34,7 @@ impl Sought {
             files,
             next: 0,
             merge_time: None,
+            first_checkpoint: FirstCheckpoint::kept_elsewhere(),
             #[cfg(feature = "storage")]
             last_event_in: None,
             #[cfg(feature = "storage")]

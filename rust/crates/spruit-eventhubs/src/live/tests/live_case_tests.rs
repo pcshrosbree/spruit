@@ -30,6 +30,7 @@ use crate::live::time_start::first_millisecond;
 use crate::partition::Item;
 use crate::partition::resume::Side;
 use crate::partition::tests::checkpoint_tests::has_a_checkpoint_behind_each_event;
+use crate::partition::tests::first_checkpoint_tests::{first_checkpoint_of, what_the_step_gives};
 use crate::partition::tests::moment;
 
 /// The cases with a time that runs out: how often the reader opens the hub because of it, and how often it asks.
@@ -334,13 +335,32 @@ fn notes(next: Option<Result<Item, LiveReadError>>, asked: &Value, lines: &mut V
     true
 }
 
+/// Only at the newest event does the step ask the hub.
+async fn takes_the_step<P: HubPartition<Receiver: 'static> + HubQuestion>(
+    read: &mut LiveRead<P>,
+    hub: &Hub,
+    asked: &Value,
+    name: &str,
+) {
+    let Some(Ok(given)) = looks(pin!(read.finds_the_first_checkpoint())).await else {
+        panic!("{name}: the step");
+    };
+    assert!(
+        given == what_the_step_gives(asked).as_ref(),
+        "{name}: what the step gives"
+    );
+    let questions = usize::from(asked["start"] == "newest");
+    let asked = (hub.stand_in.questions(), hub.stand_in.openings());
+    assert_eq!(asked, (questions, 0), "{name}: the step");
+}
+
 async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
     folder: &Path,
     asked: &Value,
-    hands_over: HandsOver,
+    (hands_over, with_the_step): (HandsOver, bool),
     partition: impl FnOnce(&StandIn) -> P,
 ) {
-    let name = format!("{}, {hands_over:?}", folder.display());
+    let name = format!("{}, {hands_over:?}, {with_the_step}", folder.display());
     let mut hub = Hub::of_case(folder, asked, hands_over);
     assert!(
         hub.then.is_none(),
@@ -370,6 +390,9 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         asked["steps"].to_string().contains("time_runs_out")
     );
     let &(_, looks, questions) = timed.unwrap_or(&("", 0, 0));
+    if with_the_step {
+        takes_the_step(&mut read, &hub, asked, &name).await;
+    }
     let mut lines = Vec::new();
     let mut at_rest = Vec::new();
     let mut rests = takes(&mut read, asked, &mut lines).await;
@@ -395,6 +418,11 @@ async fn play<P: HubPartition<Receiver: 'static> + HubQuestion>(
         }
     }
     assert!(steps.next().is_none(), "{name}: the read ended too early");
+    assert!(!lines.is_empty(), "{name}: every such case gives something");
+    assert!(
+        read.first_checkpoint() == first_checkpoint_of(asked).as_ref(),
+        "{name}: the first checkpoint"
+    );
     let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();
     let expected: Vec<Value> = expected
         .lines()
@@ -424,10 +452,12 @@ async fn the_cases_with_the_hub_alone_give_their_streams() {
         }
         asked[EVENTS] = json_of(&folder.join("events.json"));
         for hands_over in [HandsOver::One, HandsOver::All] {
-            play(&folder, &asked, hands_over, StandIn::clone).await;
+            for with_the_step in [false, true] {
+                play(&folder, &asked, (hands_over, with_the_step), StandIn::clone).await;
+            }
         }
         // The same hub, behind the real receiver and frames in memory.
-        play(&folder, &asked, HandsOver::One, |hub| {
+        play(&folder, &asked, (HandsOver::One, true), |hub| {
             let room = Room {
                 messages: NonZeroUsize::new(3).unwrap(),
                 bytes: usize::MAX,

@@ -148,6 +148,7 @@ public sealed class PartitionCaseTests
         ListedFile[] files = FilesOf(folder, question);
 
         Seen seen = ReadAll(files, StartOf(question), IncludesOffset(question));
+        FirstCheckpoints.ShouldBe(seen.First, StartOf(question), FirstCheckpoints.Of(question, StartOf));
 
         string[] expected = File.ReadAllLines(Path.Combine(folder, "expected.jsonl"));
         seen.Lines.Count.ShouldBe(expected.Length);
@@ -171,6 +172,38 @@ public sealed class PartitionCaseTests
                 (seen.Error, seen.Failure).ShouldBe((null, null));
                 break;
         }
+    }
+
+    /// <summary>The step in front of the first item changes nothing in the stream. It gives the place, and does no more for that than the start needs.</summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void Read_PartitionCaseBehindTheStep_GivesTheSameStreamAndCheckpoint(string name)
+    {
+        string folder = Path.Combine(s_root, name);
+        JsonElement question = JsonOf(folder, "case.json");
+        ListedFile[] files = FilesOf(folder, question);
+        Start start = StartOf(question);
+        Start? first = FirstCheckpoints.Of(question, StartOf);
+        Seen without = ReadAll(files, start, IncludesOffset(question));
+        bool isToldTwice = false;
+
+        Seen seen = ReadAll(files, start, IncludesOffset(question), reader =>
+        {
+            if (!reader.FindFirstCheckpoint())
+            {
+                return false;
+            }
+            FirstCheckpoints.ShouldBeKnown(reader.FirstCheckpoint, start, first);
+            isToldTwice = reader.FindFirstCheckpoint();
+            FirstCheckpoints.ShouldBeKnown(reader.FirstCheckpoint, start, first);
+            return true;
+        });
+
+        seen.Lines.Select(static line => line.ToJsonString())
+            .ShouldBe(without.Lines.Select(static line => line.ToJsonString()));
+        (seen.Error?.Message, seen.Failure?.FileName).ShouldBe((without.Error?.Message, without.Failure?.FileName));
+        FirstCheckpoints.ShouldBe(seen.First, start, first);
+        isToldTwice.ShouldBe(start is not Start.Newest || without.Error is null && without.Failure is null);
     }
 
     internal static bool IncludesOffset(JsonElement question) => question.GetProperty("include_offset").GetBoolean();
@@ -375,6 +408,7 @@ public sealed class PartitionCaseTests
     /// <param name="Checkpoints">The checkpoint after each event, as if its batch ended there.</param>
     /// <param name="Error">What ended it, if it is the fault of a file whose bytes are there.</param>
     /// <param name="Failure">Anything else that ended it.</param>
+    /// <param name="First">The checkpoint in front of the first event, as the reader tells it at the end.</param>
     internal sealed record Seen(
         List<JsonNode> Lines,
         List<long> Numbers,
@@ -382,10 +416,21 @@ public sealed class PartitionCaseTests
         List<int> Batches,
         List<Checkpoint> Checkpoints,
         CaptureFormatException? Error,
-        FilesFailure? Failure
+        FilesFailure? Failure,
+        Start? First
     );
 
-    internal static Seen ReadAll(ListedFile[] files, Start start, bool includeOffset)
+    /// <summary>Reads to the end.</summary>
+    /// <param name="files">The files of the case.</param>
+    /// <param name="start">Where the read starts.</param>
+    /// <param name="includeOffset">Whether the lines name the offsets.</param>
+    /// <param name="before">Goes in front of the first item. False if the read has ended there.</param>
+    internal static Seen ReadAll(
+        ListedFile[] files,
+        Start start,
+        bool includeOffset,
+        Func<FilesReader, bool>? before = null
+    )
     {
         List<JsonNode> lines = [];
         List<long> numbers = [];
@@ -396,9 +441,13 @@ public sealed class PartitionCaseTests
         CaptureFormatException? error = null;
         try
         {
-            PartitionItem item;
-            while ((item = reader.Read()) is PartitionItem.Events or PartitionItem.Gap)
+            PartitionItem item = PartitionItem.Failed;
+            while (
+                before?.Invoke(reader) is not false
+                && (item = reader.Read()) is PartitionItem.Events or PartitionItem.Gap
+            )
             {
+                before = null;
                 if (item is PartitionItem.Gap)
                 {
                     lines.Add(Written(reader.Gap));
@@ -431,7 +480,7 @@ public sealed class PartitionCaseTests
         reader.Read().ShouldBe(PartitionItem.End, "nothing comes after the end");
         string? ended = error is null ? NameOf(reader.Failure) : CanonicalForm.ErrorName(error.Error);
         lines.Add(CanonicalForm.End(ended));
-        return new Seen(lines, numbers, offsets, batches, checkpoints, error, reader.Failure);
+        return new Seen(lines, numbers, offsets, batches, checkpoints, error, reader.Failure, reader.FirstCheckpoint);
     }
 
     /// <summary>The name that the specification gives an error.</summary>

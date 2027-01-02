@@ -1,0 +1,17 @@
+{
+  "about": "The checkpoint names event 4, which the program has not had. The files lack it, and hold only event 5. The hub still holds it. So the read begins live, and event 4 comes first.",
+  "rules": ["ITEM-13", "ITEM-18", "ITEM-19"],
+  "wrong_reader": [
+    "Begins with event 5 in the files, without asking the hub",
+    "Finds event 4 in the hub, and goes on behind it",
+    "Gives a gap item, since the files lack event 4"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}},
+  "first_checkpoint": {"at_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 7], "last_given": 7},
+  "steps": [],
+  "lines_at_rest": [4]
+}

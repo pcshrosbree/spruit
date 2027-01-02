@@ -370,5 +370,7 @@
   href: ../../../decisions/0195-a-writer-in-rust-sends-with-spruits-own-amqp-code.md
 - name: "0196. How the check gets its events, and what a program can save"
   href: ../../../decisions/0196-how-the-check-gets-its-events-and-what-a-program-can-save.md
+- name: "0197. The checkpoint in front of the first event"
+  href: ../../../decisions/0197-the-checkpoint-in-front-of-the-first-event.md
 - name: "0198. CI asks for the exact .NET SDK"
   href: ../../../decisions/0198-ci-asks-for-the-exact-dotnet-sdk.md

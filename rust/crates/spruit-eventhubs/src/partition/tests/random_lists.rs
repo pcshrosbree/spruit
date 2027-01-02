@@ -5,7 +5,6 @@ use proptest::option;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use super::at_millisecond;
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::partition::resume::{Reference, Resume, Side};
@@ -82,7 +81,7 @@ pub(super) fn a_start() -> impl Strategy<Value = Start> {
             })
         },
     );
-    let times = [89_000, 90_000, 100_500, 120_000, 120_001].map(at_millisecond);
+    let times = vec![89_000, 90_000, 100_500, 120_000, 120_001];
     let at_offset = (offset(), option::of(number()), any::<bool>()).prop_map(
         |(offset, sequence_number, is_behind)| {
             if is_behind {
@@ -101,8 +100,9 @@ pub(super) fn a_start() -> impl Strategy<Value = Start> {
     prop_oneof![
         6 => resume,
         2 => number().prop_map(Start::AtNumber),
-        2 => proptest::sample::select(times.to_vec()).prop_map(Start::AtTime),
+        2 => proptest::sample::select(times).prop_map(Start::AtTime),
         2 => at_offset,
         1 => Just(Start::Newest),
+        1 => Just(Start::Earliest),
     ]
 }

@@ -42,9 +42,10 @@ use super::steps::{Arrival, Jump, LiveStart, LiveSteps, Then};
 use super::try_failure::{failure_of, notes_what_worked};
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::position::EventPosition;
-use crate::partition::Item;
+use crate::partition::first_checkpoint::FirstCheckpoint;
 use crate::partition::known_events::{KnownEvent, KnownEvents};
-use crate::partition::resume::{Reference, Side};
+use crate::partition::resume::{Reference, Resume, Side};
+use crate::partition::{Item, Start};
 use crate::retry::RetryFailure;
 use crate::retry::clock::passes;
 use crate::retry::run::SharedPanic;
@@ -350,6 +351,7 @@ pub(crate) struct LiveRead<P: HubPartition> {
     state: ReadState,
     /// The hub's first event in a read from the earliest one or from a number, until it is taken.
     first: Option<Reference>,
+    first_checkpoint: FirstCheckpoint,
     /// What follows from the last message and has not been given: three items, or two and an error, at most.
     ready: VecDeque<Result<Item, LiveReadError>>,
 }
@@ -369,6 +371,28 @@ where
     /// `max_map_entries` is the limit for one map of an event, as for files (decision 0123, point 1). At a jump in the numbers, the hub has
     /// `answer_time` for a useful answer, and after a break for the event at which the read goes on.
     pub(crate) fn new(
+        partition: P,
+        start: LiveStart,
+        max_map_entries: u64,
+        answer_time: Duration,
+        access: HubAccess,
+    ) -> Self {
+        let (own, lack) = match copy_of_start(&start) {
+            Ok(own) => (own, None),
+            Err(error) => (LiveStart::Earliest, Some(error)),
+        };
+        let limit = max_map_entries;
+        let mut read = Self::inside_another(partition, own, limit, answer_time, access);
+        // It stays the program's place, also if there is no memory to read from there.
+        read.first_checkpoint = FirstCheckpoint::of(start_for_files_too(start));
+        if let Some(error) = lack {
+            read.fails(error.into());
+        }
+        read
+    }
+
+    /// The same for whoever has this read opened, gives its items out, and keeps the first checkpoint.
+    pub(crate) fn inside_another(
         partition: P,
         start: LiveStart,
         max_map_entries: u64,
@@ -421,6 +445,7 @@ where
             reader: LiveEventReader::new(max_map_entries),
             state,
             first: None,
+            first_checkpoint: FirstCheckpoint::kept_elsewhere(),
             ready: VecDeque::new(),
         };
         if let Some(error) = lack {
@@ -471,7 +496,58 @@ where
         while self.ready.is_empty() && !self.is_over() {
             self.goes_on().await;
         }
+        if let Some(Ok(item)) = self.ready.front()
+            && let Err(error) = self.first_checkpoint.sees(item.events())
+        {
+            let ended = self.take_what_has_ended_it();
+            self.fails(ended.unwrap_or_else(|| LiveError::from(error).into()));
+        }
         self.ready.pop_front()
+    }
+
+    /// The first item doesn't come out, and nothing behind it. But what has ended the read already, such as a strategy that panicked, may not get lost.
+    pub(crate) fn take_what_has_ended_it(&mut self) -> Option<LiveReadError> {
+        let ended = self.ready.drain(..).find_map(Result::err);
+        ended.or_else(|| Some(not_told(self.failed_question.take()?, None)))
+    }
+
+    /// The step in front of the first item: the checkpoint that stands there (ITEM-19, decision 0197). At a start at the newest event, this asks the hub for that event. At
+    /// every other one, it waits for nothing. Without this step, the first request for an item asks the same.
+    ///
+    /// If the future is dropped, nothing is lost: the question goes on with the next call, or with the next one of [`Self::next`].
+    ///
+    /// # Errors
+    ///
+    /// The hub hasn't named the event. The read is over, and its next item is `None`.
+    pub(crate) async fn finds_the_first_checkpoint(
+        &mut self,
+    ) -> Result<Option<&Start>, LiveReadError> {
+        while self.first_checkpoint.is_unknown() && !self.is_over() {
+            self.goes_on().await;
+        }
+        // Then the error is all that is there, unless it has come out already.
+        if self.first_checkpoint.is_unknown()
+            && let Some(Err(error)) = self.ready.pop_front()
+        {
+            return Err(error);
+        }
+        Ok(self.first_checkpoint())
+    }
+
+    /// The same as it is now. Once the first event has come out, it is the one right in front of that. `None` if there is none, or none yet.
+    pub(crate) fn first_checkpoint(&self) -> Option<&Start> {
+        self.first_checkpoint.start()
+    }
+
+    /// As if there were none for the copy of an offset that the first checkpoint needs.
+    #[cfg(test)]
+    pub(crate) fn has_no_memory_for_the_first_checkpoint(&mut self) {
+        self.first_checkpoint.lacks_memory = true;
+    }
+
+    /// For whoever has this read opened and gives its items out.
+    pub(crate) fn take_first_checkpoint(&mut self) -> FirstCheckpoint {
+        self.first_checkpoint.take()
     }
 
     /// Comes back once it is known what follows from the hub's first event, or the read has ended. At a start at a number, that event can still wait for
@@ -1183,6 +1259,28 @@ fn copy_of(event: &Reference) -> Result<Reference, LiveError> {
         position: event.position,
         offset: copied(&event.offset)?,
     })
+}
+
+fn copy_of_start(start: &LiveStart) -> Result<LiveStart, LiveError> {
+    Ok(match start {
+        LiveStart::Earliest => LiveStart::Earliest,
+        LiveStart::Event { event, side } => LiveStart::Event {
+            event: copy_of(event)?,
+            side: *side,
+        },
+    })
+}
+
+/// The same start, as one that a read of files has too.
+fn start_for_files_too(start: LiveStart) -> Start {
+    match start {
+        LiveStart::Earliest => Start::Earliest,
+        LiveStart::Event { event, side } => Start::Resume(Resume {
+            event,
+            side,
+            past_unreadable: false,
+        }),
+    }
 }
 
 /// The event that has come, with its own copy of the offset.

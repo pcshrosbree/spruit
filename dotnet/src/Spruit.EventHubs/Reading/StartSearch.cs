@@ -45,6 +45,12 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     /// <summary>The number of the first event that has the offset, and not the number that the start asks for.</summary>
     public long? OtherNumber { get; private set; }
 
+    /// <summary>The event right behind which the read starts: the last one of the files, or the one with the offset. Null if there is none.</summary>
+    public EventFields? Behind { get; private set; }
+
+    /// <summary>At the newest event: no event is in the files. So each of them could be read.</summary>
+    public bool HasNoEvent { get; private set; }
+
     /// <summary>The events of the open file's block, as stored.</summary>
     private List<StoredEvent> Block => state.Stored.Events;
 
@@ -105,8 +111,8 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     private void FindEnd()
     {
         FileFault? decides = null;
-        bool hasEvents = false;
-        for (int index = files.Count - 1; index >= 0 && !hasEvents; index--)
+        EventFields? last = null;
+        for (int index = files.Count - 1; index >= 0 && last is null; index--)
         {
             try
             {
@@ -117,7 +123,7 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
                 }
                 while (file.ReadStored())
                 {
-                    hasEvents |= Block.Count > 0;
+                    last = Block.Count > 0 ? FieldsOf(Block[^1]) : last;
                 }
             }
             catch (CaptureFormatException fault)
@@ -129,6 +135,7 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
         Next = files.Count;
         if (decides is null)
         {
+            (Behind, HasNoEvent) = (last, last is null);
             return;
         }
         if (decides.Group is FaultGroup.CannotBeRead)
@@ -209,8 +216,12 @@ internal sealed partial class StartSearch(IReadOnlyList<ListedFile> files, Captu
     private void GoBehind(CaptureFileReader file)
     {
         state.Resolver.GoOnAfter(ReferenceAt(file).Position);
+        Behind = FieldsOf(Block[Place]);
         Place++;
     }
+
+    private static EventFields FieldsOf(StoredEvent one) =>
+        new(one.SequenceNumber, EventResolver.EnqueuedTimeOf(one), one.Offset);
 
     /// <summary>The event at <see cref="Place"/>, which the read is to name.</summary>
     /// <exception cref="CaptureFormatException">It has no usable time or offset.</exception>

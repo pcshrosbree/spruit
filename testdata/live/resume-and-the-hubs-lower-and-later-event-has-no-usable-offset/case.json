@@ -1,0 +1,18 @@
+{
+  "about": "Neither the files nor the hub hold event 4, the checkpoint's. The files go on with event 7. The hub begins with an event 5 that is an hour later than event 7, but its offset can't be used. So the two are not compared, and nothing is said of different histories. Event 5 would come next. Its number and time show the gap, so the gap item comes before the error for its offset.",
+  "rules": ["EVENT-5", "ITEM-16", "ITEM-17", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with position-mismatch, since event 5 is lower and later than event 7",
+    "Leaves out the gap item",
+    "Gives the gap item without event 5 as the next one found",
+    "Goes on with event 7 in the files"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "first_checkpoint": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 8], "last_given": 8},
+  "steps": [],
+  "lines_at_rest": []
+}

@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::made_files::{FileMaker, MOST_RECORDS, unless_null};
-use super::{Files, at_millisecond, reason_of, written_error};
+use super::{Files, reason_of, written_error};
 use crate::capture::error_name::ErrorName;
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
@@ -172,7 +172,7 @@ fn start_of(start: &Value) -> Start {
         "earliest" => Start::Earliest,
         "newest" => Start::Newest,
         "at_number" => Start::AtNumber(value.as_i64().unwrap()),
-        "at_time" => Start::AtTime(at_millisecond(value.as_i64().unwrap())),
+        "at_time" => Start::AtTime(value.as_i64().unwrap()),
         "at_offset" => Start::AtOffset {
             offset: text(value),
             sequence_number: number("number"),

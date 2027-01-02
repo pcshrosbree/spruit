@@ -16,7 +16,7 @@ use super::silence::{Newest, newest_of};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::partition::resume::Reference;
-use crate::partition::{Gap, GapReason};
+use crate::partition::{Gap, GapReason, Start};
 use crate::question::PartitionRange;
 
 /// Where the program wants the read to start.
@@ -28,6 +28,17 @@ pub(crate) enum Wanted {
     Newest,
     /// With the first event of this time or later. `time_start.rs` has the rules for it.
     Time(Timestamp),
+}
+
+impl Wanted {
+    /// The same start, as one that a read of files has too.
+    pub(crate) fn start(self) -> Start {
+        match self {
+            Self::Number(number) => Start::AtNumber(number),
+            Self::Newest => Start::Newest,
+            Self::Time(time) => Start::AtTime(time.unix_milliseconds()),
+        }
+    }
 }
 
 impl fmt::Display for Wanted {

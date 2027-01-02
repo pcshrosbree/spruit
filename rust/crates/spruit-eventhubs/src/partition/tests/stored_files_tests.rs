@@ -9,10 +9,10 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+use super::Files;
 use super::made_files::{FileMaker, MOST_RECORDS};
 use super::random_lists::{a_file, a_start, made};
 use super::shelf::{Break, Shelf};
-use super::{Files, at_millisecond};
 use crate::Timestamp;
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
@@ -151,7 +151,7 @@ proptest! {
         shelf.gives_parts_of(part);
         let list = shelf.list();
         let start = if is_a_time {
-            Start::AtTime(at_millisecond(1_000_000_000))
+            Start::AtTime(1_000_000_000)
         } else {
             Start::AtNumber(1_000)
         };
@@ -264,7 +264,7 @@ fn each_search_asks_for_no_file_that_it_does_not_need() {
         // The event is the last one of its file.
         (behind(7), vec![three, two, three]),
         // These begin at the first file, whatever comes.
-        (Start::AtTime(at_millisecond(6_000)), vec![one, two]),
+        (Start::AtTime(6_000), vec![one, two]),
         (at_offset("9"), vec![one, two, three]),
     ] {
         let words = format!("{start:?}");
@@ -299,7 +299,7 @@ fn a_file_that_has_broken_off_in_a_search_is_not_asked_for_again() {
         let shelf = three_files();
         let list = shelf.list();
         shelf.breaks(10, shelf.length(10) - 1, with);
-        let start = Start::AtTime(at_millisecond(1_000));
+        let start = Start::AtTime(1_000);
         let mut read = StoredFiles::new(list.len(), start, limits());
         let given: Vec<_> = (0..2)
             .map(|_| numbers_of(next_of(&mut read, &shelf)))
@@ -561,10 +561,7 @@ fn the_item_for_a_probable_match_does_not_wait_for_a_new_start() {
 fn numbers_that_begin_again_in_the_next_file_are_no_fault() {
     for (start, fetched) in [
         (Start::AtNumber(10), vec!["20.avro"]),
-        (
-            Start::AtTime(at_millisecond(10_000)),
-            vec!["10.avro", "20.avro"],
-        ),
+        (Start::AtTime(10_000), vec!["10.avro", "20.avro"]),
     ] {
         let shelf = Shelf::with(&files_of([&[5, 6], &[1, 2]]).listed());
         let words = format!("{start:?}");

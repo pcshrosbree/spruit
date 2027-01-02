@@ -1,5 +1,6 @@
 //! Times, as milliseconds since 1970-01-01T00:00:00Z.
 
+#[cfg(any(test, feature = "storage"))]
 use std::time::SystemTime;
 
 /// 0001-01-01T00:00:00.000Z.
@@ -9,6 +10,7 @@ const LAST: i64 = 253_402_300_799_999;
 
 const DAYS_BEFORE_1970: i64 = 719_162;
 const MILLISECONDS_IN_A_SECOND: i64 = 1000;
+#[cfg(any(test, feature = "storage"))]
 const NANOSECONDS_IN_A_MILLISECOND: u128 = 1_000_000;
 const SECONDS_IN_A_MINUTE: i64 = 60;
 const MINUTES_IN_AN_HOUR: i64 = 60;
@@ -22,6 +24,7 @@ pub(crate) fn in_range(milliseconds: i64) -> bool {
 }
 
 /// In milliseconds since 1970, or the greatest or least number if it is beyond those. No event has such a time.
+#[cfg(any(test, feature = "storage"))]
 pub(crate) fn rounded_up(time: SystemTime) -> i64 {
     match time.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_nanos().div_ceil(NANOSECONDS_IN_A_MILLISECOND))

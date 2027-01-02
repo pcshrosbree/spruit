@@ -789,6 +789,9 @@ class Model:
         if kind == "after_event":
             self.files_from_a_checkpoint(value)
             return
+        if kind == "at_event":
+            self.files_from_an_event_to_come(value)
+            return
         need(kind == "earliest", "the model has no rule for this start in the files")
         if not self.files:
             return
@@ -812,7 +815,9 @@ class Model:
         place = next((seq for seq in self.held if seq >= known["seq"]), None)
         need(place is not None, "the model has no rule for a hub that brings nothing at such a resume")
         what, first = self.found(place)
-        need(what == "event", "the model has no rule for a first event of the hub with such a fault")
+        # One without a usable offset is not compared. If it would come next, the gap item and the error for it follow (decision 0162, point 4).
+        is_next = what == "offset-unusable" and ahead and known["seq"] < first["seq"] < ahead[0]["seq"]
+        need(what == "event" or is_next, "the model has no rule for a first event of the hub with such a fault")
         if own:
             need(self.named(own[0]) == self.named(known) == self.named(first), "both hold the checkpoint's own event")
             return
@@ -834,7 +839,8 @@ class Model:
             self.other = self.named(next_one)
             self.end("position-mismatch")
             return
-        if sound and first["seq"] < next_one["seq"] and self.starts_in_two_histories(first, next_one, known):
+        is_first = sound and what == "event" and first["seq"] < next_one["seq"]
+        if is_first and self.starts_in_two_histories(first, next_one, known):
             return
         if next_one is None or first["seq"] < next_one["seq"]:
             self.gap, self.remembered = ("live-position-missing", known, None), next_one
@@ -843,6 +849,29 @@ class Model:
         need(same, "the model has no rule for two events under one number")
         self.gap = ("files-position-missing", known, None)
         self.remembered = first if first["seq"] > next_one["seq"] else None
+        self.give_files(ahead)
+
+    def files_from_an_event_to_come(self, known):
+        """A resume at an event that the program has not had: it comes first, from whichever origin holds it."""
+        ahead = [event for event in self.files if event["seq"] >= known["seq"]]
+        if ahead and ahead[0]["seq"] == known["seq"]:
+            need(self.named(ahead[0]) == self.named(known), "the model has no rule for another event in the files")
+            self.give_files(ahead)
+            return
+        need(ahead and not fault_in_the_files(ahead[0]), "the model has no rule for files without a later event")
+        is_later = moment(known["enqueued"]) <= moment(ahead[0]["enqueued"])
+        need(is_later, "the model has no rule for files of another history at such a resume")
+        place = next((seq for seq in self.held if seq >= known["seq"]), None)
+        need(place is not None, "the model has no rule for a hub that brings nothing at such a resume")
+        what, first = self.found(place)
+        need(what == "event", "the model has no rule for a first event of the hub with such a fault")
+        if first["seq"] == known["seq"]:
+            need(self.named(first) == self.named(known), "the model has no rule for another event in the hub")
+            self.after, self.remembered = known["seq"] - 1, ahead[0]
+            return
+        need(first["seq"] > ahead[0]["seq"], "the model has no rule for a hub that goes on first")
+        # The event itself is among those that may be missing, so no last one is known (ITEM-16).
+        self.gap, self.remembered = ("files-position-missing", None, None), first
         self.give_files(ahead)
 
     def files_from_a_number(self):

@@ -5,6 +5,7 @@
 
 use super::in_a_search::Aim;
 use super::{JoinedItem, JoinedRead, JoinedReadError, Last, Origin, Phase, copy_of, place_of};
+use crate::ReadError;
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
@@ -33,6 +34,9 @@ where
             Some(FirstAtTheOffset::TheOne { event, side })
                 if !matches!(hub.ready(), Some(Err(_))) =>
             {
+                if let Err(error) = self.finds_the_event(&event, side) {
+                    return self.fails(error);
+                }
                 let resume = Resume {
                     event,
                     side,
@@ -141,6 +145,9 @@ where
             Looked::AfterAPart => self.searches(files, Aim::Offset { word, other }),
             Looked::Ends => self.ends_in(files),
             Looked::Found(Ok((event, side))) => {
+                if let Err(error) = self.finds_the_event(&event, side) {
+                    return self.fails(error);
+                }
                 self.begins_behind(event.position, side);
                 self.begins_at_the_offset(files, event, side, other);
             }
@@ -236,6 +243,19 @@ where
                     .push_back(Ok(mismatch(side, begins.position, in_hand)));
             }
             Beginning::InTheFiles | Beginning::InTheHub => {}
+        }
+        Ok(())
+    }
+
+    /// One of the two sources has the event with the offset. If the read begins behind it, that is the checkpoint from here on, whatever follows.
+    ///
+    /// # Errors
+    ///
+    /// There is no memory for a copy of the offset.
+    fn finds_the_event(&mut self, event: &Reference, side: Side) -> Result<(), FilesError> {
+        if matches!(side, Side::After { .. }) {
+            (self.first_checkpoint.is_behind_a_copy_of(event))
+                .map_err(|_| ReadError::OutOfMemory)?;
         }
         Ok(())
     }

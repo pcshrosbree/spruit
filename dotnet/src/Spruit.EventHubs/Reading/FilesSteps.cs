@@ -165,6 +165,7 @@ internal sealed class FilesSteps<TError>
     public FilesSteps(int files, Start start)
     {
         _files = files;
+        FirstCheckpoint = new FirstCheckpoint(start);
         switch (start)
         {
             case Start.Earliest:
@@ -199,6 +200,10 @@ internal sealed class FilesSteps<TError>
         }
         if (files == 0)
         {
+            if (_newest is not null)
+            {
+                FirstCheckpoint.HasNoEventYet();
+            }
             File = 0;
             EndList();
         }
@@ -220,6 +225,9 @@ internal sealed class FilesSteps<TError>
     /// The read takes events from the hub too. Then no error says that a new read can start where the numbers begin again: that is for a read of files alone (ITEM-22).
     /// </summary>
     public bool AlsoUsesHub { get; init; }
+
+    /// <summary>The checkpoint in front of the first event. Whoever drives this tells it what comes out.</summary>
+    public FirstCheckpoint FirstCheckpoint { get; }
 
     /// <summary>What to do now. It changes only when something is told.</summary>
     public FilesStep Step { get; private set; } = FilesStep.OpenFile;
@@ -308,7 +316,7 @@ internal sealed class FilesSteps<TError>
         if (_newest is not null)
         {
             // The file is read to its end all the same: what fails behind this block counts.
-            _newest.MeetEvent();
+            _newest.MeetEvents(events[events.Count - 1]);
             return;
         }
         if (_checkpoint is not null)
@@ -403,6 +411,7 @@ internal sealed class FilesSteps<TError>
         if (_isAfter)
         {
             _last = found.Position;
+            FirstCheckpoint.BeginsBehind(found);
         }
         Judge(events, block, _isAfter ? stop.Place + 1 : stop.Place);
         if (missing is long number)
@@ -743,6 +752,14 @@ internal sealed class FilesSteps<TError>
             Failure = fault;
             // A new start is looked for behind this file.
             File = fault.File;
+        }
+        else if (search.Last is { } last)
+        {
+            FirstCheckpoint.BeginsBehind(last);
+        }
+        else
+        {
+            FirstCheckpoint.HasNoEventYet();
         }
         Step = WhatWaits();
     }

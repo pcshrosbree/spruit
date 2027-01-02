@@ -16,9 +16,10 @@ use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
 use crate::live::number_start::{Comes, SoughtStart, Unusable, Wanted};
-use crate::live::reader::{LiveError, LiveFault};
+use crate::live::reader::{LiveError, LiveFault, copied};
 use crate::live::silence::{LastEvent, Newest, newest_of};
 use crate::live::steps::{Arrival, LiveStart, Then};
+use crate::partition::first_checkpoint::FirstCheckpoint;
 use crate::partition::resume::Reference;
 use crate::partition::{Gap, GapReason, Item};
 use crate::question::PartitionRange;
@@ -57,6 +58,7 @@ where
         let from = LiveStart::Earliest;
         Self {
             sought_start: Some(SoughtHubStart::Number(start)),
+            first_checkpoint: FirstCheckpoint::of(start.wanted().start()),
             ..Self::new(partition, from, max_map_entries, answer_time, access)
         }
     }
@@ -72,11 +74,12 @@ where
         let from = LiveStart::Earliest;
         Self {
             sought_start: Some(SoughtHubStart::Time(time)),
+            first_checkpoint: FirstCheckpoint::of(Wanted::Time(time).start()),
             ..Self::new(partition, from, max_map_entries, answer_time, access)
         }
     }
 
-    /// Either of the two.
+    /// Either of the two, for whoever has this read opened, gives its items out, and keeps the first checkpoint.
     pub(crate) fn at_a_sought_start(
         partition: P,
         start: SoughtHubStart,
@@ -85,13 +88,17 @@ where
         access: HubAccess,
     ) -> Self {
         let limit = max_map_entries;
-        match start {
+        let read = match start {
             SoughtHubStart::Number(start) => {
                 Self::at_a_number(partition, start, limit, answer_time, access)
             }
             SoughtHubStart::Time(time) => {
                 Self::at_a_time(partition, time, limit, answer_time, access)
             }
+        };
+        Self {
+            first_checkpoint: FirstCheckpoint::kept_elsewhere(),
+            ..read
         }
     }
 
@@ -106,7 +113,7 @@ where
         let from = LiveStart::Earliest;
         Self {
             number: Some(start),
-            ..Self::new(partition, from, max_map_entries, answer_time, access)
+            ..Self::inside_another(partition, from, max_map_entries, answer_time, access)
         }
     }
 
@@ -126,6 +133,14 @@ where
         self.question = None;
         let why = match outcome {
             Ok(Ok(useful)) => {
+                if start.wanted() == Wanted::Newest {
+                    // The start keeps the event for its own comparisons, so this is a copy.
+                    match newest_event_of(&useful.range) {
+                        Ok(Some(newest)) => self.first_checkpoint.is_behind(newest),
+                        Ok(None) => self.first_checkpoint.is_at_the_earliest(),
+                        Err(error) => return self.fails(error.into()),
+                    }
+                }
                 if let Some(number) = start.found(useful.range) {
                     // What is before the start isn't to come, and takes no place of what is.
                     if let Some(first) = number.first_number() {
@@ -396,6 +411,25 @@ where
         self.shows_another_history(Box::new(HubHasGoneBack { before, now }).into());
         true
     }
+}
+
+fn newest_event_of(range: &PartitionRange) -> Result<Option<Reference>, LiveError> {
+    let PartitionRange::HadEvents {
+        newest,
+        offset,
+        enqueued_time,
+        ..
+    } = range
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Reference {
+        position: EventPosition {
+            sequence_number: *newest,
+            enqueued_time: *enqueued_time,
+        },
+        offset: copied(offset)?,
+    }))
 }
 
 /// It names no event. The error for another history names the newest one from before and the one that doesn't fit, or says that the hub now

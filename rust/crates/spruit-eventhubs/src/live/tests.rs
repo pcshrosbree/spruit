@@ -12,6 +12,8 @@ pub(super) mod bytes;
 mod convert_tests;
 mod cursor_tests;
 #[cfg(feature = "storage")]
+mod first_checkpoint_tests;
+#[cfg(feature = "storage")]
 mod first_hub_read_tests;
 #[cfg(feature = "storage")]
 mod forced_switch_tests;

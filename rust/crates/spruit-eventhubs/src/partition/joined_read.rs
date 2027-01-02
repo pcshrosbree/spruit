@@ -23,9 +23,10 @@ use tokio::time::Instant;
 use super::behind_the_files::{BehindTheFiles, WaitTimes};
 use super::fetched_files::{FilesNext, NoMoreFiles};
 use super::files_error::{FilesError, copied};
+use super::first_checkpoint::FirstCheckpoint;
 use super::join::{Beginning, beginning};
 use super::known_events::{KnownEvent, KnownEvents};
-use super::resume::{Reference, Resume, Side};
+use super::resume::{Reference, Resume};
 use super::search::{LastInTheFiles, Start};
 use super::stored_files::StoredFiles;
 use super::{Gap, GapReason, Item};
@@ -71,6 +72,16 @@ pub(crate) enum JoinedItem {
     },
     Gap(Gap),
     ModeChange(ModeChange),
+}
+
+impl JoinedItem {
+    /// `None` if it has none.
+    fn events(&self) -> Option<&EventBatch> {
+        match self {
+            Self::Events { events, .. } => Some(events),
+            Self::Gap(_) | Self::ModeChange(_) => None,
+        }
+    }
 }
 
 /// Why the stream goes on in the hub (ITEM-12).
@@ -313,6 +324,7 @@ pub(crate) struct JoinedRead<P: HubPartition> {
     /// `None` until the files have given an event, and again once the hub is asked for it.
     last_of_the_files: Option<Last>,
     last_sequence_number: Option<i64>,
+    first_checkpoint: FirstCheckpoint,
     ready: VecDeque<Result<JoinedItem, JoinedReadError>>,
 }
 
@@ -383,15 +395,19 @@ where
             times.answer,
             access.clone(),
         );
-        Self::begins_with(
-            Phase::InTheHub(Box::new(hub)),
-            None,
-            later,
-            partition,
-            max_map_entries,
-            times,
-            access,
-        )
+        let phase = Phase::InTheHub(Box::new(hub));
+        Self {
+            first_checkpoint: FirstCheckpoint::of(Start::Newest),
+            ..Self::begins_with(
+                phase,
+                None,
+                later,
+                partition,
+                max_map_entries,
+                times,
+                access,
+            )
+        }
     }
 
     /// The read starts at a sequence number (ITEM-19). A start at the newest event is none for this: see [`Self::at_the_newest`]. The rest
@@ -405,21 +421,20 @@ where
         access: HubAccess,
     ) -> Self {
         let file_count = Some(later.file_count());
-        let files = match start.wanted() {
-            Wanted::Number(number) => later.read_from(Start::AtNumber(number)),
-            Wanted::Newest => later.read_from(Start::Newest),
-            Wanted::Time(time) => later.read_from_a_time(time),
-        };
+        let files = later.read_from(start.wanted().start());
         let phase = at_the_first_event(files, SoughtHubStart::Number(start));
-        Self::begins_with(
-            phase,
-            file_count,
-            later,
-            partition,
-            max_map_entries,
-            times,
-            access,
-        )
+        Self {
+            first_checkpoint: FirstCheckpoint::of(start.wanted().start()),
+            ..Self::begins_with(
+                phase,
+                file_count,
+                later,
+                partition,
+                max_map_entries,
+                times,
+                access,
+            )
+        }
     }
 
     /// The read starts with the first event of this time or later (ITEM-19, decision 0165). The rest is as at [`Self::at_a_number`].
@@ -432,16 +447,20 @@ where
         access: HubAccess,
     ) -> Self {
         let file_count = Some(later.file_count());
-        let phase = at_the_first_event(later.read_from_a_time(time), SoughtHubStart::Time(time));
-        Self::begins_with(
-            phase,
-            file_count,
-            later,
-            partition,
-            max_map_entries,
-            times,
-            access,
-        )
+        let files = later.read_from(Wanted::Time(time).start());
+        let phase = at_the_first_event(files, SoughtHubStart::Time(time));
+        Self {
+            first_checkpoint: FirstCheckpoint::of(Wanted::Time(time).start()),
+            ..Self::begins_with(
+                phase,
+                file_count,
+                later,
+                partition,
+                max_map_entries,
+                times,
+                access,
+            )
+        }
     }
 
     /// The read goes on from a checkpoint that names an event (ITEM-19, decision 0177). The hub has the answer time to give it, if the files don't hold it.
@@ -454,19 +473,24 @@ where
         access: HubAccess,
     ) -> Self {
         let file_count = Some(later.file_count());
+        // clone: the search needs the event, and the checkpoint stays as it was given.
+        let first_checkpoint = FirstCheckpoint::of(Start::Resume(resume.clone()));
         let phase = Phase::SearchesTheFiles {
             files: later.to_be_searched(),
             aim: Box::new(Aim::Checkpoint(resume)),
         };
-        Self::begins_with(
-            phase,
-            file_count,
-            later,
-            partition,
-            max_map_entries,
-            times,
-            access,
-        )
+        Self {
+            first_checkpoint,
+            ..Self::begins_with(
+                phase,
+                file_count,
+                later,
+                partition,
+                max_map_entries,
+                times,
+                access,
+            )
+        }
     }
 
     /// The read starts at or after an offset (ITEM-19). The hub is asked first, and has the answer time for that. The rest is as at
@@ -480,41 +504,35 @@ where
         access: HubAccess,
     ) -> Self {
         let file_count = Some(later.file_count());
-        let (offset, sequence_number, side) = start.named();
-        // clone: the hub and the files are each searched for it.
-        let offset = offset.to_owned();
-        let files = later.read_from(match side {
-            Side::At => Start::AtOffset {
-                offset,
-                sequence_number,
-            },
-            Side::After { .. } => Start::AfterOffset {
-                offset,
-                sequence_number,
-            },
-        });
-        let hub = LiveRead::at_an_offset(
+        let files = later.read_from(start.start());
+        let mut hub = LiveRead::at_an_offset(
             partition.clone(),
             start,
             max_map_entries,
             times.answer,
             access.clone(),
         );
+        // It is that of this read, which gives the items out.
+        let first_checkpoint = hub.take_first_checkpoint();
         let phase = Phase::LooksForTheOffset {
             files,
             hub: Box::new(hub),
         };
-        Self::begins_with(
-            phase,
-            file_count,
-            later,
-            partition,
-            max_map_entries,
-            times,
-            access,
-        )
+        Self {
+            first_checkpoint,
+            ..Self::begins_with(
+                phase,
+                file_count,
+                later,
+                partition,
+                max_map_entries,
+                times,
+                access,
+            )
+        }
     }
 
+    /// At the earliest event, unless whoever calls this says otherwise.
     fn begins_with(
         phase: Phase<P>,
         file_count: Option<usize>,
@@ -541,6 +559,7 @@ where
             heard: Heard::default(),
             last_of_the_files: None,
             last_sequence_number: None,
+            first_checkpoint: FirstCheckpoint::of(Start::Earliest),
             ready: VecDeque::new(),
         }
     }
@@ -549,6 +568,74 @@ where
     ///
     /// If the future is dropped, nothing is lost, and the next call goes on where it was.
     pub(crate) async fn next(&mut self) -> Option<Result<JoinedItem, JoinedReadError>> {
+        if let Err(error) = self.hears_where_it_begins().await {
+            return Some(Err(error));
+        }
+        let next = self.comes_to_the_next().await;
+        if let Some(Ok(item)) = &next
+            && self.first_checkpoint.sees(item.events()).is_err()
+        {
+            let mut ended = self.ready.drain(..).find_map(Result::err);
+            if let Phase::InTheHub(hub) = &mut self.phase {
+                ended = ended.or_else(|| hub.take_what_has_ended_it().map(Into::into));
+            }
+            self.rest = None;
+            self.fails(ended.unwrap_or_else(|| FilesError::from(ReadError::OutOfMemory).into()));
+            return self.ready.pop_front();
+        }
+        next
+    }
+
+    /// The step in front of the first item: the checkpoint that stands there (ITEM-19, decision 0197). At a start at the newest event, this asks the hub for that event. At
+    /// every other one, it waits for nothing. Without this step, the first request for an item asks the same.
+    ///
+    /// If the future is dropped, nothing is lost: the question goes on with the next call, or with the next one of [`Self::next`].
+    ///
+    /// # Errors
+    ///
+    /// The hub hasn't named the event. The read is over, and its next item is `None`.
+    pub(crate) async fn finds_the_first_checkpoint(
+        &mut self,
+    ) -> Result<Option<&Start>, JoinedReadError> {
+        self.hears_where_it_begins().await?;
+        Ok(self.first_checkpoint())
+    }
+
+    /// The same as it is now. Once the first event has come out, it is the one right in front of that. `None` if there is none, or none yet.
+    pub(crate) fn first_checkpoint(&self) -> Option<&Start> {
+        self.first_checkpoint.start()
+    }
+
+    /// As if there were none for the copy of an offset that the first checkpoint needs.
+    #[cfg(test)]
+    pub(crate) fn has_no_memory_for_the_first_checkpoint(&mut self) {
+        self.first_checkpoint.lacks_memory = true;
+    }
+
+    /// At a start at the newest event, the hub says which one that is. From then on, the checkpoint is kept here.
+    async fn hears_where_it_begins(&mut self) -> Result<(), JoinedReadError> {
+        if !self.first_checkpoint.is_unknown() {
+            return Ok(());
+        }
+        let Phase::InTheHub(hub) = &mut self.phase else {
+            return Ok(());
+        };
+        match hub.finds_the_first_checkpoint().await.map(drop) {
+            Ok(()) => {
+                self.first_checkpoint = hub.take_first_checkpoint();
+                Ok(())
+            }
+            // Nobody knows the place then, and the read is over.
+            Err(error) => {
+                self.fails(error);
+                self.ready
+                    .pop_front()
+                    .map_or(Ok(()), |error| error.map(drop))
+            }
+        }
+    }
+
+    async fn comes_to_the_next(&mut self) -> Option<Result<JoinedItem, JoinedReadError>> {
         loop {
             if let Some(ready) = self.ready.pop_front() {
                 return Some(ready);
@@ -716,7 +803,7 @@ where
     fn asks(&self, start: LiveStart) -> LiveRead<P> {
         let partition = self.partition.clone();
         let access = self.access.clone();
-        let mut read = LiveRead::new(
+        let mut read = LiveRead::inside_another(
             partition,
             start,
             self.max_map_entries,
