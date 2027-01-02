@@ -29,7 +29,7 @@ consumer may watch for or ignore.
 > or from bytes that it has, for example from a download or a test. Inside the .NET library, a first version of the
 > per-partition reader goes from a partition's files in storage on to the live hub, in one stream. It isn't public yet. It
 > can start at the earliest event, at a sequence number, at a time, at or after an offset, at the newest event, or from a checkpoint. An earlier version passed [one run on Azure](spikes/results/first-read-run.md) from the earliest event, with one small hub. What
-> was added since has met only our own tests. Inside the Rust library, a first version goes from the files on to the hub too. It can start at the same places, but at most of them it still takes its first files from memory. It isn't public yet either. The reader is being built part by part, from a
+> was added since has met only our own tests. Inside the Rust library, a first version goes from the files on to the hub too. It can start at the same places. It isn't public yet either. The reader is being built part by part, from a
 > written specification and spikes (short experiments) against real Capture files. See [the roadmap](ROADMAP.md), [the design](docs/design/README.md)
 > and [the decision log](docs/decisions/README.md); the design and the decisions are also on
 > [the documentation site](https://pcshrosbree.github.io/spruit/).
