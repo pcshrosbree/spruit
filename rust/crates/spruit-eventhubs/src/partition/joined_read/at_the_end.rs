@@ -60,7 +60,13 @@ impl LaterFiles {
 
     /// A read of the files of the first list from this start.
     pub(super) fn read_from(&self, start: Start) -> Box<StoredFiles> {
-        Box::new(StoredFiles::new(self.file_count(), start, self.limits))
+        let source = self.source.as_ref();
+        Box::new(StoredFiles::beside_a_hub(
+            self.file_count(),
+            start,
+            self.limits,
+            source,
+        ))
     }
 
     /// One that still has to be searched for an event.

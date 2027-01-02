@@ -64,10 +64,12 @@ internal sealed class NumberSearch(long number)
 
     /// <summary>
     /// Looks through a block. Before the event that is looked for, only the numbers have to be good. If that event can't be used, it is a fault of the search, since
-    /// a later file can still rule out this one. But if events can be missing before it, that comes first.
+    /// a later file can still rule out this one. But if events can be missing before it, that comes first in a read of files alone.
     /// </summary>
+    /// <param name="events">Those of the block.</param>
+    /// <param name="alsoUsesHub">Nobody can say that events are missing before the hub has been asked. So no gap item for the start comes before the fault (decision 0201, point 2).</param>
     /// <returns>Null if the search goes on behind this block.</returns>
-    public SearchStop? Look<TEvents>(TEvents events)
+    public SearchStop? Look<TEvents>(TEvents events, bool alsoUsesHub)
         where TEvents : struct, IBlockEvents
     {
         for (int place = 0; place < events.Count; place++)
@@ -84,7 +86,7 @@ internal sealed class NumberSearch(long number)
             }
             if (found.Number >= number)
             {
-                return new SearchStop(place, IsBeforeAll ? null : found.FaultBehind(last: null));
+                return new SearchStop(place, IsBeforeAll && !alsoUsesHub ? null : found.FaultBehind(last: null));
             }
             _last = found.Number;
         }

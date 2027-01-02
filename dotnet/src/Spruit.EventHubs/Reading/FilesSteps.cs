@@ -118,7 +118,7 @@ internal sealed class FilesSteps<TError>
     private FilesFault<TError>? _undecided;
 
     /// <summary>
-    /// The file with the first event behind the start, while a later file can still show that nothing is missing before it (decision 0134, points 2 to 4).
+    /// The file with the first event behind the start, while a later file can still hold the start itself (decision 0134, points 2 to 4; for a read that also uses the hub, decision 0201).
     /// </summary>
     private int? _foundIn;
 
@@ -126,8 +126,8 @@ internal sealed class FilesSteps<TError>
     private EventPosition? _foundAt;
 
     /// <summary>
-    /// It is known where the read starts, and that something is missing before it. But the block with that event isn't at hand any more, so its file is read once
-    /// more up to there.
+    /// It is known how the search ends, and whether a gap item is due for it. But the block with the event that decided it isn't at hand any more, so its file is read
+    /// once more up to there.
     /// </summary>
     private bool _isKnown;
 
@@ -350,7 +350,7 @@ internal sealed class FilesSteps<TError>
             Judge(events, block, first: 0);
             Step = WhatWaits();
         }
-        else if ((_number?.Look(events) ?? _time?.Look(events) ?? _offset?.Look(events)) is SearchStop stop)
+        else if (LookIn(events) is SearchStop stop)
         {
             StartAt(stop, events, block);
         }
@@ -359,6 +359,12 @@ internal sealed class FilesSteps<TError>
             PassOver(events, events.Count);
         }
     }
+
+    /// <summary>The search for a number, a time or an offset looks through this block.</summary>
+    /// <returns>Null if it goes on behind it.</returns>
+    private SearchStop? LookIn<TEvents>(TEvents events)
+        where TEvents : struct, IBlockEvents =>
+        _number?.Look(events, AlsoUsesHub) ?? _time?.Look(events) ?? _offset?.Look(events);
 
     /// <summary>The search has gone past these events, since they come before the start.</summary>
     /// <param name="events">Those of a block.</param>
@@ -391,9 +397,11 @@ internal sealed class FilesSteps<TError>
             Settle(new FilesFault<TError>(File, FailureKind.CannotBeUsed, Error: null, atFault));
             return;
         }
-        // If the file has been opened anew for this event, the gap item has come out already.
+        // If the file has been opened anew for this event, a gap item that was due has come out already.
         long? missing = !_isKnown && _number is { IsBeforeAll: true } search ? search.Number : null;
-        if (missing is not null && _number?.NextUnanswered(File) is int later)
+        // With the hub, the files alone don't settle the start before they have the very number, also if they hold events on both sides of it (decision 0201, point 2).
+        bool isOpen = missing is not null || (AlsoUsesHub && found.Number > _number?.Number);
+        if (isOpen && _number?.NextUnanswered(File) is int later)
         {
             _foundIn = File;
             _foundAt = found.Position;
@@ -623,9 +631,9 @@ internal sealed class FilesSteps<TError>
         }
         if (_undecided is not { } first)
         {
-            // It is certain now that the start is missing. That comes out before anything else can fail (ITEM-22). The block with the event behind it isn't kept, so
-            // that is looked for once more in its file.
-            _gap = _number is { } search ? MissingStart(search.Number, _foundAt) : null;
+            // No file has the start. If it is certain that it is missing, that comes out before anything else can fail (ITEM-22). The block with the event behind it isn't
+            // kept, so that is looked for once more in its file.
+            _gap = _number is { IsBeforeAll: true } search ? MissingStart(search.Number, _foundAt) : null;
             File = _foundIn ?? File;
             _foundIn = null;
             _isKnown = true;

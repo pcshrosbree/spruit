@@ -329,6 +329,60 @@ public sealed class SwitchCaseTests
         }
     }
 
+    /// <summary>The files of a case for which requests fail (<c>requests_fail</c>), and how often the reader has asked for each. For good means here that the program's strategy lets no other try go out.</summary>
+    private sealed class FailingFiles
+    {
+        private readonly Dictionary<string, (bool EveryTime, int Asked)> _files = new(StringComparer.Ordinal);
+
+        public FailingFiles(JsonElement question)
+        {
+            if (!question.TryGetProperty("requests_fail", out JsonElement fails))
+            {
+                return;
+            }
+            string[] paths = [.. LiveCaseTests.ItemsOf(question.GetProperty("files")).Select(static path => $"{path}")];
+            using JsonElement.ObjectEnumerator named = fails.EnumerateObject();
+            foreach (JsonProperty one in named)
+            {
+                bool everyTime = $"{one.Value}" switch
+                {
+                    "every-time" => true,
+                    "until-asked-again" => false,
+                    _ => throw new InvalidDataException($"{one}"),
+                };
+                _files.Add(StoredPartition.NameAt(Array.IndexOf(paths, one.Name)), (everyTime, 0));
+            }
+        }
+
+        public bool Any => _files.Count > 0;
+
+        public bool Has(string? name) => name is not null && _files.ContainsKey(name);
+
+        /// <summary>The answer to a request for this file. Null for the server's own one.</summary>
+        public ServerAnswer? AnswerTo(string name)
+        {
+            lock (_files)
+            {
+                if (!_files.TryGetValue(name, out (bool EveryTime, int Asked) file))
+                {
+                    return null;
+                }
+                _files[name] = file with { Asked = file.Asked + 1 };
+                return file.EveryTime || file.Asked == 0 ? StoredPartition.Refusal(503, "ServerBusy") : null;
+            }
+        }
+
+        /// <summary>The stream doesn't show whether the search for the start has asked again. So this looks.</summary>
+        /// <param name="afterTheSearch">So many requests for each file aren't those of the search.</param>
+        public void ShouldHaveBeenAskedForAgain(int afterTheSearch)
+        {
+            lock (_files)
+            {
+                _files.Values.ShouldAllBe(file => file.Asked - afterTheSearch > 1);
+            }
+        }
+    }
+
     private static async Task PlayAsync(string name, int most, Func<string, string>? asHere = null)
     {
         string folder = Path.Combine(LiveCaseTests.s_root, name);
@@ -342,6 +396,7 @@ public sealed class SwitchCaseTests
         );
 
         int listings = 0;
+        FailingFiles failing = new(question);
         int[] atRest = [.. LiveCaseTests.ItemsOf(question.GetProperty("lines_at_rest")).Select(one => one.GetInt32())];
         PartitionRead how = new()
         {
@@ -351,13 +406,13 @@ public sealed class SwitchCaseTests
                 ? StoredPartition.AnswerTime + (RepeatedQuestion.Between * atRest.Length)
                 : null,
             Stop = stop.Token,
-            Answer = (_, request) =>
+            Answer = (name, request) =>
             {
                 if (request.Query("comp") is "list")
                 {
                     Interlocked.Increment(ref listings);
                 }
-                return null;
+                return failing.AnswerTo(name);
             },
             HubStrategy = LiveCaseTests.OneMoreTry(),
             HubQuestion = hub,
@@ -467,7 +522,7 @@ public sealed class SwitchCaseTests
                     }
                 }
             }
-            await EndAsync(reading, reader, hub, folder, stop);
+            await EndAsync(reading, reader, hub, folder, failing, stop);
         });
 
         hub.OpenReceivers.ShouldBe(0);
@@ -480,20 +535,27 @@ public sealed class SwitchCaseTests
         PartitionReader reader,
         HubStandIn hub,
         string folder,
+        FailingFiles failing,
         CancellationTokenSource stop
     )
     {
         if (EndsByItself(folder))
         {
-            CheckEnd(
-                await SignInStage.SoonAsync(reading),
-                reader,
-                hub,
-                folder,
-                LiveCaseTests.JsonOf(folder, "case.json")
-            );
+            CaptureFormatException? damaged = await SignInStage.SoonAsync(reading);
+            // Behind an event that can't be used, the reader asks the next file where a new read can start.
+            failing.ShouldHaveBeenAskedForAgain(afterTheSearch: damaged is null ? 0 : 1);
+            if (reader.Failure is { Files.Kind: FileFailureKind.RequestFailed } failure && failing.Any)
+            {
+                // The start rests on a file that nobody has read. So nobody asks the hub for it (decision 0201, point 2).
+                failing.Has(failure.Files.FileName).ShouldBeTrue($"{failure}");
+                (damaged, failure.LastSequenceNumber).ShouldBe((null, null));
+                (hub.Questions, hub.Openings.Count).ShouldBe((0, 0));
+                return;
+            }
+            CheckEnd(damaged, reader, hub, folder, LiveCaseTests.JsonOf(folder, "case.json"));
             return;
         }
+        failing.ShouldHaveBeenAskedForAgain(afterTheSearch: 0);
         reading.IsCompleted.ShouldBeFalse();
         await stop.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(() => SignInStage.SoonAsync(reading));
@@ -858,6 +920,7 @@ public sealed class SwitchCaseTests
         || failure.Hub?.Mismatch is not null
         || failure.Files?.Files?.Mismatch is not null
             ? "position-mismatch"
+        : failure.Files is { Kind: FileFailureKind.RequestFailed } ? "request-failed"
         : failure.Hub is { Error: not null } hub ? LiveCaseTests.NameOf(hub)
         : $"{failure}";
 

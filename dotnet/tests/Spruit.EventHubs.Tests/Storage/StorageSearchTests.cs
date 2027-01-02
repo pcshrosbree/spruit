@@ -20,7 +20,7 @@ public sealed class StorageSearchTests
     private delegate ServerAnswer? Does(int number, SetClock clock);
 
     /// <summary>One try for each request, or a wait that the test names. It writes down how long the request had left after a failure.</summary>
-    private sealed class Asked(Func<int, TimeSpan?>? wait = null) : IRetryStrategy
+    internal sealed class Asked(Func<int, TimeSpan?>? wait = null) : IRetryStrategy
     {
         private int _ended;
 

@@ -376,3 +376,5 @@
   href: ../../../decisions/0198-ci-asks-for-the-exact-dotnet-sdk.md
 - name: "0200. Which error ends a read when several wait"
   href: ../../../decisions/0200-which-error-ends-a-read-when-several-wait.md
+- name: "0201. When a file does not answer at a start at a number"
+  href: ../../../decisions/0201-when-a-file-does-not-answer-at-a-start-at-a-number.md

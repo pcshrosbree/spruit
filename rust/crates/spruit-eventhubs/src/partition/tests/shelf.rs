@@ -169,6 +169,17 @@ impl Shelf {
         names.collect()
     }
 
+    /// How often a search for the start that goes on after a failed request asked for the file of this second. Only such a search says how long a request may take. What follows it, such as
+    /// the look for a number where a new read can start, doesn't.
+    pub(crate) fn searches_of(&self, second: u64) -> usize {
+        let name = format!("{second}.avro");
+        let all = self.limits();
+        let of_it = all
+            .iter()
+            .filter(|(file, limit)| *file == name && limit.is_some());
+        of_it.count()
+    }
+
     /// The file of each request, and how long that may take.
     pub(crate) fn limits(&self) -> Vec<(String, Option<Duration>)> {
         let state = self.state();
@@ -257,6 +268,11 @@ impl Shelf {
         let mut state = self.state();
         state.answers = answers;
         state.time_over = time_over;
+    }
+
+    /// How often a request has failed by [`Shelf::answers_by`].
+    pub(crate) fn failures(&self) -> u64 {
+        self.state().failures
     }
 
     /// The place where this request breaks off by [`Shelf::answers_by`], with an error that says which file and which failure it is.

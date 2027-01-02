@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at the number 5. The first two files hold 3, 7 and 8, and each request for the third one fails. A read of files only would begin with 7. Here the start is not settled as long as 5 has not been found, so the read ends with the error of the request, and the reader does not ask the hub.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 7, as in a read of files only",
+    "Asks the hub, and begins with 5 there",
+    "Gives a gap item for the start"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 5},
+  "first_checkpoint": {"at_sequence_number": 5},
+  "files": ["blobs/1.avro", "blobs/2.avro", "blobs/3.avro"],
+  "requests_fail": {"blobs/3.avro": "every-time"},
+  "hub": {"holds": [5, 9], "last_given": 9},
+  "steps": [],
+  "lines_at_rest": []
+}
