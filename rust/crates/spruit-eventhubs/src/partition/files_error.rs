@@ -136,7 +136,11 @@ impl FilesError {
                 Unavailable::Changed | Unavailable::Gone => FailureKind::ChangedOrGone,
                 Unavailable::InArchiveTier => FailureKind::InArchiveTier,
                 Unavailable::WithoutEtag | Unavailable::Empty => FailureKind::Damaged,
-                Unavailable::LengthNotKnown => FailureKind::SomebodyHasToAct,
+                Unavailable::LengthNotKnown
+                | Unavailable::Refused(_)
+                | Unavailable::NotWhatWasAskedFor(_)
+                | Unavailable::NoAddress
+                | Unavailable::TooLong { .. } => FailureKind::SomebodyHasToAct,
             },
             Self::Read(ReadError::Capture(error)) => {
                 if error.kind() == CaptureErrorKind::LimitExceeded {
@@ -172,7 +176,11 @@ impl FilesError {
                 Unavailable::InArchiveTier | Unavailable::WithoutEtag | Unavailable::Empty => {
                     Group::CannotBeRead
                 }
-                Unavailable::LengthNotKnown => Group::Refused,
+                Unavailable::LengthNotKnown
+                | Unavailable::Refused(_)
+                | Unavailable::NotWhatWasAskedFor(_)
+                | Unavailable::NoAddress
+                | Unavailable::TooLong { .. } => Group::Refused,
             },
             Self::Read(ReadError::Capture(error)) => match error.kind() {
                 CaptureErrorKind::UnexpectedSchema

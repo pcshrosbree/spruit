@@ -1,5 +1,8 @@
 //! A file as the listing of a partition gives it.
 
+#[cfg(feature = "storage")]
+use crate::storage::answer_head::AnswerHead;
+
 /// One file of a partition, with what the reader gets when it asks for its bytes.
 #[derive(Clone, Copy)]
 pub(crate) struct ListedFile<'f> {
@@ -16,8 +19,19 @@ pub(crate) enum Content<'f> {
     Unavailable(Unavailable),
 }
 
+/// What an error says of the answer with which storage has refused a file. `None` if there was none.
+#[cfg(feature = "storage")]
+pub(crate) type Answered = Option<AnswerHead>;
+/// Without storage, nothing answers.
+#[cfg(not(feature = "storage"))]
+pub(crate) type Answered = Option<std::convert::Infallible>;
+
 /// Why none of a file's bytes can be had (ITEM-22).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[cfg_attr(
+    not(feature = "storage"),
+    allow(dead_code, reason = "some of these only storage can say")
+)]
 pub(crate) enum Unavailable {
     #[error("the file has changed since it was listed")]
     Changed,
@@ -27,23 +41,22 @@ pub(crate) enum Unavailable {
     InArchiveTier,
     /// So nobody could tell the listed version from another one, and no byte is asked for (decision 0072, point 7).
     #[error("the list of files has no usable ETag for the file, so it can't be read")]
-    #[cfg_attr(
-        not(feature = "storage"),
-        allow(dead_code, reason = "only a list from storage has ETags")
-    )]
     WithoutEtag,
     /// No whole Capture file is (decision 0130, point 6).
     #[error("the file is empty, so it is no whole Capture file")]
-    #[cfg_attr(
-        not(feature = "storage"),
-        allow(dead_code, reason = "only a list from storage has lengths")
-    )]
     Empty,
     /// Somebody has to act (decision 0130, points 5 to 7).
     #[error("storage leaves open how long the listed version of the file is")]
-    #[cfg_attr(
-        not(feature = "storage"),
-        allow(dead_code, reason = "only a list from storage has lengths")
-    )]
     LengthNotKnown,
+    /// Somebody has to act, and the same for each one below.
+    #[error("storage has refused to give the file")]
+    Refused(Answered),
+    /// By decision 0127.
+    #[error("storage has answered with something else than what was asked for")]
+    NotWhatWasAskedFor(Answered),
+    #[error("no address can mean the name of the file")]
+    NoAddress,
+    /// Only where an address has 32 bits.
+    #[error("the file has {length} bytes, and this system can't count so many in memory")]
+    TooLong { length: u64 },
 }

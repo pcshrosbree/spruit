@@ -189,6 +189,7 @@ public sealed class StorageFilesReaderTests
                 {
                     "changed" => EntryState.Changed,
                     "gone" => EntryState.Gone,
+                    "refused" => EntryState.Refused,
                     "archived" => EntryState.Archived,
                     "empty" => EntryState.Sound,
                     "empty-and-changed" => EntryState.Changed,
@@ -224,7 +225,7 @@ public sealed class StorageFilesReaderTests
 
     /// <summary>Only storage can say this of a file, so a read from memory has nothing to compare. <see cref="StorageCaseTests"/> has such cases.</summary>
     private static bool IsOfStorageAlone(StoredEntry entry) =>
-        entry.State is EntryState.NoETagInTheAnswer or EntryState.NoLengthAnywhere;
+        entry.State is EntryState.NoETagInTheAnswer or EntryState.NoLengthAnywhere or EntryState.Refused;
 
     /// <summary>The shared cases with another start than the earliest event that memory can play too, from that start, in parts of both sizes.</summary>
     [Theory]

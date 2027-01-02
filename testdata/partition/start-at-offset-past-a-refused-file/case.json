@@ -1,0 +1,18 @@
+{
+  "about": "Storage refuses the program the right to read the first file. At a start at an offset, the search goes on, and the second file holds the offset.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error of the file that is refused",
+    "Gives a gap item for that file"
+  ],
+  "storage": [
+    {"file": "blobs/1.avro", "state": "refused"}
+  ],
+  "read": "files-only",
+  "start": {"at_offset": "300"},
+  "first_checkpoint": {"at_event": {"seq": 3, "offset": "300", "enqueued": "2026-12-17T22:21:14.123Z"}},
+  "until": "caught-up",
+  "include_offset": false,
+  "asks_hub": false,
+  "files": ["blobs/1.avro", "blobs/2.avro"]
+}

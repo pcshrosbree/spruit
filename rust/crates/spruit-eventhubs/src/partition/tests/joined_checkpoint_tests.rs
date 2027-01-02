@@ -377,7 +377,13 @@ async fn another_event_or_another_history_in_the_files_ends_the_read_without_the
 
 #[tokio::test(start_paused = true)]
 async fn a_file_that_ends_every_read_from_a_checkpoint_does_so_without_the_hub() {
-    for why in ["file-gone", "file-changed"] {
+    for why in [
+        "file-gone",
+        "file-changed",
+        "file-refused",
+        "not-what-was-asked-for",
+        "file-length-unknown",
+    ] {
         let mut stage = reads(AFTER, [fault(why), numbers(&[6])], [0, 8]);
         assert_eq!(stage.now().await, "files", "{why}");
         assert_eq!(stage.hub.openings(), 0);

@@ -455,8 +455,8 @@ fn a_search_asks_for_no_file_that_the_list_rules_out() {
     }
 }
 
-/// A request for the last file, where each of these searches begins, fails for good. The read ends with that failure, and no item comes before it. So does a file that the list gives no
-/// length for.
+/// A request for the last file, where each of these searches begins, fails for good. The read ends with that failure, and no item comes before it. It does so too if
+/// it can't even ask for the file, for a reason that is no fault of that file.
 #[test]
 fn a_failed_request_ends_a_search_and_nothing_comes_before_it() {
     for start in [
@@ -615,15 +615,31 @@ fn a_start_goes_past_a_listed_file_that_cannot_be_read() {
     });
 }
 
-/// Somebody has to act where nobody knows how long a file is. So no start does without the file if it can matter, and the error names no new one. But a search weighs the fault only when it
-/// knows that: it can find its event elsewhere first.
+/// Somebody has to act on each of these. So no start does without the file if it can matter, and the error names no new one. But a search weighs the fault only when it knows that: it can find
+/// its event elsewhere first.
 #[test]
-fn a_file_of_unknown_length_ends_a_start_only_if_it_matters() {
+fn a_file_on_which_somebody_has_to_act_ends_a_start_only_if_it_matters() {
+    ends_a_start_only_if_it_matters(Unavailable::LengthNotKnown, || {
+        NoMoreBytes::Unavailable(Unavailable::LengthNotKnown)
+    });
+    ends_a_start_only_if_it_matters(Unavailable::Refused(None), || {
+        NoMoreBytes::Unavailable(Unavailable::Refused(None))
+    });
+    ends_a_start_only_if_it_matters(Unavailable::NotWhatWasAskedFor(None), || {
+        NoMoreBytes::Unavailable(Unavailable::NotWhatWasAskedFor(None))
+    });
+    ends_a_start_only_if_it_matters(Unavailable::NoAddress, || {
+        NoMoreBytes::Unavailable(Unavailable::NoAddress)
+    });
+    ends_a_start_only_if_it_matters(Unavailable::TooLong { length: 9 }, || {
+        NoMoreBytes::Unavailable(Unavailable::TooLong { length: 9 })
+    });
+}
+
+fn ends_a_start_only_if_it_matters(why: Unavailable, ruled_out: fn() -> NoMoreBytes) {
     let ruling_out = |second| {
         let shelf = three_files();
-        shelf.rules_out(second, || {
-            NoMoreBytes::Unavailable(Unavailable::LengthNotKnown)
-        });
+        shelf.rules_out(second, ruled_out);
         shelf
     };
     let fails = |read: &mut StoredFiles, shelf: &Shelf, words: &str| {
@@ -632,11 +648,7 @@ fn a_file_of_unknown_length_ends_a_start_only_if_it_matters() {
         else {
             panic!("{words}: the file's error");
         };
-        assert_eq!(
-            (file.why, file.new_start),
-            (Unavailable::LengthNotKnown, None),
-            "{words}"
-        );
+        assert_eq!((file.why, file.new_start), (why, None), "{words}");
     };
     let Start::Resume(resume) = behind(4) else {
         panic!("a checkpoint");
@@ -646,21 +658,22 @@ fn a_file_of_unknown_length_ends_a_start_only_if_it_matters() {
         ..resume
     });
     for (second, start) in [(30, Start::Newest), (20, past), (20, behind(4))] {
-        let words = format!("{start:?}");
+        let words = format!("{start:?} {why:?}");
         let shelf = ruling_out(second);
         fails(&mut StoredFiles::new(3, start, limits()), &shelf, &words);
     }
 
-    // On the way back to a number, and on the way forward to an offset, the search meets the file before it finds the event.
+    // On the way back to a number or a checkpoint's event, and on the way forward to an offset, the search meets the file before it finds the event.
     let at_offset = Start::AtOffset {
         offset: "9".to_owned(),
         sequence_number: None,
     };
     for (start, numbers, comes_to_it) in [
         (Start::AtNumber(2), &[2, 3][..], true),
+        (behind(2), &[3], true),
         (at_offset, &[9], false),
     ] {
-        let words = format!("{start:?}");
+        let words = format!("{start:?} {why:?}");
         let shelf = ruling_out(20);
         let mut read = StoredFiles::new(3, start, limits());
         for number in numbers {

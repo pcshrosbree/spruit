@@ -16,12 +16,12 @@ namespace Spruit.EventHubs.Tests.Reading;
 public sealed class PartitionCaseTests
 {
     /// <summary>So that cases cannot get lost. There can be more, and each is read.</summary>
-    private const int AtLeast = 278;
+    private const int AtLeast = 282;
 
     internal static readonly string s_root = Path.Combine(AppContext.BaseDirectory, "testdata", "partition");
 
-    /// <summary>These only storage can say of a file. A file in memory has a length.</summary>
-    private static readonly string[] s_ofStorageAlone = ["empty-without-an-etag", "length-unknown"];
+    /// <summary>These only storage can say of a file. A file in memory has a length, and nobody refuses it.</summary>
+    private static readonly string[] s_ofStorageAlone = ["empty-without-an-etag", "length-unknown", "refused"];
 
     private static IEnumerable<string> Names() =>
         Directory.EnumerateDirectories(s_root).Select(folder => Path.GetFileName(folder)).Order(StringComparer.Ordinal);
@@ -159,8 +159,8 @@ public sealed class PartitionCaseTests
     public void Cases_Shared_AreNotFewerThanExpected()
     {
         AllCases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast);
-        Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast - 2);
-        CasesWithStorage().Count.ShouldBeGreaterThanOrEqualTo(79);
+        Cases().Count.ShouldBeGreaterThanOrEqualTo(AtLeast - 6);
+        CasesWithStorage().Count.ShouldBeGreaterThanOrEqualTo(83);
         // No state has lost its last case. A case with another one needs the words for it in both readers of these cases.
         Names()
             .SelectMany(StatesOf)
@@ -174,6 +174,7 @@ public sealed class PartitionCaseTests
                     "empty-without-an-etag",
                     "gone",
                     "length-unknown",
+                    "refused",
                 ],
                 ignoreOrder: true
             );

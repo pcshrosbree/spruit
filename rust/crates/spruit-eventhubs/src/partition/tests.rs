@@ -55,7 +55,7 @@ use serde_json::{Value, json};
 use self::first_checkpoint_tests::{first_checkpoint_of, what_the_step_gives};
 use super::begun::Begun;
 use super::files_error::{FilesError, Mismatch};
-use super::listed_file::{Content, ListedFile, Unavailable};
+use super::listed_file::{Answered, Content, ListedFile, Unavailable};
 use super::resume::{Reference, Resume, Side};
 use super::search::Start;
 use super::steps::FailureKind;
@@ -119,6 +119,10 @@ fn written_error(error: &FilesError) -> String {
             Unavailable::WithoutEtag => "file-without-etag",
             Unavailable::Empty => "truncated",
             Unavailable::LengthNotKnown => "file-length-unknown",
+            Unavailable::Refused(_) => "file-refused",
+            Unavailable::NotWhatWasAskedFor(_) => "not-what-was-asked-for",
+            Unavailable::NoAddress => "file-without-address",
+            Unavailable::TooLong { .. } => "file-too-long",
         }
         .to_owned(),
         FilesError::OffsetNotFound { .. } => "offset-not-found".to_owned(),
@@ -202,6 +206,7 @@ impl Files {
                 "changed" => Unavailable::Changed,
                 "gone" => Unavailable::Gone,
                 "archived" => Unavailable::InArchiveTier,
+                "refused" => Unavailable::Refused(Answered::default()),
                 "empty" => Unavailable::Empty,
                 "empty-and-changed" => Unavailable::Changed,
                 "empty-without-an-etag" | "length-unknown" => Unavailable::LengthNotKnown,

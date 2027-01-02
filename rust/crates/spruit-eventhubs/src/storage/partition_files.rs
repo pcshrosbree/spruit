@@ -106,8 +106,6 @@ pub(crate) enum NotFetched {
     TooManyDigits { most: usize },
     #[error("the ETags of the partition's files have more than {most} characters together")]
     TooManyEtagCharacters { most: usize },
-    #[error(transparent)]
-    NotAsked(#[from] NotAsked),
     #[error("storage did not give what was asked for")]
     Answer(AnswerError),
     #[error("a request to storage failed")]
@@ -133,7 +131,6 @@ impl NotFetched {
             | Self::TooManyFiles { .. }
             | Self::TooManyDigits { .. }
             | Self::TooManyEtagCharacters { .. }
-            | Self::NotAsked(_)
             | Self::Answer(_)
             | Self::Runtime(_)
             | Self::NoMemory(_) => false,
@@ -165,7 +162,6 @@ impl NotFetched {
             | Self::TooManyFiles { .. }
             | Self::TooManyDigits { .. }
             | Self::TooManyEtagCharacters { .. }
-            | Self::NotAsked(_)
             | Self::Runtime(_) => false,
         }
     }
@@ -210,14 +206,16 @@ fn part_of(
     file: FileInTheList<ListedEntry>,
     names: &PartitionNames,
     part: &Range<usize>,
-) -> Result<FilePart, NotFetched> {
+) -> Result<FilePart, NoMoreBytes> {
+    let name = names.name_of(&file.order);
     let entry = Entry {
-        name: names.name_of(&file.order)?,
+        name: name.map_err(|error| NoMoreBytes::Failed(error.into()))?,
         length: file.version.length,
         etag: file.version.etag.map(str::into_string),
         is_archived: false,
     };
-    Ok(FilePart::of(&entry, to_u64(part.start)..to_u64(part.end))?)
+    FilePart::of(&entry, to_u64(part.start)..to_u64(part.end))
+        .map_err(|why| NoMoreBytes::Unavailable(why.into()))
 }
 
 impl FilesInStorage {
@@ -248,7 +246,7 @@ impl FileSource for FilesInStorage {
         }
         let length = listed_length(file.version.length)
             .and_then(|length| usize::try_from(length).map_err(|_| NotAsked::TooLong { length }));
-        length.map_err(|why| NoMoreBytes::Failed(why.into()))
+        length.map_err(|why| NoMoreBytes::Unavailable(why.into()))
     }
 
     fn most_of_a_part(&self) -> usize {
@@ -271,7 +269,7 @@ impl FileSource for FilesInStorage {
                 Ok(part) => storage.fetches(part, limit).await,
                 Err(why) => ArrivedPart {
                     bytes: Vec::new(),
-                    no_more: Some(NoMoreBytes::Failed(why)),
+                    no_more: Some(why),
                 },
             }
         })
@@ -358,15 +356,13 @@ impl Storage {
     async fn sorts_out(&self, files: Listing<Kept>) -> Result<FileList, NotFetched> {
         let mut files = files.in_order();
         while let Some(name) = files.next_in_doubt()? {
-            let address = EntryAddress::of(&name).ok_or(NotAsked::NoAddress)?;
-            let question = KindSender::asking(self.container.clone(), address);
-            let said = match self.asks(RequestKind::ReadFile, question).await? {
-                Ok(EntryKind::File(said)) => Ok(said),
+            let said = match self.what_is(&name).await? {
                 Ok(EntryKind::Folder) => {
                     files.is_a_folder();
                     continue;
                 }
-                Err(error) => Err(unavailable_by(error).ok_or(NotFetched::Answer(error))?),
+                Ok(EntryKind::File(said)) => Ok(said),
+                Err(why) => Err(why),
             };
             let Some(kept) = files.is_a_file() else {
                 continue;
@@ -384,6 +380,22 @@ impl Storage {
         // This takes no other memory, since the standard library uses that of the entries again. Nothing promises that it always will. If it didn't, a lack of memory here
         // would end the program.
         Ok(files.collect())
+    }
+
+    /// Asks for the properties of an entry. If storage refuses them, or answers with something else, that is a fault of this file alone. If the request fails for good after its tries, nobody knows yet what the entry is.
+    pub(super) async fn what_is(
+        &self,
+        name: &str,
+    ) -> Result<Result<EntryKind, Unavailable>, NotFetched> {
+        let Some(address) = EntryAddress::of(name) else {
+            return Ok(Err(Unavailable::NoAddress));
+        };
+        let question = KindSender::asking(self.container.clone(), address);
+        let said = self.asks(RequestKind::ReadFile, question).await?;
+        said.map_or_else(
+            |error| (unavailable_by(error).map(Err)).ok_or(NotFetched::Answer(error)),
+            |kind| Ok(Ok(kind)),
+        )
     }
 
     async fn fetches(&self, part: FilePart, limit: Option<Duration>) -> ArrivedPart {
@@ -467,16 +479,14 @@ impl ListBounds {
     }
 }
 
-/// What the reader is told if none of a file's bytes can be had. `None` for a failure after which somebody has to act.
+/// What the reader is told if an answer says that no more of a file's bytes can be had. The bytes of the file that came before still count. `None` if the failure is no fault of the file.
 fn unavailable_by(error: AnswerError) -> Option<Unavailable> {
     match error.why {
         Unusable::Changed => Some(Unavailable::Changed),
         Unusable::Gone => Some(Unavailable::Gone),
         Unusable::Archived => Some(Unavailable::InArchiveTier),
-        Unusable::Refused
-        | Unusable::TooLarge
-        | Unusable::Unexpected
-        | Unusable::NoMemory
-        | Unusable::NoRequest => None,
+        Unusable::Refused => Some(Unavailable::Refused(error.head)),
+        Unusable::Unexpected => Some(Unavailable::NotWhatWasAskedFor(error.head)),
+        Unusable::TooLarge | Unusable::NoMemory | Unusable::NoRequest => None,
     }
 }
