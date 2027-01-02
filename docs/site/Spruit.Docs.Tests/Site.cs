@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -58,7 +59,7 @@ internal sealed class Site
         }
     }
 
-    /// <summary>The site, read from the docfx.json found above the test assembly.</summary>
+    /// <summary>The site, read from the docfx.json in the folder that the project file names.</summary>
     public static Site Instance { get; } = new(FindFolder());
 
     /// <summary>The folder holding docfx.json: docs/site.</summary>
@@ -206,20 +207,12 @@ internal sealed class Site
         return new Regex($"^{regex}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     }
 
-    private static string FindFolder()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (
-                File.Exists(Path.Combine(dir.FullName, "docfx.json"))
-                && File.Exists(Path.Combine(dir.FullName, "urls.txt"))
-            )
-            {
-                return dir.FullName;
-            }
-        }
-        throw new InvalidOperationException($"no docfx.json and urls.txt above {AppContext.BaseDirectory}");
-    }
+    private static string FindFolder() =>
+        typeof(Site)
+            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(m => string.Equals(m.Key, "SiteFolder", StringComparison.Ordinal))
+            ?.Value
+        ?? throw new InvalidOperationException("the assembly has no SiteFolder, which the project file should give it");
 
     // The parts of docfx.json the tests read.
     internal sealed record DocfxConfig(BuildConfig Build);
