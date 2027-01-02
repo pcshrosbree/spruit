@@ -9,7 +9,7 @@
 
 **Read an Azure Event Hubs Capture file: one block at a time, from a disk or from memory.**
 
-> **Early development, and not on NuGet yet.** Nothing that a program can use reads from Azure Storage or from the hub. Both are planned.
+> **Early development, and not on NuGet yet.** Nothing that a program can use reads from Azure Storage or from the hub yet. A first version of both is built inside, and [not yet exposed](#what-is-coming).
 
 An event hub keeps its events for a limited time. With Event Hubs Capture switched on, those that it saves live on in files in
 Azure Storage, for as long as you keep the files. The newest events may be in the hub alone. So a program that needs both has two
