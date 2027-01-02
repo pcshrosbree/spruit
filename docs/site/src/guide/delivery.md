@@ -98,7 +98,7 @@ An *offset* names a place in a partition, as the sequence number does. In [our r
 
 These are outside the promise.
 
-- **If a read needs a damaged file, the good events before the fault come first,** and then the read ends with an error. A block that can't be decoded gives nothing.
+- **If a read needs a damaged file, the good events before the fault normally come first,** and then the read ends with an error. A block that can't be decoded gives nothing.
 - **A merged stream can end before it has given you all of these good events.** If the partition's own read delivered any events, the error gives the number of the last one, and you may never have had that event. So go on from your checkpoint, and not from that number.
 - **A restart can sometimes do without the damaged file.** If you allow it to go on although events may be missing, there is a gap item, and good events in that file can be lost too ([the rules](../../../design/api.md#a-file-that-cannot-be-read)).
 - **Some damage doesn't show.** A file that was cut off exactly between two blocks looks whole. A block has no checksum, so an event can be damaged and still look right.

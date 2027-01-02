@@ -107,10 +107,10 @@ and differential fidelity tests, in which the same range read from blobs and fro
 
 **The first release waits for this stage and for [stage 6](#6-an-identifier-and-a-counter-in-each-event).**
 
-**Before the first release that can read from storage or from a hub,** Spruit's telemetry shows two kinds of failure: a
-mistake in Spruit around a sign-in token, if it stops the token's renewal or the program gets no error for it, and a
-failure of the program's retry strategy that the program doesn't hear of
-([decision 0132](docs/decisions/0132-when-a-fault-stops-the-fetch-of-a-token.md)).
+**Before the first release that can read from storage or from a hub,** Spruit's telemetry shows three kinds of failure: a
+mistake in Spruit that stops a token's renewal or that the program gets no error for, a
+failure of the program's retry strategy that the program doesn't hear of, and any other error that gives way to another one when a read ends
+(decisions [0132](docs/decisions/0132-when-a-fault-stops-the-fetch-of-a-token.md), [0137](docs/decisions/0137-when-memory-runs-out-or-spruit-makes-a-mistake.md) and [0200](docs/decisions/0200-which-error-ends-a-read-when-several-wait.md)).
 
 **At the first release,** the pages [Why Spruit](docs/design/why-spruit.md) and
 [The same tasks with both libraries](docs/design/side-by-side.md) are brought up to date: what is in
@@ -170,7 +170,7 @@ unchanged.
 
 This work comes after the reader in stage 3.
 
-**Going on past a damaged part of a Capture file.** Today the reader delivers the good events before the
+**Going on past a damaged part of a Capture file.** Today the reader normally delivers the good events before the
 damage, and then the read ends with an error
 ([decision 0070](docs/decisions/0070-a-file-that-cannot-be-read-ends-the-read.md)). For damage found in the
 middle of reading a partition, an option is planned that a program can turn on. The read would then report
