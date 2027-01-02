@@ -34,7 +34,7 @@ mode changes and gap items, the case's format says what may differ.
 | `amqp/` | not meant for it | all |
 | `merge/` | not yet | not yet |
 
-No reader gives checkpoints with its items yet, so none compares `first_checkpoint`. The files in `samples/` are no shared cases.
+The tests of both libraries compare the checkpoint after each event. None compares `first_checkpoint` yet. The files in `samples/` are no shared cases.
 
 Planned contents:
 

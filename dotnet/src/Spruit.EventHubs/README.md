@@ -96,7 +96,8 @@ errors, asynchronous programs and tests.
 - gets a token for the hub from your credential, hands it to the hub on that connection, and renews it in time;
 - receives the messages of one partition from a hub, makes events of them, and tries to open the hub again after a break;
 - goes on from the files to the hub in one stream. Such a read can start at the earliest event, at a sequence number, at a time, at or after an offset, at the newest event, or from a checkpoint. Before it goes on, it looks in the hub for the last event of the files,
-  and it can look for new files if the hub doesn't have it. If the hub no longer has the read's last event later on, it can go back to the files.
+  and it can look for new files if the hub doesn't have it. If the hub no longer has the read's last event later on, it can go back to the files;
+- gives the place behind each batch of events, from which a later read can go on.
 
 No program can read from storage or from a hub,
 since no public call leads there.
