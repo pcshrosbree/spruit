@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::begun::Begun;
 use super::by_steps::{Over, Search};
 use super::fetched_files::{FetchedFiles, FilesNext, NoMoreFiles};
-use super::fetched_search::{AfterAFailure, FetchedSearch, SearchNext};
+use super::fetched_search::{AfterAFailure, FetchedSearch, InHand, SearchNext};
 use super::file_source::{FileSource, NoMoreBytes};
 use super::files_error::FilesError;
 use super::first_checkpoint::FirstCheckpoint;
@@ -21,6 +21,7 @@ use super::search::{
     AtNumber, AtOffset, AtTime, FaultsAtTheEnd, HOLDS_NONE, LastInTheFiles, Start,
 };
 use super::sought::Sought;
+use super::which_error::{Rank, Ranked};
 use crate::ReadError;
 use crate::capture::limits::Limits;
 use crate::live::time_start::MetInTheFiles;
@@ -33,8 +34,8 @@ pub(crate) struct StoredFiles {
     after_a_failure: AfterAFailure,
     /// `None` if nothing is under way: a search is still to be asked for, or the read has ended.
     stage: Option<Stage>,
-    /// Why no further bytes come of the file that a search has left open, if none do.
-    no_more: Option<NoMoreBytes>,
+    /// What a search had in hand at its end, if what follows from that isn't settled yet.
+    in_hand: InHand,
 }
 
 /// How far the read is. Each search has with it what its end needs.
@@ -109,7 +110,7 @@ impl StoredFiles {
             limits,
             after_a_failure: AfterAFailure::Ends,
             stage: None,
-            no_more: None,
+            in_hand: InHand::default(),
         }
     }
 
@@ -190,7 +191,12 @@ impl StoredFiles {
         if let FilesNext::Give(item) = &next
             && self.sought.first_checkpoint.sees(item.events()).is_err()
         {
-            return FilesNext::Fail(NoMoreFiles::File(ReadError::OutOfMemory.into()));
+            let lack = || NoMoreFiles::File(ReadError::OutOfMemory.into());
+            return FilesNext::Fail(
+                files
+                    .into_what_has_ended_it(source, list)
+                    .unwrap_or_else(lack),
+            );
         }
         self.stage = Some(Stage::Onwards(files));
         next
@@ -350,7 +356,7 @@ impl StoredFiles {
             return Looked::Found(Err(HOLDS_NONE));
         };
         let from = (source, list);
-        self.goes_on_with_the_search(
+        let looked = self.goes_on_with_the_search(
             search,
             from,
             |search| Stage::AtOffset(side, search),
@@ -362,19 +368,28 @@ impl StoredFiles {
                 let (event, begun) = sought.begins_at_an_offset(place, offset, side)?;
                 Ok((Ok((event, side)), Some(begun)))
             },
-        )
+        );
+        if let Looked::Found(Err(error)) = &looked {
+            let mut waits = std::mem::take(&mut self.in_hand).at_an_end();
+            if let Some(why) = NoMoreBytes::goes_before(&mut waits, error.rank()) {
+                self.stage = Some(Stage::HasFailed(why));
+                return Looked::Ends;
+            }
+        }
+        looked
     }
 
     /// The read goes on with this event, which a search has found. The next item is its block, or its own error.
     pub(super) fn goes_on_with(&mut self, behind: EventBehind<'static>) {
-        let no_more = self.no_more.take();
-        self.goes_on_from(behind.begins(), no_more);
+        let InHand { no_more, waits, .. } = std::mem::take(&mut self.in_hand);
+        self.goes_on_from(behind.begins(), no_more, waits);
     }
 
     /// The read ends with the error of the file that can hold the event of a checkpoint and can't be read. It is the next item.
     pub(super) fn is_hidden(&mut self, hiding: Hiding) {
         let begun = self.sought.is_hidden_by(hiding);
-        self.goes_on_from(begun, None);
+        let waits = std::mem::take(&mut self.in_hand).at_an_end();
+        self.goes_on_from(begun, waits, None);
     }
 
     /// `stage` is where the search waits for bytes, and `found` says what follows from its end.
@@ -390,16 +405,24 @@ impl StoredFiles {
                 self.stage = Some(stage(search));
                 return Looked::AfterAPart;
             }
-            SearchNext::Over(over, no_more) => match found(&mut self.sought, *over) {
+            SearchNext::Over { over, in_hand } => match found(&mut self.sought, *over) {
                 Ok((found, Some(begun))) => {
-                    self.goes_on_from(begun, no_more);
+                    let InHand { no_more, waits, .. } = in_hand;
+                    self.goes_on_from(begun, no_more, waits);
                     return Looked::Found(found);
                 }
                 Ok((found, None)) => {
-                    self.no_more = no_more;
+                    self.in_hand = in_hand;
                     return Looked::Found(found);
                 }
-                Err(error) => error,
+                Err(error) => {
+                    let mut no_more = in_hand.at_an_end();
+                    if let Some(why) = NoMoreBytes::goes_before(&mut no_more, error.rank()) {
+                        self.stage = Some(Stage::HasFailed(why));
+                        return Looked::Ends;
+                    }
+                    error
+                }
             },
             SearchNext::Fails(NoMoreFiles::File(error)) => error,
             SearchNext::Fails(NoMoreFiles::Request(error)) => {
@@ -408,12 +431,39 @@ impl StoredFiles {
             }
         };
         // If the files can't be used, a new start is still looked for.
-        self.goes_on_from(Begun::failed(error), None);
+        self.goes_on_from(Begun::failed(error), None, None);
         Looked::Ends
     }
 
-    fn goes_on_from(&mut self, begun: Begun<'static>, no_more: Option<NoMoreBytes>) {
-        let files = FetchedFiles::begun(&self.sought, begun, no_more, self.limits);
+    /// For a read that has no memory to go on: what it knows already and what goes before that (decision 0200), if there is something. The events that it gave last stay away too, so
+    /// this is to be asked before they have come out. It asks for nothing and reads nothing. The
+    /// read is over then.
+    pub(super) fn take_what_has_ended_it(
+        &mut self,
+        source: &dyn FileSource,
+        list: &[FileInTheList<ListedEntry>],
+    ) -> Option<NoMoreFiles> {
+        match self.stage.take() {
+            Some(Stage::Onwards(files)) => files.into_what_has_ended_it(source, list),
+            Some(Stage::HasFailed(why)) => {
+                (why.rank() < Rank::Memory).then_some(NoMoreFiles::Request(why))
+            }
+            _ => {
+                let InHand { no_more, waits, .. } = std::mem::take(&mut self.in_hand);
+                let mut waits = NoMoreBytes::or_what_waits(no_more, waits);
+                let why = NoMoreBytes::goes_before(&mut waits, Rank::Memory);
+                why.map(NoMoreFiles::Request)
+            }
+        }
+    }
+
+    fn goes_on_from(
+        &mut self,
+        begun: Begun<'static>,
+        no_more: Option<NoMoreBytes>,
+        waits: Option<NotFetched>,
+    ) {
+        let files = FetchedFiles::begun(&self.sought, begun, no_more, waits, self.limits);
         self.stage = Some(Stage::Onwards(Box::new(files)));
     }
 }

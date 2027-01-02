@@ -1412,9 +1412,12 @@ public sealed class BackToFilesTests
         });
     }
 
-    /// <summary>The strategy throws as it hears that the hub has refused the place. That is the program's own failure, and it ends the read without a look.</summary>
+    /// <summary>
+    /// The strategy throws as it hears that the hub has refused the place. Something has failed for good, so the read ends without a look. The program hears of the refusal: a later read can begin in the files and
+    /// never ask the hub there (decision 0200).
+    /// </summary>
     [Fact]
-    public async Task ReadAsync_TheStrategyThrowsAtTheRefusal_EndsWithThatAndLooksNowhere()
+    public async Task ReadAsync_TheStrategyThrowsAtTheRefusal_EndsWithTheRefusalAndLooksNowhere()
     {
         Stage stage = new();
         await stage.FromThreeOnAsync(async reader =>
@@ -1425,7 +1428,8 @@ public sealed class BackToFilesTests
             stage.Strategy.ThrowsIn = "Ended";
             stage.Hub.Current.Break();
             LiveFailure failure = (await ShouldFailAsync(reader)).Hub.ShouldNotBeNull();
-            failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(stage.Strategy.Mistake);
+            failure.PlaceLost.ShouldNotBeNull().Found.ShouldBeNull();
+            failure.Tries.ShouldBeNull();
             stage.Listings.ShouldBe(listed);
         });
     }
@@ -1592,6 +1596,187 @@ public sealed class BackToFilesTests
                 (await ShouldThrowAsync<InvalidOperationException>(reader)).ShouldBeSameAs(mistake);
             }
             stage.Hub.OpenReceivers.ShouldBe(0);
+        });
+    }
+
+    /// <summary>
+    /// The question in a silence fails for good while the hub is opened anew, and then the hub refuses the place. Something has failed for good, so nobody looks into the files, although they could carry the read on.
+    /// The program hears of the refusal (decision 0200).
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_AQuestionHasFailedBeforeTheRefusal_EndsWithTheRefusalAndLooksNowhere()
+    {
+        SilenceTests.HeldQuestion question = new();
+        Stage stage = new() { Question = question };
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            await FallSilentAndGiveFourAsync(stage, question, reader);
+            stage.Comes("4 5");
+            int listed = stage.Listings;
+            stage.Then = HubWith(Held(1), Held(2));
+            stage.BeforeOpening = () =>
+            {
+                question.Reply(SilenceTests.EndsTheRead("the strategy throws"));
+                return Task.CompletedTask;
+            };
+            stage.Hub.Current.Break();
+
+            LiveFailure failure = (await ShouldFailAsync(reader)).Hub.ShouldNotBeNull();
+
+            failure.PlaceLost.ShouldNotBeNull().Found.ShouldBeNull();
+            failure.Question.ShouldBeNull();
+            stage.Listings.ShouldBe(listed);
+        });
+    }
+
+    /// <summary>
+    /// The link breaks, and the hub no longer has the last event. The strategy throws as it hears that the next receiver has worked. So nobody looks into the files, and whether anything is missing stays open. The
+    /// item for that doesn't come (decision 0200, point 6).
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyThrowsAtALostPlace_EndsWithThatAloneAndLooksNowhere()
+    {
+        Stage stage = new();
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes("3 4");
+            int listed = stage.Listings;
+            stage.Strategy.ThrowsIn = "Ended";
+            stage.Loses(gone: 5, Held(4), Held(5), Held(6));
+
+            (await ShouldFailAsync(reader))
+                .Hub.ShouldNotBeNull()
+                .Tries.ShouldNotBeNull()
+                .Exception.ShouldBeSameAs(stage.Strategy.Mistake);
+            stage.Listings.ShouldBe(listed);
+        });
+    }
+
+    /// <summary>
+    /// The hub has refused the place, and the look into the files fails for good: the strategy for storage throws, or there is no memory. The program hears of the refusal, since a later read may never meet it again
+    /// (decision 0200).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadAsync_TheLookBehindARefusalFailsForGood_EndsWithTheRefusal(bool hasNoMemory)
+    {
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+        Exception mistake = hasNoMemory
+            ? new OutOfMemoryException()
+            : new InvalidOperationException("the program's mistake");
+#pragma warning restore CA2201, MA0012
+        bool throws = false;
+        int thrown = 0;
+        Stage stage = new()
+        {
+            OfFiles = new CountedTries
+            {
+                InEnded = _ =>
+                {
+                    thrown += throws ? 1 : 0;
+                    ThrowIf(throws, mistake);
+                },
+            },
+        };
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            stage.Comes("3 4");
+            stage.Then = HubWith(Held(1), Held(2));
+            throws = true;
+            stage.Hub.Current.Break();
+
+            PartitionFailure failure = await ShouldFailAsync(reader);
+
+            failure.Hub.ShouldNotBeNull().PlaceLost.ShouldNotBeNull().Found.ShouldBeNull();
+            failure.LastSequenceNumber.ShouldBe(3);
+        });
+        thrown.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// A question to the hub fails for good during the look, and then there is no memory for the files. The strategy's failure goes first. The other way round, the files' one does, which is then the strategy's.
+    /// If both were the strategy's, either of the two could come.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadAsync_MemoryRunsOutInTheLookBehindAFailedQuestion_EndsWithTheQuestion(bool isTheOtherWayRound)
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(isTheOtherWayRound ? "no memory" : "the strategy throws");
+        SilenceTests.HeldQuestion question = new();
+        bool isLate = false;
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+        Exception lack = isTheOtherWayRound
+            ? new InvalidOperationException("the program's mistake")
+            : new OutOfMemoryException();
+#pragma warning restore CA2201, MA0012
+        Stage stage = new()
+        {
+            Question = question,
+            OfFiles = new CountedTries { InEnded = _ => ThrowIf(isLate, lack) },
+        };
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            await FallSilentAndGiveFourAsync(stage, question, reader);
+            stage.Comes("7");
+            stage.Loses(gone: 6, Held(5), Held(6), Held(7));
+            stage.Before = _ =>
+            {
+                if (!isLate)
+                {
+                    isLate = true;
+                    question.Reply(reply);
+                }
+                return Task.CompletedTask;
+            };
+
+            if (isTheOtherWayRound)
+            {
+                (await ShouldThrowAsync<InvalidOperationException>(reader)).ShouldBeSameAs(lack);
+                return;
+            }
+            (await ShouldFailAsync(reader)).Hub.ShouldBe(LiveFailure.Of(reply) with { LastSequenceNumber = 4 });
+        });
+    }
+
+    /// <summary>
+    /// The question in a silence fails once the hub is open anew, which no longer has the last event, and its next one can't be used, so the read ends there. Nobody looks into the files for that, and whether anything is missing stays open
+    /// (decision 0200, points 1 and 6).
+    /// </summary>
+    [Theory]
+    [InlineData("the strategy throws")]
+    [InlineData("no memory")]
+    public async Task ReadAsync_AQuestionHasFailedAndTheNextEventCannotBeUsed_EndsWithThatAloneAndLooksNowhere(
+        string what
+    )
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+        SilenceTests.HeldQuestion question = new();
+        Stage stage = new() { Question = question };
+        await stage.FromThreeOnAsync(async reader =>
+        {
+            await FallSilentAndGiveFourAsync(stage, question, reader);
+            stage.Comes("4 5");
+            int listed = stage.Listings;
+            // The hub loses event 4 with the link, so the new receiver has to wait.
+            stage.Loses(gone: 4);
+            Task<PartitionItem> waiting = reader.ReadAsync().AsTask();
+            await SignInStage.UntilAsync(() => stage.Hub.OpenCalls == 1 || waiting.IsCompleted);
+            waiting.IsCompleted.ShouldBeFalse($"{reader.Failure}");
+            question.Reply(reply);
+            stage
+                .Hub.Partition()
+                .ArriveAndAgeOut(
+                    6,
+                    Held(5),
+                    Held(6),
+                    UnusableFirstEventTests.Lacking(UnusableFirstEventTests.Lack.Time, 7)
+                );
+
+            (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Failed, $"{reader.Gap}");
+            (await ShouldFailAsync(reader)).Hub.ShouldBe(LiveFailure.Of(reply) with { LastSequenceNumber = 4 });
+            stage.Listings.ShouldBe(listed);
         });
     }
 

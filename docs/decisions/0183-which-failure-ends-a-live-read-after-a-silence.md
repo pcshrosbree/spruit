@@ -2,7 +2,7 @@
 
 > *After a silence, the reader asks the hub a question, and the program's own retry strategy fails over it. At the same moment, an event comes that would end the read too. A read ends with one error only. It is the failure of the strategy, since that shows a mistake in the program, and a later read can still meet the event.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-31
 - **Deciders:** Peter Shrosbree, by delegation
 - **Adds to:** [0093](0093-more-exact-rules-for-waiting-and-trying-again.md), which leaves open what follows if a strategy throws while the read is ending anyway; [0141](0141-a-gap-item-at-a-start-comes-before-a-lack-of-memory.md), which leaves a read with the hub to a rule of its own; and [0166](0166-when-a-live-read-hears-nothing.md) (point 6)

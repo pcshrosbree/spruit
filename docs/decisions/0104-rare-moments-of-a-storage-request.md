@@ -2,7 +2,7 @@
 
 > *Seven answers for moments that no rule settled. An exception of the program's own retry strategy reaches the program, also after a cancellation, unless the request was failing already. After a cancellation, a read still gives out the events of the block that it is working on, if that is complete. If storage answers a request for a list of files with something that is no list, the request fails at once.*
 
-- **Status:** Superseded in part by [0126](0126-rare-moments-of-a-token-for-storage.md), [0130](0130-more-exact-rules-for-reading-files-from-storage.md), [0137](0137-when-memory-runs-out-or-spruit-makes-a-mistake.md) and [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md)
+- **Status:** Superseded in part by [0126](0126-rare-moments-of-a-token-for-storage.md), [0130](0130-more-exact-rules-for-reading-files-from-storage.md), [0137](0137-when-memory-runs-out-or-spruit-makes-a-mistake.md), [0157](0157-a-lack-of-memory-while-spruit-ends-a-request-to-storage.md) and [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-26
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (point 9), [0085](0085-how-long-spruit-waits-for-storage.md) (points 9 and 13), [0090](0090-corrections-to-how-spruit-waits-and-tries-again.md) (point 11), [0093](0093-more-exact-rules-for-waiting-and-trying-again.md) (points 8, 9, 10 and 21) and [0099](0099-storage-dependencies-logs-and-two-rules-for-retries.md) (point 7, and the first question under "Still open")

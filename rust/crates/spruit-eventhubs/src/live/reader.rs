@@ -421,8 +421,27 @@ pub(super) fn event_of(message: &[u8]) -> Result<Reference, LiveError> {
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For so many more copies of an offset there is memory in this thread. A test can't use the memory up.
+    static COPIES_LEFT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+/// Behind so many more copies of an offset, there is no memory for the next one.
+#[cfg(all(test, feature = "storage"))]
+pub(crate) fn has_memory_for_copies(count: usize) {
+    COPIES_LEFT.set(count);
+}
+
 /// A copy of an offset, which can be nearly as long as a message.
 pub(in crate::live) fn copied(offset: &str) -> Result<String, LiveError> {
+    #[cfg(test)]
+    {
+        let Some(left) = COPIES_LEFT.get().checked_sub(1) else {
+            return Err(BatchError::Allocation(offset.len()).into());
+        };
+        COPIES_LEFT.set(left);
+    }
     let mut copy = String::new();
     copy.try_reserve_exact(offset.len())
         .map_err(|_| BatchError::Allocation(offset.len()))?;

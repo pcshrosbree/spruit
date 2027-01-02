@@ -18,7 +18,7 @@ use crate::partition::files_error::FilesError;
 use crate::partition::first_checkpoint::FirstCheckpoint;
 use crate::partition::resume::{Reference, Resume, Side};
 use crate::partition::{FilesRead, Item, Start};
-use crate::{ReadError, Timestamp};
+use crate::{CaptureErrorKind, ReadError, Timestamp};
 
 /// What a case says of the checkpoint right in front of the first event, or at the end if none comes.
 pub(crate) fn first_checkpoint_of(asked: &Value) -> Option<Start> {
@@ -206,6 +206,25 @@ fn without_memory_for_the_first_checkpoint_the_read_of_files_ends() {
     assert!(matches!(read.next(), Some(Ok(Item::Gap(_)))));
     assert!(matches!(read.next(), Some(Ok(Item::Events(_)))));
     assert_eq!(read.first_checkpoint(), Some(&Start::AtNumber(0)));
+}
+
+/// The block holds a number that doesn't rise. That shows that the partition may have another history, and the program has had no event before it.
+#[test]
+fn without_memory_for_the_first_checkpoint_a_number_that_does_not_rise_comes() {
+    let maker = FileMaker::new();
+    let file =
+        json!({ "blocks": [[[5, 1_000, "a"], [4, 2_000, "b"]], [[6, 3_000, "c"]]], "fault": null });
+    let next = json!({ "blocks": [[[7, 4_000, "d"]]], "fault": null });
+    let files = Files::with_states([maker.make(&file), maker.make(&next)]);
+    let listed = files.listed();
+    let mut read = FilesRead::new(&listed, Start::Earliest, Limits::default());
+    read.has_no_memory_for_the_first_checkpoint();
+    let Some(Err(FilesError::Read(ReadError::Capture(error)))) = read.next() else {
+        panic!("no error of a file");
+    };
+    assert_eq!(error.kind(), CaptureErrorKind::SequenceNumberNotRising);
+    assert_eq!(error.last_sequence_number(), None);
+    assert!(read.next().is_none());
 }
 
 /// An offset can be any text. The message leaves the words out, or a failure would show what it is about.
@@ -501,6 +520,29 @@ mod of_files_and_hub {
             assert!(matches!(error, LiveReadError::StrategyPanicked(this) if this == panic));
             assert!(stage.read.next().await.is_none());
         }
+    }
+
+    /// The question has failed for a lack of memory. The events that are in hand don't come out, so no error may name one of them as the last that the program has had.
+    #[tokio::test(start_paused = true)]
+    async fn of_two_lacks_of_memory_the_one_without_a_number_comes() {
+        let mut stage = Stage::reads([file(&[])], [0, 4], |later, hub, access| {
+            let start = SoughtStart::at(Some(5)).unwrap();
+            JoinedRead::at_a_number(later, start, hub, 10, TIMES, access)
+        });
+        assert_eq!(stage.now().await, "");
+        stage.hub.answers_no_question();
+        assert_eq!(stage.waits(SECOND * 61).await, "");
+        stage.hub.is_told_to_say([Err(NoRange::OutOfMemory)]);
+        stage.hub.answers_questions();
+        stage.hub.gets(7, message(7));
+        stage.read.has_no_memory_for_the_first_checkpoint();
+        assert!(matches!(
+            stage.read.next().await,
+            Some(Err(JoinedReadError::Files(FilesError::Read(
+                ReadError::OutOfMemory
+            ))))
+        ));
+        assert!(stage.read.next().await.is_none());
     }
 
     /// A read of files and hub keeps the checkpoint of the hub's read, which then needs no memory for it.

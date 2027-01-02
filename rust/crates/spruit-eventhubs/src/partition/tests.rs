@@ -45,6 +45,10 @@ mod steps_tests;
 mod stored_files_tests;
 #[cfg(feature = "storage")]
 mod stored_read;
+#[cfg(feature = "storage")]
+mod which_error_tests;
+#[cfg(feature = "storage")]
+mod which_storage_error_tests;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -816,6 +820,13 @@ fn any_number_after_the_greatest_is_an_error_alone() {
     let error = seen.error.unwrap();
     assert_eq!(error.kind(), CaptureErrorKind::SequenceNumberNotRising);
     assert_eq!(error.last_sequence_number(), Some(i64::MAX));
+    // It may be another history.
+    #[cfg(feature = "storage")]
+    {
+        use crate::partition::which_error::{Rank, Ranked};
+        let error = FilesError::from(ReadError::Capture(error));
+        assert_eq!(error.rank(), Rank::Sign);
+    }
 }
 
 /// The second file is decoded in full, so its fault is the number and not the limit.

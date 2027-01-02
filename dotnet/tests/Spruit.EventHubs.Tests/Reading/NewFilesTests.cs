@@ -51,6 +51,8 @@ public sealed class NewFilesTests
         );
         private readonly HubsInTurn _hubs;
         private PartitionReader? _reader;
+        private StoredEntry? _breaking;
+        private bool _hasBroken;
 
         public Stage(string[] files, params HubStandIn[] hubs)
         {
@@ -81,6 +83,11 @@ public sealed class NewFilesTests
 
         /// <summary>So long the hub is tried. Null for no limit.</summary>
         public TimeSpan? HubTimeout { get; init; }
+
+        /// <summary>
+        /// The answer with a file that <see cref="Comes"/> breaks off behind its last block, and the program's strategy for storage throws this as it hears of that. Null if the answer is whole.
+        /// </summary>
+        public Exception? Mistake { get; init; }
 
         /// <summary>Comes in place of an opening of the hub.</summary>
         public Func<CancellationToken, Task<HubOpening>>? InsteadOfOpening
@@ -117,8 +124,14 @@ public sealed class NewFilesTests
                 HubQuestion = Held ?? (IHubQuestion)Question,
                 HubStrategy = ForTheHub,
                 HubTimeout = HubTimeout,
-                Answer = (_, request) =>
+                Strategy = new CountedTries { InEnded = _ => ThrowIfBroken() },
+                Answer = (name, request) =>
                 {
+                    if (_breaking is { } file && file.IsNamed(name))
+                    {
+                        _hasBroken = true;
+                        return StrategyInTheFilesTests.BreakOff(file.Bytes, request);
+                    }
                     if (request.Query("comp") is not "list" || request.Query("marker") is not null)
                     {
                         return null;
@@ -147,11 +160,24 @@ public sealed class NewFilesTests
             _hubs.OpenReceivers.ShouldBe(0);
         }
 
+        private void ThrowIfBroken()
+        {
+            if (_hasBroken && Mistake is { } mistake)
+            {
+                _hasBroken = false;
+                throw mistake;
+            }
+        }
+
         /// <summary>One more file is there, at this place among all.</summary>
-        public void Comes(int place, string sketch) =>
-            Files.Add(
-                new StoredEntry(StoredPartition.NameAt(place), FileSketch.Of(sketch).InAList(place).Bytes.ToArray())
-            );
+        public void Comes(int place, string sketch)
+        {
+            byte[] bytes = FileSketch.Of(sketch).InAList(place).Bytes.ToArray();
+            string name = StoredPartition.NameAt(place);
+            StoredEntry file = new(name, Mistake is null ? bytes : StrategyInTheFilesTests.WithMore(bytes));
+            _breaking = Mistake is null ? null : file;
+            Files.Add(file);
+        }
 
         /// <summary>Asks for the next item, and waits until the read has it or can't go on without the clock.</summary>
         public async Task<Task<PartitionItem>> AskAsync()
@@ -1487,6 +1513,632 @@ public sealed class NewFilesTests
 
             failure.Hub.ShouldNotBeNull().Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(strategy.Mistake);
             failure.LastSequenceNumber.ShouldBe(2);
+        });
+    }
+
+    /// <summary>
+    /// The hub has another event under the number of the files' last one, and the strategy throws as it hears that the hub has answered. The item says what the hub has shown, and the strategy's failure comes in place
+    /// of the error for that (decision 0200).
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyThrowsAtACheckByChoiceThatShowsAnotherEvent_SaysSoFirst()
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2"], HubWith(Held(1), Held(2, later: 5))) { ForTheHub = strategy };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            strategy.ThrowsIn = "Ended";
+
+            await JoinedStartTests.ShouldGiveGapAsync(
+                stage.Reader,
+                new Gap(GapReason.PositionMismatch, Position(2), NextFound: null)
+            );
+            (await ShouldFailAsync(stage.Reader))
+                .Hub.ShouldNotBeNull()
+                .Tries.ShouldNotBeNull()
+                .Exception.ShouldBeSameAs(strategy.Mistake);
+        });
+    }
+
+    /// <summary>
+    /// A switch waits for the hub. While the files are listed once more, an event of the hub comes, and the strategy throws as it hears of that. The new file could carry the read on. But it ends, and what the hub's
+    /// event shows of another history comes first (decision 0200).
+    /// </summary>
+    [Theory]
+    [InlineData("another event")]
+    [InlineData("a lower number")]
+    [InlineData("a later event")]
+    public async Task ReadAsync_TheStrategyThrowsWhileASwitchListsTheFiles_ASignComesFirst(string what)
+    {
+        NotedStrategy strategy = new();
+        HubStandIn then = EmptyHub(Held(2));
+        using Stage stage = new(["1 2"], HubWith(Held(1)), HubWith(Held(5)), then)
+        {
+            ForTheHub = strategy,
+            MayLook = true,
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            while (then.OpenCalls == 0)
+            {
+                await stage.PassAsync(asked, s_step);
+            }
+            await SwitchRestsAsync(stage, then, asked);
+            bool hasCome = false;
+            stage.AtListing = () =>
+            {
+                if (!hasCome)
+                {
+                    hasCome = true;
+                    strategy.ThrowsIn = "Ended";
+                    stage.Comes(1, "3");
+                    then.Partition()
+                        .Arrive(
+                            what switch
+                            {
+                                // The stand-in counts its events itself. What the reader sees is the number in the message.
+                                "another event" => Held(2, later: 5) with { Number = 6 },
+                                "a lower number" => Held(1) with { Number = 6 },
+                                _ => Held(6),
+                            }
+                        );
+                }
+                return null;
+            };
+            for (int steps = 0; !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(60, "the files are never listed");
+                await SwitchCaseTests.PassAtSwitchAsync(then, stage.Clock, () => asked.IsCompleted, s_step);
+            }
+
+            bool isAnother = what is "another event";
+            (await SignInStage.SoonAsync(asked)).ShouldBe(isAnother ? PartitionItem.Gap : PartitionItem.Failed);
+            hasCome.ShouldBeTrue();
+            if (isAnother)
+            {
+                stage.Reader.Gap.ShouldBe(new Gap(GapReason.PositionMismatch, Position(2), NextFound: null));
+            }
+            LiveFailure failure = (await ShouldFailAsync(stage.Reader)).Hub.ShouldNotBeNull();
+            (failure.Error?.Fault, failure.Tries?.Exception).ShouldBe(
+                what is "a lower number"
+                    ? (LiveFault.SequenceNumberNotRising, null)
+                    : ((LiveFault?)null, strategy.Mistake)
+            );
+        });
+    }
+
+    /// <summary>
+    /// A switch waits for the hub, which is asked in the silence. The question fails for good while the files are listed once more, and that brings a new file. Then this comes.
+    /// </summary>
+    /// <param name="sketch">The new file. Null if none comes.</param>
+    /// <param name="reply">What the question fails with.</param>
+    /// <param name="comesFirst">A later event of the hub comes while the question is under way. So nobody waits for that any more, and the files are listed at once.</param>
+    /// <param name="happens">What else happens during the listing. What it gives takes the place of storage's answer.</param>
+    /// <param name="check">Gets the stage and the item.</param>
+    /// <param name="mistake">What the strategy for storage throws over the new file. Null for nothing.</param>
+    /// <param name="hasDisagreed">An earlier check has found another event in the hub under the last one's number, and the program has had the item for that.</param>
+    private static async Task FailAtASwitchAsync(
+        string? sketch,
+        RangeReply reply,
+        bool comesFirst,
+        Func<Stage, HubStandIn, ServerAnswer?> happens,
+        Func<Stage, Task<PartitionItem>, Task> check,
+        Exception? mistake = null,
+        bool hasDisagreed = false
+    )
+    {
+        HubStandIn then = EmptyHub(Held(2));
+        HubStandIn disagrees = HubWith(Held(1), Held(2, later: 5), Held(3));
+        HubStandIn[] before = hasDisagreed ? [disagrees, disagrees] : [HubWith(Held(1)), HubWith(Held(5))];
+        SilenceTests.HeldQuestion question = new();
+        // The check that disagrees asks too.
+        int earlier = hasDisagreed ? 1 : 0;
+        using Stage stage = new(["1 2"], [.. before, then])
+        {
+            Held = question,
+            MayLook = true,
+            Mistake = mistake,
+            // One check, and then the switch.
+            Times = hasDisagreed ? Wait with { BetweenChecks = 2 * Wait.Silence } : null,
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            if (hasDisagreed)
+            {
+                question.Reply(BackToFilesTests.Names(3));
+                (await stage.Reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            }
+            Task<PartitionItem> asked = await stage.AskAsync();
+            while (then.OpenCalls == 0)
+            {
+                await stage.PassAsync(asked, s_step);
+            }
+            await SwitchRestsAsync(stage, then, asked);
+            for (int steps = 0; question.Asked == earlier && !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(60, "the hub is never asked");
+                await SwitchCaseTests.PassAtSwitchAsync(
+                    then,
+                    stage.Clock,
+                    () => asked.IsCompleted || question.Asked > earlier,
+                    s_step
+                );
+            }
+            bool hasFailed = false;
+            stage.AtListing = () =>
+            {
+                if (!hasFailed)
+                {
+                    hasFailed = true;
+                    if (sketch is not null)
+                    {
+                        stage.Comes(1, sketch);
+                    }
+                    question.Reply(reply, earlier + 1);
+                    return happens(stage, then);
+                }
+                return null;
+            };
+            if (comesFirst)
+            {
+                then.Partition().Arrive(Held(6));
+                await SignInStage.UntilAsync(() => hasFailed || asked.IsCompleted);
+                hasFailed.ShouldBeTrue("the files are never listed");
+            }
+            for (int steps = 0; !hasFailed; steps++)
+            {
+                steps.ShouldBeLessThan(10, "the files are never listed");
+                await SignInStage.UntilAsync(() => hasFailed || SwitchCaseTests.WaitsInTheFiles(stage.Clock));
+                if (!hasFailed)
+                {
+                    stage.Clock.Advance(s_step);
+                }
+            }
+            await check(stage, asked);
+        });
+    }
+
+    /// <summary>The new file could carry the read on, and then nobody would hear of the question. So the read ends with that, unless the hub shows another history (decision 0200, points 2 and 5).</summary>
+    [Theory]
+    [InlineData("the strategy throws", null)]
+    [InlineData("no memory", null)]
+    [InlineData("the strategy throws", 6L)]
+    [InlineData("no memory", 6L)]
+    [InlineData("the strategy throws", 1L)]
+    public Task ReadAsync_AQuestionFailsWhileASwitchListsTheFiles_OnlyASignGoesFirst(string what, long? comes)
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+        return FailAtASwitchAsync(
+            "3",
+            reply,
+            comesFirst: false,
+            (_, hub) =>
+            {
+                if (comes is { } number)
+                {
+                    // The stand-in counts its events itself. What the reader sees is the number in the message.
+                    hub.Partition().Arrive(Held(number) with { Number = 6 });
+                }
+                return null;
+            },
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+                LiveFailure failure = (await ShouldFailAsync(stage.Reader)).Hub.ShouldNotBeNull();
+                (failure.Error?.Fault, failure.Question).ShouldBe(
+                    comes == 1 ? (LiveFault.SequenceNumberNotRising, null) : ((LiveFault?)null, reply.Failure)
+                );
+            }
+        );
+    }
+
+    /// <summary>The same, but the new file begins with a number that isn't higher than the last one. That can show another history, so it goes first, also in front of what the strategy has thrown.</summary>
+    [Fact]
+    public Task ReadAsync_AQuestionFailsAndTheNewFileDoesNotRise_EndsWithTheFilesError() =>
+        FailAtASwitchAsync(
+            "2@9000",
+            SilenceTests.EndsTheRead("the strategy throws"),
+            comesFirst: true,
+            static (_, _) => null,
+            static async (stage, asked) =>
+            {
+                await SignInStage.UntilAsync(() => asked.IsCompleted);
+                CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(stage.Reader);
+                (error.Error, error.SequenceNumber).ShouldBe((CaptureError.SequenceNumberNotRising, 2));
+            }
+        );
+
+    /// <summary>
+    /// The new file's first event is good, and the one behind that has a number that doesn't rise. The reader knows of that by then. So this error comes, and not what the question has failed with. The good event stays away (decision 0200,
+    /// points 1 and 2).
+    /// </summary>
+    [Theory]
+    [InlineData("the strategy throws")]
+    [InlineData("no memory")]
+    public Task ReadAsync_AQuestionFailsAndANumberInTheNewFileFalls_EndsWithTheFilesError(string what) =>
+        FailAtASwitchAsync(
+            "3 1",
+            SilenceTests.EndsTheRead(what),
+            comesFirst: true,
+            static (_, _) => null,
+            static async (stage, asked) =>
+            {
+                await SignInStage.UntilAsync(() => asked.IsCompleted);
+                await ShouldEndAtOneAsync(stage.Reader);
+            }
+        );
+
+    /// <summary>The new file begins behind a hole. Its item is due by then, so it comes first. Then the read ends as without it, and the file's event stays away (decision 0200, point 5).</summary>
+    [Theory]
+    [InlineData("the strategy throws", "4")]
+    [InlineData("no memory", "4")]
+    [InlineData("the strategy throws", "4 1")]
+    [InlineData("no memory", "4 1")]
+    public Task ReadAsync_AQuestionFailsAndTheNewFileBeginsBehindAHole_SaysSoFirst(string what, string sketch)
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+        return FailAtASwitchAsync(
+            sketch,
+            reply,
+            comesFirst: true,
+            static (_, _) => null,
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+                stage.Reader.Gap.ShouldBe(new Gap(GapReason.FilesContinuityUnproven, Position(2), Position(4)));
+                if (sketch is "4 1")
+                {
+                    await ShouldEndAtOneAsync(stage.Reader);
+                    return;
+                }
+                PartitionFailure failure = await ShouldFailAsync(stage.Reader);
+                failure.ShouldBe(
+                    new PartitionFailure
+                    {
+                        Hub = LiveFailure.Of(reply) with { LastSequenceNumber = 2 },
+                        LastSequenceNumber = 2,
+                    }
+                );
+            }
+        );
+    }
+
+    /// <summary>Behind the new file's good event stands one without a usable offset. That is no sign of another history, so what the question has failed with goes before it.</summary>
+    [Theory]
+    [InlineData("the strategy throws")]
+    [InlineData("no memory")]
+    public Task ReadAsync_AQuestionFailsAndAnEventInTheNewFileCannotBeUsed_EndsWithTheQuestion(string what)
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+        return FailAtASwitchAsync(
+            "3 4-o",
+            reply,
+            comesFirst: true,
+            static (_, _) => null,
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+                (await ShouldFailAsync(stage.Reader)).Hub.ShouldNotBeNull().Question.ShouldBe(reply.Failure);
+            }
+        );
+    }
+
+    /// <summary>The hub shows another event under the last one's number, and the new file begins behind a hole. Beside two histories, nobody can say what that hole means. So only the item for the two comes, and then what has failed.</summary>
+    [Fact]
+    public Task ReadAsync_AQuestionFailsBesideAnotherHistoryAndAHole_SaysOnlyThatOfTheHistories()
+    {
+        RangeReply reply = SilenceTests.EndsTheRead("the strategy throws");
+        return FailAtASwitchAsync(
+            "4",
+            reply,
+            comesFirst: false,
+            static (_, hub) =>
+            {
+                hub.Partition().Arrive(Held(2, later: 5) with { Number = 6 });
+                return null;
+            },
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Gap, $"{stage.Reader.Failure}");
+                stage.Reader.Gap.ShouldBe(new Gap(GapReason.PositionMismatch, Position(2), NextFound: null));
+                (await ShouldFailAsync(stage.Reader)).Hub.ShouldNotBeNull().Question.ShouldBe(reply.Failure);
+            }
+        );
+    }
+
+    /// <summary>
+    /// Memory has run out over the question, and the strategy for storage has thrown in the request for the new file, in which the read would go on. What the strategy has thrown goes first, whatever that file holds,
+    /// but for a number that doesn't rise. A gap item that is due comes before either (decision 0200, points 1, 2 and 5).
+    /// </summary>
+    [Theory]
+    [InlineData("3", "the strategy")]
+    [InlineData("3 4-o", "the strategy")]
+    [InlineData("4", "a gap, the strategy")]
+    [InlineData("3 1", "the number")]
+    [InlineData("4 1", "a gap, the number")]
+    public async Task ReadAsync_NoMemoryForAQuestionAndTheStrategyThrowsOverTheNewFile_EndsWithTheStrategy(
+        string sketch,
+        string stream
+    )
+    {
+        InvalidOperationException mistake = new("the program's mistake");
+        await FailAtASwitchAsync(
+            sketch,
+            SilenceTests.EndsTheRead("no memory"),
+            comesFirst: true,
+            static (_, _) => null,
+            async (stage, asked) =>
+            {
+                if (stream.StartsWith("a gap", StringComparison.Ordinal))
+                {
+                    (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Gap);
+                    stage.Reader.Gap.ShouldBe(new Gap(GapReason.FilesContinuityUnproven, Position(2), Position(4)));
+                }
+                else
+                {
+                    // Nothing comes in front of the error.
+                    await Should.ThrowAsync<Exception>(() => SignInStage.SoonAsync(asked));
+                }
+                if (stream.EndsWith("the number", StringComparison.Ordinal))
+                {
+                    await ShouldEndAtOneAsync(stage.Reader);
+                    return;
+                }
+                (await ShouldThrowAsync<InvalidOperationException>(stage.Reader)).ShouldBeSameAs(mistake);
+                stage.Reader.Failure.ShouldBeNull();
+            },
+            mistake
+        );
+    }
+
+    /// <summary>The strategy has failed over the question too, or memory has run out over both. Then the question's failure comes.</summary>
+    [Theory]
+    [InlineData("the strategy throws", false)]
+    [InlineData("no memory", true)]
+    public async Task ReadAsync_AQuestionAndTheNewFileFailInTheSameWay_EndsWithTheQuestion(
+        string what,
+        bool lacksMemory
+    )
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+        Exception mistake = lacksMemory ? new OutOfMemoryException() : new InvalidOperationException("the program's");
+#pragma warning restore CA2201, MA0012
+        await FailAtASwitchAsync(
+            "3",
+            reply,
+            comesFirst: true,
+            static (_, _) => null,
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+                (await ShouldFailAsync(stage.Reader)).Hub.ShouldNotBeNull().Question.ShouldBe(reply.Failure);
+            },
+            mistake
+        );
+    }
+
+    /// <summary>
+    /// The hub has disagreed before, and the program has had the item for that. At the switch, the question fails just as an event of the hub comes. The sign is out already, so the question's failure comes in place of the
+    /// error for the two histories (decision 0200, point 2). Only a number that doesn't rise is a sign of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("the strategy throws", "a later event")]
+    [InlineData("no memory", "a later event")]
+    [InlineData("the strategy throws", "another event")]
+    [InlineData("no memory", "another event")]
+    [InlineData("the strategy throws", "a lower number")]
+    public Task ReadAsync_AQuestionFailsAtASwitchAfterADisagreement_EndsWithTheQuestion(string what, string comes)
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+        return FailAtASwitchAsync(
+            sketch: null,
+            reply,
+            comesFirst: false,
+            (_, hub) =>
+            {
+                // The stand-in counts its events itself. What the reader sees is the number in the message.
+                hub.Partition()
+                    .Arrive(
+                        comes switch
+                        {
+                            "another event" => Held(2, later: 5) with { Number = 6 },
+                            "a lower number" => Held(1) with { Number = 6 },
+                            _ => Held(6),
+                        }
+                    );
+                return null;
+            },
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+                PartitionFailure failure = await ShouldFailAsync(stage.Reader);
+                LiveFailure ofHub = failure.Hub.ShouldNotBeNull();
+                (ofHub.Error?.Fault, ofHub.Question, ofHub.Mismatch, failure.LastSequenceNumber).ShouldBe(
+                    comes is "a lower number"
+                        ? (LiveFault.SequenceNumberNotRising, null, null, 2)
+                        : ((LiveFault?)null, reply.Failure, null, 2)
+                );
+            },
+            hasDisagreed: true
+        );
+    }
+
+    /// <summary>The program has had 2, and event 1 behind a good one ends the read.</summary>
+    private static async Task ShouldEndAtOneAsync(PartitionReader reader)
+    {
+        CaptureFormatException error = await ShouldThrowAsync<CaptureFormatException>(reader);
+        (error.Error, error.SequenceNumber, error.LastSequenceNumber, error.NewStart).ShouldBe(
+            (CaptureError.SequenceNumberNotRising, 1, 2, null)
+        );
+        reader.Failure.ShouldBeNull();
+    }
+
+    /// <summary>The files' own error isn't one of those that go first: a listing that fails, or a new file that is damaged.</summary>
+    [Theory]
+    [InlineData("the strategy throws", "the listing")]
+    [InlineData("no memory", "the listing")]
+    [InlineData("the strategy throws", "!Damaged")]
+    [InlineData("no memory", "!Damaged")]
+    public Task ReadAsync_AQuestionFailsAndThenTheFiles_EndsWithTheQuestion(string what, string fails)
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+        bool isListing = fails is "the listing";
+        return FailAtASwitchAsync(
+            isListing ? "3" : fails,
+            reply,
+            comesFirst: true,
+            (_, _) => isListing ? StoredPartition.Refusal(403, "AuthorizationFailure") : null,
+            async (stage, asked) =>
+            {
+                (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+                PartitionFailure failure = await ShouldFailAsync(stage.Reader);
+                (failure.Hub?.Question, failure.Listing, failure.LastSequenceNumber).ShouldBe((reply.Failure, null, 2));
+            }
+        );
+    }
+
+    /// <summary>The program cancels just as the question has failed. Then it gets its own cancellation, and no error.</summary>
+    [Fact]
+    public Task ReadAsync_AQuestionFailsAndTheProgramCancels_IsCancelled() =>
+        FailAtASwitchAsync(
+            "3",
+            SilenceTests.EndsTheRead("the strategy throws"),
+            comesFirst: true,
+            static (stage, _) =>
+            {
+                stage.Cancel();
+                return null;
+            },
+            static async (stage, asked) =>
+            {
+                await SignInStage.UntilAsync(() => asked.IsCompleted);
+                await ShouldThrowAsync<OperationCanceledException>(stage.Reader);
+            }
+        );
+
+    /// <summary>
+    /// The hub disagrees about the last event, and the program has heard of that. At a later check it does so again, and the strategy throws. The item for it doesn't come twice, so the failure comes alone.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyThrowsAtASecondDisagreement_EndsWithThatAlone()
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2"], HubWith(Held(1), Held(2, later: 5), Held(3))) { ForTheHub = strategy };
+        stage.HubNames(1, 3, times: 2);
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            await JoinedStartTests.ShouldGiveGapAsync(
+                stage.Reader,
+                new Gap(GapReason.PositionMismatch, Position(2), NextFound: null)
+            );
+            Task<PartitionItem> asked = await stage.AskAsync();
+            strategy.ThrowsIn = "Ended";
+            for (int steps = 0; !asked.IsCompleted; steps++)
+            {
+                steps.ShouldBeLessThan(200, "the hub is never asked again");
+                await stage.PassAsync(asked, s_step);
+            }
+
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+            (await ShouldFailAsync(stage.Reader))
+                .Hub.ShouldNotBeNull()
+                .Tries.ShouldNotBeNull()
+                .Exception.ShouldBeSameAs(strategy.Mistake);
+        });
+    }
+
+    /// <summary>
+    /// No file has come for the silence time, and the hub begins behind the last event. The strategy throws as it hears of that. The files were listed just before, so nobody has to be asked any more: the read goes live,
+    /// says what is missing, and ends. The hub's event stays out (decision 0200, point 5).
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyThrowsAtTheSwitchAfterAStall_SaysWhatIsMissingFirst()
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2 3"], HubWith(Held(5), Held(6))) { ForTheHub = strategy };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            strategy.ThrowsIn = "Ended";
+            await stage.PassAsync(asked, Wait.Silence);
+
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.ModeChange, $"{stage.Reader.Failure}");
+            stage.ShouldBeStalledAt(3);
+            await stage.ShouldGiveGapAsync(GapReason.LivePositionMissing, 3, 5);
+            (await ShouldFailAsync(stage.Reader))
+                .Hub.ShouldNotBeNull()
+                .Tries.ShouldNotBeNull()
+                .Exception.ShouldBeSameAs(strategy.Mistake);
+        });
+    }
+
+    /// <summary>The hub refuses the place of the files' last event, and the strategy throws as it hears of that. The refusal can mean another history, so the program hears of it. The read never goes live.</summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyThrowsAtTheRefusalOfASwitch_EndsWithTheRefusal()
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2 3"], HubWith(Held(5)), HubWith(Held(5)), HubWith(Held(1)))
+        {
+            ForTheHub = strategy,
+        };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2, 3);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            strategy.ThrowsIn = "Ended";
+            await stage.PassAsync(asked, Wait.Silence);
+
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+            PartitionFailure failure = await ShouldFailAsync(stage.Reader);
+            (failure.Hub?.Ending?.Kind, failure.Hub?.Tries, failure.LastSequenceNumber).ShouldBe(
+                (HubEndingKind.PlaceRefused, null, 3)
+            );
+        });
+    }
+
+    /// <summary>
+    /// The same as at a stall, but the first try to open the hub has failed since the files were listed. They would have to be listed once more before anything counts as missing (decision 0187, point 4). Nobody does that any more, so
+    /// the failure comes alone.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheStrategyThrowsAtTheSwitchAfterAWait_EndsWithThatAlone()
+    {
+        NotedStrategy strategy = new();
+        using Stage stage = new(["1 2"], HubWith(Held(1)), HubWith(Held(5)), HubWith(Held(6))) { ForTheHub = strategy };
+
+        await stage.PlayAsync(async () =>
+        {
+            await ShouldGiveAsync(stage.Reader, ReadOrigin.Files, 1, 2);
+            Task<PartitionItem> asked = await stage.AskAsync();
+            // The next opening is that of the switch. Its second try goes out at once, so no listing lies between the two.
+            stage.InsteadOfOpening = _ =>
+            {
+                stage.InsteadOfOpening = null;
+                return Task.FromResult(new HubOpening(new HubEnding(HubEndingKind.ConnectionFailed, HubStep.Tcp)));
+            };
+            strategy.BeforeTry = next => strategy.ThrowsIn = next.FailedTries == 1 ? "Ended" : strategy.ThrowsIn;
+            int openings = stage.Openings;
+            await stage.PassAsync(asked, Wait.Silence);
+
+            (await SignInStage.SoonAsync(asked)).ShouldBe(PartitionItem.Failed);
+            (await ShouldFailAsync(stage.Reader))
+                .Hub.ShouldNotBeNull()
+                .Tries.ShouldNotBeNull()
+                .Exception.ShouldBeSameAs(strategy.Mistake);
+            stage.Openings.ShouldBe(openings + 2);
         });
     }
 

@@ -11,6 +11,7 @@ use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
 use super::sought::Sought;
 use super::walk::{Next, Walk};
+use super::which_error::Rank;
 use super::{Gap, Item};
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
@@ -170,6 +171,26 @@ impl ListedRead {
     /// As [`Walk::take_the_unproven`].
     pub(crate) fn take_the_unproven(&mut self) -> Option<Gap> {
         self.walk.take_the_unproven()
+    }
+
+    /// As [`Walk::failed_as`].
+    pub(crate) fn failed_as(&self) -> Option<Rank> {
+        self.walk.failed_as()
+    }
+
+    /// As [`Walk::take_the_sign`].
+    pub(crate) fn take_the_sign<F>(
+        &mut self,
+        list: &[FileInTheList<F>],
+        name_of: impl Fn(&FileOrder) -> String,
+    ) -> Option<FilesError> {
+        let files = &self.files;
+        self.walk.take_the_sign(|file| {
+            let listed = files.get(file).and_then(|place| list.get(place));
+            listed
+                .map_or_else(String::new, |file| name_of(&file.order))
+                .into()
+        })
     }
 
     #[cfg(test)]

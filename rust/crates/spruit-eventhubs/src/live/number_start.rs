@@ -381,6 +381,12 @@ impl NumberStart {
         (is_before_them || was_there).then(|| self.unavailable(Some(first)))
     }
 
+    /// The gap item before this first event as far as no other answer is needed for it: the hub had named an event from the number asked for on, and has gone past that one.
+    pub(super) fn known_gap(&self, number: i64, next_found: Option<EventPosition>) -> Option<Gap> {
+        let was_there = self.named.is_some_and(|named| named < number);
+        (was_there && !self.is_covered).then(|| self.unavailable(next_found))
+    }
+
     fn unavailable(&self, next_found: Option<EventPosition>) -> Gap {
         Gap {
             reason: GapReason::StartUnavailable {

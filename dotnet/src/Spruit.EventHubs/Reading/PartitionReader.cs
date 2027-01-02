@@ -125,6 +125,9 @@ internal sealed class PartitionReader
     private Gap? _nextGap;
     private PartitionFailure? _due;
 
+    /// <summary>The same as <see cref="_due"/>, if it is an error in a file, or what the strategy for storage has thrown. At most one of the two is there.</summary>
+    private Exception? _dueInFile;
+
     /// <summary>The last event that the program has had, in this read or before its checkpoint. Null if there is none, or if the files don't hold the checkpoint's.</summary>
     private EventPosition? _last;
 
@@ -252,8 +255,7 @@ internal sealed class PartitionReader
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     public async ValueTask<bool> FindFirstCheckpointAsync() =>
-        FirstCheckpoint is not null
-        || await RunAsync(untilPlace: true).ConfigureAwait(false) is not PartitionItem.Failed;
+        _firstCheckpoint.IsKnown || await RunAsync(untilPlace: true).ConfigureAwait(false) is not PartitionItem.Failed;
 
     /// <summary>
     /// Goes on to the next item. It waits for as long as nothing comes, in the files and at the hub. After an exception or <see cref="PartitionItem.Failed"/> the read is over, and each
@@ -282,6 +284,7 @@ internal sealed class PartitionReader
             return Failure is null ? PartitionItem.End : PartitionItem.Failed;
         }
         bool goesOn = false;
+        long? lastGiven = LastGiven;
         // It stays so if an exception of any kind ends the read.
         _isOver = true;
         try
@@ -304,6 +307,10 @@ internal sealed class PartitionReader
             OperationCanceledException own = new(up.Message, up, _stop);
             _error = own;
             throw own;
+        }
+        catch (Exception error) when (GivesWay(error, lastGiven))
+        {
+            return PartitionItem.Failed;
         }
         catch (Exception error) when (Keep(error))
         {
@@ -378,6 +385,42 @@ internal sealed class PartitionReader
         _wait.Look();
     }
 
+    /// <summary>
+    /// Whether the program hears of something else than this exception: of what the hub's reader knows already, if that has no higher rank (decision 0200, point 1). That can be a refused place while the read looks
+    /// into the files, or what the strategy has thrown at a question. A cancellation of the program's gives way to nothing.
+    /// </summary>
+    /// <param name="error">What was thrown.</param>
+    /// <param name="lastGiven">The number of the last event that has come out before this call. Those of this call don't come out.</param>
+    private bool GivesWay(Exception error, long? lastGiven)
+    {
+        if (_hub is not { } hub || (error is OperationCanceledException && _stop.IsCancellationRequested))
+        {
+            return false;
+        }
+        FailureRank rank = RankOf(error);
+        LiveFailure? first = hub.Failure ?? hub.WaitingFailure;
+        // What is still behind the events of this call goes first only if its place is a better one.
+        if (hub.KnownEnd is { } due && due.Rank < rank && !(first?.Rank <= due.Rank))
+        {
+            first = due;
+        }
+        if (first is not { } known || known.Rank > rank)
+        {
+            return false;
+        }
+        Failure = OfHub(known with { LastSequenceNumber = lastGiven }) with { LastSequenceNumber = lastGiven };
+        return true;
+    }
+
+    /// <summary>The place of an exception among several failures. What no one here throws is from the program's strategy for storage.</summary>
+    private static FailureRank RankOf(Exception error) =>
+        error switch
+        {
+            CaptureFormatException { Error: CaptureError.SequenceNumberNotRising } => FailureRank.Sign,
+            CaptureFormatException => FailureRank.Other,
+            _ => LackOfMemory.IsIn(error) ? FailureRank.NoMemory : FailureRank.Strategy,
+        };
+
     private bool Keep(Exception error)
     {
         _error = error;
@@ -389,21 +432,9 @@ internal sealed class PartitionReader
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     private async ValueTask<PartitionItem> ReadOnAsync()
     {
-        if (_rest is { } rest)
+        if (WhatWaits() is { } waiting)
         {
-            _rest = null;
-            return Take(rest.Item, rest.Events, rest.Gap, rest.Origin);
-        }
-        if (_nextGap is { } next)
-        {
-            _nextGap = null;
-            Gap = next;
-            return PartitionItem.Gap;
-        }
-        if (_due is { } due)
-        {
-            Failure = due;
-            return PartitionItem.Failed;
+            return waiting;
         }
         if (_hub is null)
         {
@@ -449,6 +480,33 @@ internal sealed class PartitionReader
         }
     }
 
+    /// <summary>What an earlier call has left: the rest of an item, one more gap item, or the end behind that. Null if nothing waits.</summary>
+    /// <exception cref="CaptureFormatException">The end is an error in a file.</exception>
+    private PartitionItem? WhatWaits()
+    {
+        if (_rest is { } rest)
+        {
+            _rest = null;
+            return Take(rest.Item, rest.Events, rest.Gap, rest.Origin);
+        }
+        if (_nextGap is { } next)
+        {
+            _nextGap = null;
+            Gap = next;
+            return PartitionItem.Gap;
+        }
+        if (_dueInFile is { } inFile)
+        {
+            ExceptionDispatchInfo.Throw(inFile);
+        }
+        if (_due is { } due)
+        {
+            Failure = due;
+            return PartitionItem.Failed;
+        }
+        return null;
+    }
+
     /// <summary>The next item of a live read. If the hub has lost its last event, that can be one of the files.</summary>
     /// <exception cref="CaptureFormatException">The files have another event under the number of the hub's next one, and its offset can't be used.</exception>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
@@ -456,7 +514,17 @@ internal sealed class PartitionReader
     private async ValueTask<PartitionItem> ReadHubAsync(HubReader hub)
     {
         PartitionItem item = await hub.ReadAsync(_stop).ConfigureAwait(false);
-        if (LossIn(hub, item) is { } loss && await LookInTimeAsync(hub, loss).ConfigureAwait(false) is { } back)
+        Loss? found = LossIn(hub, item);
+        if (
+            found is not null
+            && (hub.HasThrown || hub.KnownEnd is { Rank: FailureRank.Strategy or FailureRank.NoMemory })
+        )
+        {
+            // This item waits for a look into the files, and after a failure there is none (decision 0200, point 6). What has failed comes behind it. If this was no gap item but the hub's refusal, its reader has ended: then it
+            // gives nothing else, and the refusal stands.
+            item = await hub.ReadAsync(_stop).ConfigureAwait(false);
+        }
+        else if (found is { } loss && await LookInTimeAsync(hub, loss).ConfigureAwait(false) is { } back)
         {
             return back;
         }
@@ -464,7 +532,7 @@ internal sealed class PartitionReader
     }
 
     /// <summary>
-    /// What a question in a silence has failed with, if the program hasn't heard of that yet. It goes before every other error, and before the read leaves the hub (decision 0183). Null if nothing waits.
+    /// What a question in a silence has failed with, if the program hasn't heard of that yet. It comes before the read leaves the hub, and before every other error but two: a sign, and if memory ran out over the question, what the strategy has thrown (decisions 0183 and 0200). Null if nothing waits.
     /// </summary>
     private PartitionFailure? WaitingIn(HubReader hub) =>
         hub.WaitingFailure is { } earlier ? OfHub(earlier with { LastSequenceNumber = LastGiven }) : null;
@@ -639,7 +707,12 @@ internal sealed class PartitionReader
         {
             item = await files.ReadAsync().ConfigureAwait(false);
         }
-        catch (CaptureFormatException) when (files.CheckpointEnd is { Step: CheckpointStep.Failed, IsForTheHub: true })
+#pragma warning disable CA1031 // The search is over, so this is the fault of a file that can't be used, or what goes before that: the strategy's failure, or a lack of memory in the same request.
+        catch (Exception error)
+            when (files.CheckpointEnd is { Step: CheckpointStep.Failed, IsForTheHub: true }
+                && (error is CaptureFormatException || files.HasEndedByRequest)
+            )
+#pragma warning restore CA1031
         {
             // The hub comes first. If the files are asked again, they give this error again.
         }
@@ -693,6 +766,10 @@ internal sealed class PartitionReader
         ).GetValueOrDefault();
         _stop.ThrowIfCancellationRequested();
         bool isOld = IsOlder(end.SoundNext?.Position, start.Event.Position);
+        if (check is { HasThrown: true, Gap: { Reason: GapReason.LivePositionMissing } missing })
+        {
+            return EndByStrategy(start, end, check, missing, isOld);
+        }
         switch (check.Outcome)
         {
             case PlaceOutcome.Passed or PlaceOutcome.ProbablyPassed:
@@ -719,17 +796,15 @@ internal sealed class PartitionReader
         if (end.Next is null && check.Found is null && !start.IsDue)
         {
             // Without a later event anywhere, the hub's newest one can show that nothing is missing in that file (ITEM-19, "A blob that cannot be read, at a start").
-            Reference? newest = await FindNewestAsync().ConfigureAwait(false);
-            if (newest is not null && IsSame(newest.Position, start.Event.Position))
+            RangeReply? reply = await AskForNewestAsync().ConfigureAwait(false);
+            if (SilentLink.EndOf(reply) is { } failed)
             {
-                hub.Confirm();
-                _ = GoLive(seen: null);
-                if (string.Equals(newest.Offset, start.Event.Offset, StringComparison.Ordinal))
-                {
-                    return null;
-                }
-                Gap = new Gap(GapReason.PositionUnproven, start.LastKnown, NextFound: null);
-                return PartitionItem.Gap;
+                Failure = OfHub(failed);
+                return PartitionItem.Failed;
+            }
+            if (reply?.Answer?.Range is { } range && range.NewestNumber == start.Event.Position.SequenceNumber)
+            {
+                return CompareWithNewest(hub, start, range);
             }
         }
         // That is their error, so the read ends, and closes the hub.
@@ -782,6 +857,43 @@ internal sealed class PartitionReader
         return PartitionItem.Gap;
     }
 
+    /// <summary>
+    /// The program's strategy has thrown as it heard of the hub's first event, and neither source has the checkpoint's. Nobody asks any further. What the two have shown by then comes first: that they have two
+    /// histories, or else what is missing in front of the event with which the read would go on (decision 0200).
+    /// </summary>
+    /// <param name="start">The checkpoint.</param>
+    /// <param name="end">How the search in the files has ended.</param>
+    /// <param name="check">What the hub has shown.</param>
+    /// <param name="missing">Its gap item.</param>
+    /// <param name="isOld">The files' next event is much earlier than the checkpoint's. It doesn't count as a later one.</param>
+    private PartitionItem EndByStrategy(
+        Start.Resume start,
+        in CheckpointEnd end,
+        in PlaceCheck check,
+        Gap missing,
+        bool isOld
+    )
+    {
+        CloseHub();
+        PartitionFailure failure = OfHub(check.Failure);
+        if (end.IsPastUnreadable)
+        {
+            // A file that can't be read could hold the checkpoint's event. So nobody knows whether anything is missing, or whether the two have two histories (decision 0162, point 6).
+            Failure = failure;
+            return PartitionItem.Failed;
+        }
+        bool isAnother =
+            check.Found is { Position: var inHub }
+            && (isOld || (end.SoundNext is { } sound && Differ(sound.Position, inHub)));
+        long inTheHub = check.Found?.Position.SequenceNumber ?? check.Unusable?.SequenceNumber ?? long.MaxValue;
+        Gap =
+            isAnother ? new Gap(GapReason.PositionMismatch, start.LastKnown, NextFound: null)
+            : isOld || end.Next is not { } next || inTheHub < next.Number ? missing
+            : new Gap(GapReason.FilesPositionMissing, start.LastKnown, next.Position);
+        _due = failure;
+        return PartitionItem.Gap;
+    }
+
     /// <summary>Whether the files' next event comes before the hub's one, or is the same one as far as their fields tell.</summary>
     private static bool IsNotBehind(EventFields? inFiles, KnownEvent inHub) =>
         inFiles is { } next
@@ -826,20 +938,37 @@ internal sealed class PartitionReader
     private static bool IsOlder(EventPosition? higher, EventPosition lower) =>
         higher is { } one && WayBack.IsOlder(one, lower);
 
-    /// <summary>Asks the hub for its newest event. The question begins only now, behind the listing, so an older answer can't count.</summary>
-    /// <returns>Null if there is none, or if no answer has come in the time for that.</returns>
-    /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
-    /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
-    private async ValueTask<Reference?> FindNewestAsync()
+    /// <summary>The hub's newest event has the checkpoint's number, and nothing has come behind it. If it is that event, nothing is missing, and the read waits in the hub. Otherwise the hub has another history, and the read ends.</summary>
+    /// <param name="hub">It waits for the next event.</param>
+    /// <param name="start">The checkpoint.</param>
+    /// <param name="range">The hub's answer.</param>
+    /// <returns>Null if the read goes on without an item.</returns>
+    private PartitionItem? CompareWithNewest(HubReader hub, Start.Resume start, in PartitionRange range)
     {
-        RangeReply? reply = await AskForNewestAsync().ConfigureAwait(false);
-        return reply?.Answer?.Range is { } range
-            ? new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
-            : null;
+        PlaceCheck check = LivePlace.Check(
+            start,
+            new Reference(new EventPosition(range.NewestNumber, range.NewestTime), range.NewestOffset)
+        );
+        if (check.Outcome is PlaceOutcome.AnotherEvent)
+        {
+            CloseHub();
+            _due = OfHub(check.Failure);
+        }
+        else
+        {
+            hub.Confirm();
+            _ = GoLive(seen: null);
+        }
+        if (check.Gap is not { } gap)
+        {
+            return null;
+        }
+        Gap = gap;
+        return PartitionItem.Gap;
     }
 
-    /// <summary>Asks the hub how far its partition goes.</summary>
-    /// <returns>What came of it.</returns>
+    /// <summary>Asks the hub how far its partition goes. The question begins only now, so an older answer can't count.</summary>
+    /// <returns>What came of it. If the time for the answer is over, the reply says so.</returns>
     /// <exception cref="OperationCanceledException">The program has cancelled.</exception>
     /// <exception cref="OutOfMemoryException">There is not enough memory.</exception>
     private ValueTask<RangeReply?> AskForNewestAsync() => AskForNewestAsync(_sources.HubQuestion);
@@ -897,8 +1026,9 @@ internal sealed class PartitionReader
         {
             PartitionItem.Gap when hub.Gap is { Reason: GapReason.LivePositionMissing, NextFound: var next } =>
                 new Loss(next?.SequenceNumber ?? hub.NumberBehindLoss, next),
-            // If the strategy has thrown at that, there are tries, and that is the end.
-            PartitionItem.Failed when hub.Failure is { PlaceLost.Found: null, Tries: null } => new Loss(
+            // If something else has failed too, that is the end.
+            PartitionItem.Failed
+                when hub.Failure is { PlaceLost.Found: null, Tries: null } && hub.WaitingFailure is null => new Loss(
                 null,
                 null,
                 IsRefused: true
@@ -1381,7 +1511,14 @@ internal sealed class PartitionReader
             {
                 check = await CheckUntilNextListAsync(hub).ConfigureAwait(false);
             }
-            bool isLost = hub.IsGone || check.Outcome is PlaceOutcome.SomethingLater;
+            // If the strategy has thrown at a later event, nobody lists the files again. Without a wait, nobody has to, so the read says what is missing before it ends (decision 0200, point 5).
+            bool isLost =
+                hub.IsGone
+                || check.Outcome is PlaceOutcome.SomethingLater
+                || (
+                    check is { HasThrown: true, Found: not null, Gap.Reason: GapReason.LivePositionMissing }
+                    && hub.Waits == waits
+                );
             // Before the program hears of a loss, the files are looked at as they are now, and not as they were before a wait.
             bool isSettled = isLost
                 ? _mismatch is not null || hub.Waits == waits
@@ -1394,8 +1531,10 @@ internal sealed class PartitionReader
                     _isLossOfSwitch = isLost;
                     return GoLiveBehindFiles(ModeChangeReason.FilesStalled);
                 }
+                PartitionFailure? waiting = WaitingIn(hub);
                 CloseHub();
-                return AfterCheck(check, isStalled: true);
+                // What a question has failed with goes before the error for an earlier disagreement, whose item is out (decision 0200, point 2).
+                return waiting is null ? AfterCheck(check, isStalled: true) : EndWith(check, waiting);
             }
             if (await ReadNewFilesAsync(check).ConfigureAwait(false) is { } item)
             {
@@ -1432,6 +1571,8 @@ internal sealed class PartitionReader
     {
         if (!await ListAgainAsync().ConfigureAwait(false))
         {
+            // The listing's error gives way to what a question to the hub has failed with.
+            Failure = _hub is { } asked && WaitingIn(asked) is { } first ? first : Failure;
             return PartitionItem.Failed;
         }
         if (_files is not { } files)
@@ -1451,11 +1592,15 @@ internal sealed class PartitionReader
                 .ConfigureAwait(false)
                 ?? default;
         }
-        if (_hub is { } left && (WaitingIn(left) ?? ThrownIn(check)) is { } thrown)
+        if (_hub is { } left)
         {
-            // The file could go on without the hub. But nobody would hear any more of what the strategy has thrown (decision 0187, point 2).
-            Failure = thrown;
-            return PartitionItem.Failed;
+            PartitionFailure? waiting = WaitingIn(left);
+            if (waiting is not null || HasThrown(check))
+            {
+                // The file could go on without the hub. But nobody would hear any more of what the strategy has thrown (decision 0187, point 2).
+                CloseHub();
+                return EndBeside(files, item, check, waiting);
+            }
         }
         if (check.Later is { } later)
         {
@@ -1465,9 +1610,63 @@ internal sealed class PartitionReader
         return FromFiles(files, item);
     }
 
-    /// <summary>What the program's own strategy has thrown at a try to open the hub. Null if a check hasn't ended with that. To let no other try go out is a valid answer, and not this.</summary>
-    private PartitionFailure? ThrownIn(PlaceCheck check) =>
-        check.Failure?.Tries?.Reason is RequestEndReason.StrategyThrew ? OfHub(check.Failure) : null;
+    /// <summary>Whether the program's own strategy has thrown at a check, and not only let no other try go out, which is a valid answer.</summary>
+    private static bool HasThrown(in PlaceCheck check) =>
+        check.HasThrown || check.Failure?.Tries?.Reason is RequestEndReason.StrategyThrew;
+
+    /// <summary>The read ends at a check of the hub. If that has shown another event under the last one's number, the gap item says so first, unless an earlier one has (decision 0200, points 2 and 5).</summary>
+    /// <param name="check">What the hub has shown.</param>
+    /// <param name="waiting">What a question has failed with. It ends the read if the check has no failure of its own: that one has been chosen with the question in mind.</param>
+    private PartitionItem EndWith(in PlaceCheck check, PartitionFailure? waiting)
+    {
+        PartitionFailure? failure = check.Failure is { } its ? OfHub(its) : waiting;
+        if (_mismatch is null && check.Gap is { Reason: GapReason.PositionMismatch } shown)
+        {
+            (Gap, _due) = (shown, failure);
+            return PartitionItem.Gap;
+        }
+        Failure = failure;
+        return PartitionItem.Failed;
+    }
+
+    /// <summary>
+    /// The same, and a new file has brought something in that moment. Its events don't come out. But a gap item of its is due, and a number behind them that doesn't rise goes before the failure. So does what the strategy has thrown
+    /// over that file, in which the read would have gone on, if the hub's failure is only a lack of memory (decision 0200, points 1, 2 and 5). Beside another history in the hub, what the file shows says nothing.
+    /// </summary>
+    /// <param name="files">They have given their item.</param>
+    /// <param name="item">That item.</param>
+    /// <param name="check">What the hub has shown.</param>
+    /// <param name="waiting">What a question has failed with.</param>
+    /// <exception cref="CaptureFormatException">There is such a number.</exception>
+    private PartitionItem EndBeside(
+        StorageFilesReader files,
+        PartitionItem item,
+        in PlaceCheck check,
+        PartitionFailure? waiting
+    )
+    {
+        PartitionItem end = EndWith(check, waiting);
+        if (end is PartitionItem.Gap)
+        {
+            return end;
+        }
+        Exception? first = files.SignBehind(LastGiven);
+        if (first is null && Failure?.Hub?.Rank is FailureRank.NoMemory)
+        {
+            first = files.ThrownByStrategy;
+        }
+        if (item is PartitionItem.Gap)
+        {
+            (_due, _dueInFile, Failure) = (first is null ? Failure : null, first, null);
+            return FromFiles(files, item);
+        }
+        if (first is not null)
+        {
+            Failure = null;
+            ExceptionDispatchInfo.Throw(first);
+        }
+        return end;
+    }
 
     /// <summary>The read goes on in the hub that is open, behind the files' last event.</summary>
     /// <returns>The mode change. Null before the read's first event: then there is none (ITEM-13).</returns>
@@ -1505,6 +1704,8 @@ internal sealed class PartitionReader
     {
         switch (check.Outcome)
         {
+            case PlaceOutcome.Failed when HasThrown(check):
+                return EndWith(check, waiting: null);
             case PlaceOutcome.Failed when !isStalled && HasGivenUp(check.Failure):
                 _wait.FoundNothing(isAway: true);
                 return null;
@@ -1645,6 +1846,10 @@ internal sealed class PartitionReader
             hub.Oldest == own.SequenceNumber ? missingAtFirst
             : hasRemovedStart ? start with { Requested = hub.Gap.Requested }
             : null;
+        if (hub.HasThrown || hub.HasEndedAtFirst)
+        {
+            return EndAtStart(files, hub, item, missing);
+        }
         if (FaultOfFirst(hub) is { SequenceNumber: { } number } fault && IsNotBefore(own, number, fault))
         {
             if (number > own.SequenceNumber)
@@ -1689,6 +1894,51 @@ internal sealed class PartitionReader
             return EndAtBeginnings(Differ(files.Events[0], first, hub), lastKnown: null, missing);
         }
         return BeginInFiles(files, missing);
+    }
+
+    /// <summary>
+    /// The program's strategy has thrown as it heard of the hub's answer to the opening or of its first event, or a question has failed by then. Nobody asks any further. What the two sources have shown by then comes first: what is known to be missing in front of the files' first event, if the hub has
+    /// none in front of that, and then that they have two histories (decision 0200).
+    /// </summary>
+    /// <param name="files">They have their first events in hand.</param>
+    /// <param name="hub">It knows what ends the read.</param>
+    /// <param name="item">What it has given first.</param>
+    /// <param name="missing">The gap item in front of the files' first event. Null if nothing is known to be missing there.</param>
+    private PartitionItem EndAtStart(StorageFilesReader files, HubReader hub, PartitionItem item, Gap? missing)
+    {
+        EventPosition own = PositionOf(files.Events[0]);
+        // Under the same number, the time is enough (decision 0182).
+        EventPosition? shown = hub.FirstEvent?.Position
+            ?? (
+                hub.FirstFault is { SequenceNumber: { } number, EnqueuedTime: { } time } && number == own.SequenceNumber
+                    ? new EventPosition(number, time)
+                    : null
+            );
+        if (shown is { } first && hub.KnownEnd is { } why)
+        {
+            bool isBehind = first.SequenceNumber < own.SequenceNumber;
+            if (Differ(own, first))
+            {
+                // Only the strategy's failure and a lack of memory take the place of the error for two histories.
+                return EndAtBeginnings(
+                    why.Rank is FailureRank.Other ? Differ(files.Events[0], first, hub) : OfHub(why),
+                    lastKnown: null,
+                    isBehind ? null : missing
+                );
+            }
+        }
+        // For this, the number of the hub's event is enough.
+        long? next = hub.FirstEvent?.Position.SequenceNumber ?? hub.FirstFault?.SequenceNumber;
+        if (missing is { } gap && next >= own.SequenceNumber && hub.KnownEnd is { } end)
+        {
+            CloseHub();
+            _due = OfHub(end);
+            Gap = gap;
+            return PartitionItem.Gap;
+        }
+        _files = null;
+        _list = null;
+        return FromHub(hub, item);
     }
 
     /// <summary>Files and hub begin with two events of two histories. The read ends behind the gap item for that.</summary>

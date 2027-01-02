@@ -2,7 +2,7 @@
 
 > *At the start of a read of files only, a gap item is due, and then memory runs out. The program still gets the gap item, and then the read ends with the lack of memory. That is the rule for the step between two files already.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-29
 - **Deciders:** Peter Shrosbree
 - **Adds to:** [0130](0130-more-exact-rules-for-reading-files-from-storage.md) (point 16): the same for the start of a read of files only

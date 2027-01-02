@@ -383,6 +383,78 @@ public sealed class StartByQuestionTests
         reader.Events.ShouldBeEmpty();
     }
 
+    /// <summary>When a read of the hub alone ends at its first event.</summary>
+    public enum Ending
+    {
+        TheStrategyThrowsAtTheEvent,
+        TheStrategyThrowsAtTheQuestion,
+        NoMemoryForTheQuestion,
+        TheQuestionIsRefused,
+        NoAnswerInTime,
+    }
+
+    /// <summary>
+    /// The hub's first answer has named 8 as its newest event, and the read starts at 7, or at the time of both. Then the first event is 9. So 8 is gone, whatever ends the read there, and a restart wouldn't know of it any more
+    /// (decision 0200, point 5).
+    /// </summary>
+    [Theory]
+    [InlineData(false, Ending.TheStrategyThrowsAtTheEvent)]
+    [InlineData(true, Ending.TheStrategyThrowsAtTheEvent)]
+    [InlineData(false, Ending.TheStrategyThrowsAtTheQuestion)]
+    [InlineData(true, Ending.TheStrategyThrowsAtTheQuestion)]
+    [InlineData(false, Ending.NoMemoryForTheQuestion)]
+    [InlineData(true, Ending.NoMemoryForTheQuestion)]
+    [InlineData(false, Ending.TheQuestionIsRefused)]
+    [InlineData(true, Ending.TheQuestionIsRefused)]
+    [InlineData(false, Ending.NoAnswerInTime)]
+    [InlineData(true, Ending.NoAnswerInTime)]
+    public async Task Read_TheFirstAnswerHasNamedAnEventThatIsGone_SaysSoBeforeTheEnd(bool isAtATime, Ending how)
+    {
+        HubReader reader = Reader(isAtATime ? new Start.AtTime(s_time) : new Start.AtNumber(7));
+        HubSays(1, 8);
+        if (how is Ending.TheStrategyThrowsAtTheEvent)
+        {
+            _strategy.ThrowsIn = "Ended";
+        }
+        _hub.Give(Message(9));
+        Task<PartitionItem> reading = ReadAsync(reader);
+        LiveFailure? wanted = null;
+        if (how is not Ending.TheStrategyThrowsAtTheEvent)
+        {
+            await UntilAsync(() => _question.Asked == 2 || reading.IsCompleted);
+            RangeReply? reply = how switch
+            {
+                Ending.TheStrategyThrowsAtTheQuestion => SilenceTests.EndsTheRead("the strategy throws"),
+                Ending.NoMemoryForTheQuestion => SilenceTests.EndsTheRead("no memory"),
+                Ending.TheQuestionIsRefused => new RangeReply(QuestionWay.Https, QuestionFailure.NoToken),
+                _ => null,
+            };
+            if (reply is null)
+            {
+                _clock.Advance(s_answerTime);
+            }
+            else
+            {
+                _question.Answer(reply);
+            }
+            wanted = reply is null ? LiveFailure.Of(QuestionFailure.GivenUp, token: null) : LiveFailure.Of(reply);
+        }
+
+        (await reading).ShouldBe(PartitionItem.Gap, $"{reader.Failure}");
+        (reader.Gap.Reason, reader.Gap.LastKnown, reader.Gap.NextFound).ShouldBe(
+            (GapReason.StartUnavailable, null, new EventPosition(9, s_time))
+        );
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+        if (wanted is null)
+        {
+            reader.Failure.ShouldNotBeNull().Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
+        }
+        else
+        {
+            reader.Failure.ShouldBe(wanted);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(PassingFailures))]
     public async Task Read_TheFirstQuestionFailsOnce_IsAskedAgain(string failure)

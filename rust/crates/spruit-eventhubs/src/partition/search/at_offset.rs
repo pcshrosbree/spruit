@@ -82,6 +82,7 @@ impl Search for AtOffset {
         });
         Ok(found.map_or(Wants::Block, |event| {
             place.go_to_event(event);
+            place.needs_its_event();
             Wants::Nothing(true)
         }))
     }

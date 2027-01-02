@@ -10,7 +10,7 @@ use tokio::task::{self, LocalSet};
 use tokio::time;
 
 use super::live_read_tests::{all, call, gets};
-use super::messages::{message_with, unreadable, without_an_offset};
+use super::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use super::speaking_hub::{WithAnswers, looks};
 use super::stand_in::{HandsOver, StandIn, StandInReceiver};
 use super::strategies::{Call, Noting, asking, usual};
@@ -18,8 +18,9 @@ use crate::live::hub::{Condition, Ending, EndingKind, HubPartition, Place, Step}
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::{HubAccess, HubTries, NextTry};
 use crate::live::live_read::{LiveRead, LiveReadError, Trouble};
-use crate::live::reader::LiveError;
+use crate::live::reader::{LiveError, LiveFault};
 use crate::live::steps::LiveStart;
+use crate::partition::known_events::KnownEvent;
 use crate::retry::steps::{EndReason, RequestEnd};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RetryContext, RetryFailure, TryResult};
@@ -640,12 +641,17 @@ async fn a_panic_at_a_failure_waits_for_no_other_turn() {
     assert!(told > 0);
 }
 
-/// The hub's answer that the strategy panicked at is dropped whole, also its gap item. What came before that is out.
+/// The gap item is due, so it comes out. The event doesn't, and the panic comes in place of the error.
 #[tokio::test(start_paused = true)]
-async fn a_panic_at_an_answer_leaves_no_gap_item_of_it() {
+async fn a_panic_at_an_answer_comes_behind_the_gap_item() {
     let another = message_with(0, 7, "0");
     let cannot_be_placed = without_an_offset(1);
-    for (gone, number, message) in [(-1, 0, another), (0, 1, cannot_be_placed)] {
+    for (gone, number, message) in [
+        (-1, 0, another),
+        (0, 1, cannot_be_placed),
+        (0, 1, unreadable(1)),
+        (0, 1, message(1)),
+    ] {
         for panics in [false, true] {
             let strategy = Noting::waiting([]);
             let (hub, mut read) = with(&strategy, None);
@@ -661,12 +667,138 @@ async fn a_panic_at_an_answer_leaves_no_gap_item_of_it() {
                 strategy.panics_in(Call::Ended);
             }
             let (words, error) = all(&mut read);
-            assert_eq!(words.is_empty(), panics, "{number}");
+            assert!(!words.is_empty(), "{number}");
+            assert_eq!(words.matches("position-").count(), 1, "once: {words}");
+            // That item stands in the event's place, and comes after a restart too.
+            assert!(!panics || !words.contains("unreadable"), "{words}");
             let is_a_panic = matches!(error, Some(LiveReadError::StrategyPanicked(_)));
             assert_eq!(is_a_panic, panics, "{number}");
             assert_eq!(strategy.heard(), "?0 Answered ?0 Answered");
         }
     }
+}
+
+/// The files have event 1, and the hub gives 2 after the break. The item for that is due too.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_an_answer_comes_behind_the_item_for_a_known_event() {
+    for (panics, expected) in [
+        (false, "known-event-missing 2 "),
+        (true, "known-event-missing "),
+    ] {
+        let strategy = Noting::waiting([]);
+        let (hub, mut read) = with(&strategy, None);
+        assert_eq!(words_of(&mut read), "0 ");
+        read.remembers(KnownEvent::Number(1));
+        breaks(&hub);
+        gets(&hub, [2]);
+        if panics {
+            strategy.panics_in(Call::Ended);
+        }
+        let (words, error) = all(&mut read);
+        assert_eq!(words, expected);
+        assert_eq!(
+            matches!(error, Some(LiveReadError::StrategyPanicked(_))),
+            panics
+        );
+    }
+}
+
+/// After a break, the last event comes again with another offset, or one that couldn't be read can be read now. What that means is open (ITEM-18), so it is no sign of another history.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_an_answer_goes_before_an_event_that_is_not_the_same() {
+    for is_reported in [false, true] {
+        for panics in [false, true] {
+            let strategy = Noting::waiting([]);
+            let (hub, mut read) = with(&strategy, None);
+            assert_eq!(words_of(&mut read), "0 ");
+            if is_reported {
+                hub.gets(1, unreadable(1));
+                assert_eq!(words_of(&mut read), "event-unreadable ");
+            }
+            breaks(&hub);
+            if is_reported {
+                hub.holds_another(1, message(1));
+            } else {
+                hub.holds_another(0, message_with(0, time_of(0), "other"));
+            }
+            if panics {
+                strategy.panics_in(Call::Ended);
+            }
+            let (words, error) = all(&mut read);
+            assert_eq!(words, "");
+            let error = error.unwrap();
+            let is_expected = if panics {
+                matches!(error, LiveReadError::StrategyPanicked(_))
+            } else {
+                matches!(error, LiveReadError::NotTheSame { .. })
+            };
+            assert!(is_expected, "{is_reported}, {panics}: {error:?}");
+        }
+    }
+}
+
+/// Each says that the hub may have another history, and a new read may never meet it again.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_an_answer_does_not_hide_a_sign_of_another_history() {
+    // A new receiver is refused.
+    let strategy = Noting::waiting([]);
+    let (hub, mut read) = with(&strategy, None);
+    assert_eq!(words_of(&mut read), "0 ");
+    breaks(&hub);
+    hub.fails_openings([(EndingKind::PlaceRefused, Step::OpeningTheReceiver, None)]);
+    strategy.panics_in(Call::Ended);
+    let error = all(&mut read).1;
+    assert!(
+        matches!(error, Some(LiveReadError::PlaceRefused { .. })),
+        "{error:?}"
+    );
+    assert!(strategy.heard().ends_with("Answered"));
+    assert_eq!(hub.still_open(), 0);
+
+    // So is the first one of all. No event has come yet, so the error names no place.
+    let strategy = Noting::waiting([]);
+    let (hub, mut read) = with(&strategy, None);
+    hub.fails_openings([(EndingKind::PlaceRefused, Step::OpeningTheReceiver, None)]);
+    strategy.panics_in(Call::Ended);
+    let error = all(&mut read).1;
+    assert!(
+        matches!(&error, Some(LiveReadError::NotOpened { ending, .. }) if ending.kind == EndingKind::PlaceRefused),
+        "{error:?}"
+    );
+
+    // The one that is open is refused, and thirty seconds are over by then too.
+    let strategy = Noting::waiting([]);
+    let (hub, mut read) = with(&strategy, None);
+    assert_eq!(words_of(&mut read), "0 ");
+    breaks(&hub);
+    assert_eq!(words_of(&mut read), "");
+    time::advance(30 * SECOND).await;
+    hub.ends(EndingKind::PlaceRefused, None);
+    strategy.panics_in(Call::Ended);
+    let error = all(&mut read).1;
+    assert!(
+        matches!(error, Some(LiveReadError::PlaceRefused { .. })),
+        "{error:?}"
+    );
+
+    // The number doesn't rise.
+    let strategy = Noting::waiting([]);
+    let (hub, mut read) = with(&strategy, None);
+    assert_eq!(words_of(&mut read), "0 ");
+    breaks(&hub);
+    hub.finds_again(0, message(-1));
+    strategy.panics_in(Call::Ended);
+    let error = all(&mut read).1;
+    assert!(
+        matches!(
+            error,
+            Some(LiveReadError::Message(LiveError::Event {
+                fault: LiveFault::SequenceNumberNotRising,
+                ..
+            }))
+        ),
+        "{error:?}"
+    );
 }
 
 /// The hub's answer is there, but nobody knows what it says.

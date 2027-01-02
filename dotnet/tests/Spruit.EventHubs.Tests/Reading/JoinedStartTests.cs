@@ -457,8 +457,8 @@ public sealed class JoinedStartTests
     }
 
     /// <summary>
-    /// By the first answer, the hub's oldest event is 6: behind the start, and in front of the files' first event. By its first event that one has gone too. The hub still has to
-    /// say so itself, and if it doesn't, the read ends.
+    /// By the first answer, the hub's oldest event is 6: behind the start, and in front of the files' first event. By its first event that one has gone too. So it is missing, whatever the hub still says. But it is asked what else it has
+    /// removed, and if it doesn't say, the read ends behind the item.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -473,9 +473,9 @@ public sealed class JoinedStartTests
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {
+            await ShouldGiveGapAsync(reader, Missing(next: 7));
             if (isAnswered)
             {
-                await ShouldGiveGapAsync(reader, Missing(next: 7));
                 await ShouldGiveAsync(reader, ReadOrigin.Files, 7, 8, 9);
             }
             else
@@ -575,18 +575,20 @@ public sealed class JoinedStartTests
         });
     }
 
-    /// <summary>Both begin with 7, and the two are not the same event. If both lack the number of the start, that is said first.</summary>
+    /// <summary>Both begin with 7, and the two are not the same event. If both lack the number of the start, that is said first. What is wrong in the file behind 7 isn't needed by then, so nobody hears of it.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ReadAsync_BothBeginWithAnotherEvent_EndsWithAnError(bool bothLackTheStart)
+    [InlineData("7 8", true)]
+    [InlineData("7 8", false)]
+    [InlineData("7 6", true)]
+    [InlineData("7 6", false)]
+    public async Task ReadAsync_BothBeginWithAnotherEvent_EndsWithAnError(string file, bool bothLackTheStart)
     {
         HubStandIn hub = HubWith(Held(4), Held(7, later: 5), Held(8));
         if (bothLackTheStart)
         {
             hub.Partition().AgeOut(4);
         }
-        Stage stage = new(["7 8"], hub);
+        Stage stage = new([file], hub);
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {
@@ -764,11 +766,13 @@ public sealed class JoinedStartTests
         });
     }
 
-    /// <summary>The hub names events in front of the files' first one, and then it gives none. It may still have them.</summary>
-    [Fact]
-    public async Task ReadAsync_TheHubNamesEarlierEventsAndIsSilent_EndsWithAnError()
+    /// <summary>The hub names events in front of the files' first one, and then it gives none. It may still have them. That ends the read also if something is wrong in the file behind its first event.</summary>
+    [Theory]
+    [InlineData("7 8")]
+    [InlineData("7 6")]
+    public async Task ReadAsync_TheHubNamesEarlierEventsAndIsSilent_EndsWithAnError(string file)
     {
-        Stage stage = new(["7 8"], EmptyHub(Held(7), Held(8)), Answers((3, 8)));
+        Stage stage = new([file], EmptyHub(Held(7), Held(8)), Answers((3, 8)));
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {

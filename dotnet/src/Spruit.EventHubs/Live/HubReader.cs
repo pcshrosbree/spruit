@@ -291,10 +291,23 @@ internal sealed class HubReader
     public LiveFailure? LastTrouble => _receiver.LastTrouble;
 
     /// <summary>
-    /// What a question in a silence has failed with, if that ends the read and the program hasn't heard of it yet. It goes before whatever else ends the read at an event of the hub, also for the caller
-    /// (decision 0183). Null if there is none, and as long as the question is under way.
+    /// What a question in a silence has failed with, if that ends the read and the program hasn't heard of it yet. It goes before whatever else ends the read at an event of the hub, also for the
+    /// caller. Only two go before it: a sign, and if memory ran out over the question, what the strategy has thrown (decisions 0183 and 0200). Null if there is none, and as long as the question is under way.
     /// </summary>
     public LiveFailure? WaitingFailure => _silence.End;
+
+    /// <summary>
+    /// The strategy has thrown as it heard of the hub's answer, and that ends the read. <see cref="Failure"/> can be another one that goes first. Nobody looks for a way on then (decision 0200, point 1).
+    /// </summary>
+    public bool HasThrown { get; private set; }
+
+    /// <summary>
+    /// The first event of a start by a question is there, and a failure ends the read at that: what the strategy has thrown, or that of a question, in a silence or about what the hub has removed. The event doesn't come out, and <see cref="KnownEnd"/> says why.
+    /// </summary>
+    public bool HasEndedAtFirst { get; private set; }
+
+    /// <summary>What ends the read, as soon as it is known. A gap item can still stand in front of it. Null if nothing is known.</summary>
+    public LiveFailure? KnownEnd => Failure ?? _due;
 
     /// <summary>How far the partition went by the hub's first answer. Null if it never had an event, and before <see cref="AskAsync"/> has passed.</summary>
     public PartitionRange? Range { get; private set; }
@@ -458,7 +471,7 @@ internal sealed class HubReader
             // It names no event, so there is nothing to wait for once the hub is open.
             return await _receiver.OpenAsync(stop).ConfigureAwait(false) is not { } end
                     ? Settle(new PlaceCheck(PlaceOutcome.Passed))
-                : end.Failure is { } why ? Settle(Failed(why))
+                : end.Failure is { } why ? Settle(Failed(why), end.Thrown)
                 : default;
         }
         string? offset =
@@ -487,14 +500,14 @@ internal sealed class HubReader
         }
         if (first.Messages is not { } messages)
         {
-            return first.Failure is { } why ? Settle(Failed(isSearch ? why.OfOffset() : why)) : default;
+            return first.Failure is { } why ? Settle(Failed(isSearch ? why.OfOffset() : why), first.Thrown) : default;
         }
         (_messages, _at) = (messages, 0);
         TakeNames(keepsLast: false);
         PlaceCheck check = Compare(messages);
         // An event that the program has had already is no sign of a repair (decision 0110, point 3).
         bool hasNew = messages.Count > 1 || !IsPassedOver(check);
-        return Settle(hasNew && _receiver.Repaired() is { Failure: { } thrown } ? Failed(thrown) : check);
+        return Settle(check, hasNew ? _receiver.Repaired()?.Failure : null);
     }
 
     /// <summary>Asks how far the partition goes, unless that is known, and works out where the read begins.</summary>
@@ -661,7 +674,7 @@ internal sealed class HubReader
         }
         return await _receiver.OpenAsync(stop).ConfigureAwait(false) is not { } end
                 ? Settle(new PlaceCheck(PlaceOutcome.Passed))
-            : end.Failure is { } why ? Settle(Failed(why))
+            : end.Failure is { } why ? Settle(Failed(why), end.Thrown)
             : default;
     }
 
@@ -673,22 +686,13 @@ internal sealed class HubReader
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     private async ValueTask<bool> FindFirstAsync(LastingQuestion question, long from, CancellationToken stop)
     {
-        while (_first is null)
+        if (!HasFirstAfterPassing(from))
         {
-            if (_at >= _messages.Count || _due is not null)
-            {
-                return true;
-            }
-            PassOver(_messages[_at], from);
+            return true;
         }
         // At a start at a time, what was passed over has moved the place.
         from = _from ?? from;
-        // It is new. What was passed over is no sign of a repair.
-        if (_receiver.Repaired() is { Failure: { } thrown })
-        {
-            _due = First(thrown);
-            return true;
-        }
+        HearFirst();
         (long number, EventPosition? position) = _first.GetValueOrDefault();
         // If it can't be read, a break behind it opens here again. What was passed over would then come back too, and look like another event.
         _receiver.Place = HubPlace.At(number);
@@ -702,10 +706,16 @@ internal sealed class HubReader
         long first = _own is { } own && own >= from ? Math.Min(number, own) : number;
         // A gap item that has come out covers all up to this event.
         bool canMissSome = first > from && !_silence.Steps.Covers;
-        if (!canMissSome && _time is not null && !_silence.Steps.Covers && _shown.FromStart < first)
+        if (HasThrown)
         {
-            // The place needs no question, but the hub has named an event of this read in front of it.
-            _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
+            // Nobody asks the hub any more, so whether anything else is missing stays open (decision 0200, point 5).
+            EndAtFirst(from, first, position);
+            return true;
+        }
+        if (!canMissSome && _time is not null)
+        {
+            // The place needs no question.
+            NoteNamedGone(from, first, position);
         }
         // Then nothing of the hub lies in front of the caller's own event, and what comes out there is the caller's to say (decision 0164, point 4).
         bool beginsWithTheCallers = _own > from && Oldest == _own;
@@ -715,6 +725,7 @@ internal sealed class HubReader
             {
                 // The read ends here whatever the hub says.
                 _due = earlier;
+                EndAtFirst(from, first, position);
                 return true;
             }
             if (await question.AskAsync(stop).ConfigureAwait(false) is not { } reply)
@@ -725,12 +736,64 @@ internal sealed class HubReader
             if (reply.Answer?.Range is not { } range)
             {
                 EndBy(LiveFailure.Of(reply));
+                EndAtFirst(from, first, position);
                 return true;
             }
             NoteStartGone(from, first, position, range);
         }
         _from = null;
         return true;
+    }
+
+    /// <summary>Goes through the messages in hand up to the first event of the read.</summary>
+    /// <returns>False if that one isn't among them, or if the read ends in front of it.</returns>
+    private bool HasFirstAfterPassing(long from)
+    {
+        while (_first is null)
+        {
+            if (_at >= _messages.Count || _due is not null)
+            {
+                return false;
+            }
+            PassOver(_messages[_at], from);
+        }
+        return true;
+    }
+
+    /// <summary>The read ends at its first event, which doesn't come out. What an earlier answer had named in front of that is gone, and a later read wouldn't know of it. So that is said first (decision 0200, point 5).</summary>
+    /// <inheritdoc cref="NoteNamedGone"/>
+    private void EndAtFirst(long from, long first, EventPosition? position)
+    {
+        if (_repeated is not null)
+        {
+            // Also by an answer to the last question, if that was too old for it.
+            Remember(_repeated.Shown);
+        }
+        NoteNamedGone(from, first, position);
+        _from = null;
+        HasEndedAtFirst = true;
+    }
+
+    /// <summary>The hub has named an event of this read in front of the first one. So it had that, and no question is needed to know that it is gone.</summary>
+    /// <param name="from">The number at which the read starts.</param>
+    /// <param name="first">The number of the event that comes out first: the hub's, or the caller's own.</param>
+    /// <param name="position">The hub's first event. Null if its time can't be used.</param>
+    private void NoteNamedGone(long from, long first, EventPosition? position)
+    {
+        if (!_silence.Steps.Covers && _shown.FromStart < first)
+        {
+            _gaps.Enqueue(new Gap(GapReason.StartUnavailable, LastKnown: null, position, Requested: from));
+        }
+    }
+
+    /// <summary>The first event is new. What was passed over in front of it is no sign of a repair. So only now the strategy hears that the receiver has worked.</summary>
+    private void HearFirst()
+    {
+        if (_receiver.Repaired() is { Failure: { } thrown })
+        {
+            HasThrown = true;
+            _due = First(thrown);
+        }
     }
 
     /// <summary>The hub has answered about the time before the first event. If events of the read can have gone there, a gap item says so.</summary>
@@ -823,26 +886,38 @@ internal sealed class HubReader
     }
 
     /// <summary>
-    /// An event ends the read, or a question about one. The strategy hears that the receiver has worked, unless it has heard so before. If it throws at that, nothing is said of
-    /// the event, and the read ends with what it threw (decision 0110, point 16), unless a question has failed before.
+    /// An event ends the read, or a question about one. The strategy hears that the receiver has worked, unless it has heard so before. If it throws at that, <see cref="First"/> says which of the failures the
+    /// program hears of.
     /// </summary>
-    /// <param name="why">What the event says, or the question. A question that has failed before goes first: see <see cref="First"/>.</param>
+    /// <param name="why">What the event says, or the question.</param>
     /// <param name="shown">What a gap item says about that event. It is known already, whatever has failed.</param>
     private void EndBy(LiveFailure why, Gap? shown = null)
     {
         LiveFailure? thrown = _receiver.Repaired()?.Failure;
-        if (thrown is null && shown is { } gap)
+        HasThrown |= thrown is not null;
+        if (shown is { } gap)
         {
             _gaps.Enqueue(gap);
         }
-        _due = First(thrown ?? why);
+        _due = First(why, thrown);
     }
 
     /// <summary>
-    /// What the read ends with. If the question in a silence has failed before in a way that ends the read, it is this, and not what the hub has shown since. The read hasn't gone past that.
-    /// A question that is still under way doesn't count.
+    /// What the read ends with, if several things have failed: the lowest by <see cref="LiveFailure.Rank"/>, and among equal ones a question in a silence, then what the hub has shown or said (decision 0200). A question that is still
+    /// under way doesn't count.
     /// </summary>
-    private LiveFailure First(LiveFailure why) => _silence.End ?? why;
+    /// <param name="why">What the hub has shown or said.</param>
+    /// <param name="thrown">What the strategy has thrown as it heard of that. Null if it hasn't.</param>
+    /// <param name="isShown">A gap item in front shows the other history already. Then the error for it says nothing new.</param>
+    private LiveFailure First(LiveFailure why, LiveFailure? thrown = null, bool isShown = false)
+    {
+        (LiveFailure first, FailureRank rank) = (why, isShown ? FailureRank.Other : why.Rank);
+        if (thrown is not null && thrown.Rank < rank)
+        {
+            (first, rank) = (thrown, thrown.Rank);
+        }
+        return _silence.End is { } asked && asked.Rank <= rank ? asked : first;
+    }
 
     /// <summary>
     /// The event that the hub has shown before and that this one can't stand beside, if it has another history now. Null if there is none. The newest event of the start is compared only where the read begins
@@ -912,18 +987,41 @@ internal sealed class HubReader
 
     private static EventPosition PositionOf(EventHubsEvent found) => new(found.SequenceNumber, found.EnqueuedTime);
 
-    /// <summary>Notes what follows from the look.</summary>
-    private PlaceCheck Settle(PlaceCheck check)
+    /// <summary>The event at whose offset the read was to begin is found, also if the strategy has thrown as it heard of that. So the checkpoint names it.</summary>
+    /// <exception cref="OutOfMemoryException">There was not enough memory, and the strategy hasn't thrown.</exception>
+    private void NameFound(Reference found, bool hasThrown)
     {
-        if (_start is Start.AfterOffset && check is { Outcome: PlaceOutcome.Passed, Found: { } its })
+        try
         {
             _firstCheckpoint.BeginsBehind(
-                new EventFields(its.Position.SequenceNumber, its.Position.EnqueuedTime, its.Offset)
+                new EventFields(found.Position.SequenceNumber, found.Position.EnqueuedTime, found.Offset)
             );
+        }
+        catch (OutOfMemoryException) when (hasThrown)
+        {
+            // What the strategy has thrown goes first (decision 0200, point 1). The checkpoint stays the offset, which holds as well.
+        }
+    }
+
+    /// <summary>Notes what follows from the look.</summary>
+    /// <param name="check">What came of it.</param>
+    /// <param name="thrown">What the strategy has thrown as it heard of that. The read ends then, and the hub's first event doesn't come out. Null if it hasn't.</param>
+    /// <exception cref="OutOfMemoryException">There was not enough memory to name the event of an offset, and the strategy hasn't thrown.</exception>
+    private PlaceCheck Settle(PlaceCheck check, LiveFailure? thrown = null)
+    {
+        bool isCovered = IsCovered(check);
+        if (_start is Start.AfterOffset && check is { Outcome: PlaceOutcome.Passed, Found: { } its })
+        {
+            NameFound(its, thrown is not null);
+        }
+        if (thrown is not null)
+        {
+            HasThrown = true;
+            check = check with { Outcome = PlaceOutcome.Failed, Failure = check.Failure ?? thrown, HasThrown = true };
         }
         if (check.Failure is { } why)
         {
-            check = check with { Failure = First(why) };
+            check = check with { Failure = First(why, thrown) };
         }
         if (check.Outcome is PlaceOutcome.Passed or PlaceOutcome.ProbablyPassed && check.Found is { } found)
         {
@@ -942,7 +1040,7 @@ internal sealed class HubReader
             // Its gap item says already that events can be missing before the first one. If the hub has confirmed the place, there is none, and a jump is one like any other.
             _isSettled = _silence.Steps.Covers || !_silence.IsConfirmed;
         }
-        if (check.Gap is { } gap && !IsCovered(check))
+        if (check.Gap is { } gap && !isCovered)
         {
             _gaps.Enqueue(gap);
         }
@@ -1020,7 +1118,7 @@ internal sealed class HubReader
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     public async ValueTask<bool> FindFirstCheckpointAsync(CancellationToken stop)
     {
-        if (FirstCheckpoint is not null || _ended || _question is null)
+        if (_firstCheckpoint.IsKnown || _ended || _question is null)
         {
             return true;
         }
@@ -1039,7 +1137,7 @@ internal sealed class HubReader
             throw new OperationCanceledException(stop);
         }
         // Without a place, what has failed is the next thing that the reader has to say.
-        return FirstCheckpoint is not null
+        return _firstCheckpoint.IsKnown
             || outcome is not PlaceOutcome.Failed
             || await ReadAsync(stop).ConfigureAwait(false) is not PartitionItem.Failed;
     }
@@ -1054,6 +1152,7 @@ internal sealed class HubReader
         {
             return PartitionItem.End;
         }
+        long? lastGiven = _lastGiven;
         try
         {
             PartitionItem item = await ReadOnAsync(stop).ConfigureAwait(false);
@@ -1067,8 +1166,26 @@ internal sealed class HubReader
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             Close();
-            throw;
+            if (WaitingBefore(failure) is not { } first)
+            {
+                throw;
+            }
+            // Good events that were to come with this call stay out (decision 0200, point 7).
+            Events.Clear();
+            Failure = first with { LastSequenceNumber = lastGiven };
+            return PartitionItem.Failed;
         }
+    }
+
+    /// <summary>
+    /// What the program hears of in place of this exception: something that is known already and has no higher rank, such as what the strategy has thrown at a question (decision 0200, point 1). Null if nothing
+    /// is. No gap item can wait then: one comes out with the call that has noted it, and nothing in between needs memory.
+    /// </summary>
+    private LiveFailure? WaitingBefore(Exception failure)
+    {
+        FailureRank rank = failure is OutOfMemoryException ? FailureRank.NoMemory : FailureRank.Other;
+        LiveFailure? known = _due is { } due ? First(due) : _silence.End;
+        return known?.Rank <= rank ? known : null;
     }
 
     /// <exception cref="OperationCanceledException">The program gave the wait up.</exception>
@@ -1302,11 +1419,13 @@ internal sealed class HubReader
         {
             NoteLost(delivery.Lost);
             // Before the first event, a Mismatch or PlaceLost from the receiver concerns SilentPlace.Newest (decision 0161, point 2).
-            if (why.Mismatch is not null || (_from is not null && why.PlaceLost is not null))
+            bool isShown = why.Mismatch is not null || (_from is not null && why.PlaceLost is not null);
+            if (isShown)
             {
                 _gaps.Enqueue(new Gap(GapReason.PositionMismatch, _lastHad ?? _behind, NextFound: null));
             }
-            _due = First(why);
+            HasThrown |= delivery.Thrown is not null;
+            _due = First(why, delivery.Thrown, isShown);
         }
         else if (delivery.IsGone)
         {

@@ -893,7 +893,7 @@ public sealed class SilenceTests
     }
 
     /// <summary>
-    /// The receiver ends at the same time, also in a way that ends the read by itself. The read ends with the failure of the question, and nothing is opened anew. The strategy doesn't hear that a receiver
+    /// The receiver ends at the same time, also in a way that ends the read by itself. The read ends with the failure of the question, but for a refused place, and nothing is opened anew. The strategy doesn't hear that a receiver
     /// has worked that broke before the repair.
     /// </summary>
     [Theory]
@@ -901,7 +901,7 @@ public sealed class SilenceTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task Read_TheQuestionEndsTheReadBesideAnEnding_TheFailureGoesFirst(bool isAfterABreak, bool isFinal)
+    public async Task Read_TheQuestionEndsTheReadBesideAnEnding_OnlyARefusalGoesFirst(bool isAfterABreak, bool isFinal)
     {
         RangeReply reply = EndsTheRead("the strategy throws");
         NotedStrategy strategy = new() { Most = 9 };
@@ -923,7 +923,19 @@ public sealed class SilenceTests
             _clock.Advance(s_silence);
         }
 
-        await ShouldEndWithAsync(reader, reading, reply);
+        if (isFinal)
+        {
+            // The hub refuses the last event's place, and that goes before every other failure (decision 0200).
+            (await reading).ShouldBe(PartitionItem.Failed);
+            LiveFailure failure = reader.Failure.ShouldNotBeNull();
+            (failure.PlaceLost?.Expected.Position.SequenceNumber, failure.Question, failure.Tries).ShouldBe(
+                (4, null, null)
+            );
+        }
+        else
+        {
+            await ShouldEndWithAsync(reader, reading, reply);
+        }
 
         _hub.Openings.ShouldBe(isAfterABreak ? 2 : 1);
         if (!isFinal)
@@ -1044,7 +1056,11 @@ public sealed class SilenceTests
         (await SoonAsync(reading)).ShouldBe(PartitionItem.Failed);
         await UntilAsync(() => _hub.Open == 0 && _clock.Waiting == 0); // An opening can still be under way as the read ends.
         LiveFailure failure = reader.Failure.ShouldNotBeNull();
-        (failure.Question, failure.Tries).ShouldBe((reply.Failure, reply.Token));
+        // If the program comes back, the question has failed before the refusal is taken, and nothing else is looked at.
+        bool isRefusal = opening is "refused" && !comesBack;
+        (failure.Question, failure.Tries, failure.PlaceLost is not null).ShouldBe(
+            isRefusal ? (null, null, true) : (reply.Failure, reply.Token, false)
+        );
 
         _hub.Openings.ShouldBe(2);
         if (opening is not "refused")
@@ -2105,5 +2121,57 @@ public sealed class SilenceTests
         reader.Close();
 
         (_question.Stop.IsCancellationRequested, _hub.Open, _clock.Waiting).ShouldBe((true, 0, 0));
+    }
+
+    /// <summary>
+    /// The read goes on from a checkpoint at 4. All of that has gone, and the item says so. The link breaks, the next receiver brings 70, and the strategy throws as it hears of that. The item has covered all up to
+    /// 70 already, so no other one comes.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheStrategyThrowsBehindTheItemThatAllHasGone_GivesNoSecondOne()
+    {
+        NotedStrategy strategy = new();
+        HubReader reader = Reader(After(4), strategy: strategy);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        HubNames(newest: 50);
+        await LookInVainAsync(openings: 2);
+        await ShouldReportAsync(reader, reading, Gone(4));
+        reading = ReadAsync(reader);
+        // The second receiver has to count as repaired, or its break is a failed try, and the strategy hears of that.
+        await UntilAsync(() => _clock.Waiting == 1);
+        _clock.Advance(LastingReceiver.RepairedAfter);
+        await UntilAsync(() => _clock.Waiting == 1);
+        strategy.ThrowsIn = "Ended";
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 3);
+        _hub.Give(Message(70));
+
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(strategy.Mistake);
+    }
+
+    /// <summary>
+    /// The hub refuses the place of the event that it had named as its newest one, and never had an event by its own account. The strategy throws as it hears of the refusal. The item in front says already that the
+    /// partition has another history. So the strategy's failure comes behind it, and not the refusal (decision 0200, point 2).
+    /// </summary>
+    [Fact]
+    public async Task Read_TheStrategyThrowsAtTheRefusalOfTheNewestEvent_ComesBehindTheItem()
+    {
+        NotedStrategy strategy = new();
+        HubNames(newest: 5);
+        HubReader reader = Reader(new Start.AtNumber(3), strategy: strategy);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+        strategy.ThrowsIn = "Ended";
+        _hub.Next.Enqueue(s_refused);
+        HubNamesNone();
+
+        await ShouldReportAsync(reader, reading, new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null));
+        LiveFailure failure = await ShouldFailAsync(reader, ReadAsync(reader));
+
+        failure.PlaceLost.ShouldBeNull();
+        failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(strategy.Mistake);
     }
 }

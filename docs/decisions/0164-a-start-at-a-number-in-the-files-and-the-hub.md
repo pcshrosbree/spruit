@@ -2,7 +2,7 @@
 
 > *A read of the files and the hub starts at a sequence number. Two things are new. If the hub had events in front of the files' first one and removes them before it gives any, a gap item says so. And if the hub's newest number stays below one in the files, the two don't fit together, and the read ends with an error.*
 
-- **Status:** Superseded in part by [0162](0162-another-history-at-a-start-or-a-resume.md) and [0182](0182-a-damaged-event-where-a-read-of-files-and-hub-begins.md)
+- **Status:** Superseded in part by [0162](0162-another-history-at-a-start-or-a-resume.md), [0182](0182-a-damaged-event-where-a-read-of-files-and-hub-begins.md) and [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0161](0161-a-second-question-to-the-hub-at-a-start-at-a-number.md), its sentence that everything stays as it was if the first event comes from the files; and [0055](0055-where-a-read-can-start.md) (point 9), for the same case

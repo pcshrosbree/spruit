@@ -13,6 +13,7 @@ use crate::live::hub_question::HubQuestion;
 use crate::live::live_read::{HubAtTheCheckpoint, LiveRead, LiveReadError};
 use crate::partition::behind_the_files::BehindTheFiles;
 use crate::partition::known_events::KnownEvent;
+use crate::partition::which_error::first_of;
 use crate::partition::{GapReason, Item};
 
 /// What the hub has shown so far.
@@ -134,11 +135,21 @@ where
         let shown = shown_by(&hub.read);
         match shown {
             Shown::HasIt => return self.goes_live(&last, hub.read),
+            // It has failed at a later event. If the files needn't be listed once more, the item for what is missing is due.
+            Shown::Ends
+                if hub.read.failed_behind_a_loss().is_some()
+                    && !hub.read.has_waited()
+                    && self.disagrees.is_none() =>
+            {
+                return self.goes_live(&last, hub.read);
+            }
             Shown::Ends => return self.ends_at_the_hub(hub.read),
             Shown::LacksIt => {
                 // It is about another history than the files', so nothing is known to be missing.
                 if let Some(events) = self.disagrees.take() {
-                    return self.fails(LiveReadError::PositionMismatch(events));
+                    // A check has given the item already.
+                    let error = LiveReadError::PositionMismatch(events);
+                    return self.fails(first_of(error, hub.read.take_failed_question()));
                 }
             }
             Shown::Nothing => {}

@@ -18,7 +18,10 @@ internal sealed class NotedStrategy : IRetryStrategy
 
     public string? ThrowsIn { get; set; }
 
-    public Exception Mistake { get; } = new InvalidOperationException("the program's mistake");
+    /// <summary>Hears of each try just before it goes out. Null if nobody has to.</summary>
+    public Action<RetryContext>? BeforeTry { get; set; }
+
+    public Exception Mistake { get; set; } = new InvalidOperationException("the program's mistake");
 
     /// <summary>What it was asked and told, in order.</summary>
     public ConcurrentQueue<string> Heard { get; } = new();
@@ -40,6 +43,7 @@ internal sealed class NotedStrategy : IRetryStrategy
 
     public bool MaySend(RetryContext next)
     {
+        BeforeTry?.Invoke(next);
         Throw("MaySend");
         return MayGo;
     }

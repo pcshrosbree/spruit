@@ -374,3 +374,5 @@
   href: ../../../decisions/0197-the-checkpoint-in-front-of-the-first-event.md
 - name: "0198. CI asks for the exact .NET SDK"
   href: ../../../decisions/0198-ci-asks-for-the-exact-dotnet-sdk.md
+- name: "0200. Which error ends a read when several wait"
+  href: ../../../decisions/0200-which-error-ends-a-read-when-several-wait.md

@@ -5,6 +5,7 @@ mod answer_tests;
 mod arrived_tests;
 mod asking;
 mod early_token_tests;
+mod end_rank_tests;
 mod entry_tests;
 mod fault_tests;
 mod file_part_tests;

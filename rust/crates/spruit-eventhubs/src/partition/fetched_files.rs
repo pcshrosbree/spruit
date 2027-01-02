@@ -7,6 +7,7 @@ use super::files_error::FilesError;
 use super::listed_read::{Behind, ListedRead, ListedStep};
 use super::new_files::FileInTheList;
 use super::sought::Sought;
+use super::which_error::{Rank, Ranked};
 use crate::capture::limits::Limits;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -21,6 +22,8 @@ pub(crate) struct FetchedFiles {
     no_more: Option<NoMoreBytes>,
     /// A request has failed for good, and a gap item goes before that.
     fails_next: Option<NotFetched>,
+    /// That was known before the read had an error. Only then can it take the place of that error (decision 0130, point 12).
+    is_known_in_time: bool,
     /// A request has failed for good, and the program has heard of it. Nothing is asked for any more (decision 0130, point 11).
     has_failed: bool,
     last_event_in: Option<usize>,
@@ -43,6 +46,15 @@ pub(crate) enum NoMoreFiles {
     Request(NotFetched),
 }
 
+impl Ranked for NoMoreFiles {
+    fn rank(&self) -> Rank {
+        match self {
+            Self::File(error) => error.rank(),
+            Self::Request(error) => error.rank(),
+        }
+    }
+}
+
 impl FetchedFiles {
     /// Over all files of a list with so many.
     pub(crate) fn from_the_earliest(count: usize, limits: Limits) -> Self {
@@ -54,15 +66,18 @@ impl FetchedFiles {
         Self::of(ListedRead::behind(behind, files, limits))
     }
 
-    /// Behind a search for the start. `no_more` says why no further bytes of the open file come, if none do.
+    /// Behind a search for the start. `no_more` says why no further bytes of the open file come, if none do. `waits` is what the search has left behind: it counts only if the
+    /// search ends the read.
     pub(super) fn begun(
         sought: &Sought,
         begun: Begun<'static>,
         no_more: Option<NoMoreBytes>,
+        waits: Option<NotFetched>,
         limits: Limits,
     ) -> Self {
+        let waits = waits.filter(|_| begun.error.is_some());
         Self {
-            no_more,
+            no_more: NoMoreBytes::or_what_waits(no_more, waits),
             ..Self::of(ListedRead::begun(sought, begun, limits))
         }
     }
@@ -74,6 +89,7 @@ impl FetchedFiles {
             part: None,
             no_more: None,
             fails_next: None,
+            is_known_in_time: true,
             has_failed: false,
             last_event_in: None,
         }
@@ -104,11 +120,25 @@ impl FetchedFiles {
             return self.fails(error);
         }
         if let Some(part) = self.part.take() {
-            self.read.takes(&part.bytes);
+            self.is_known_in_time = self.read.failed_as().is_none();
             self.no_more = part.no_more;
+            self.read.takes(&part.bytes);
         }
         loop {
-            let no_more = match self.read.next(list, |file| source.name_of(file)) {
+            let step = self.read.next(list, |file| source.name_of(file));
+            let rank = match &step {
+                ListedStep::Give(_) => None,
+                ListedStep::Fail(error) => Some(error.rank()),
+                ListedStep::Open(_) | ListedStep::Fetch(..) | ListedStep::End => {
+                    self.read.failed_as()
+                }
+            };
+            if let Some(rank) = rank.filter(|_| self.is_known_in_time)
+                && let Some(why) = NoMoreBytes::goes_before(&mut self.no_more, rank)
+            {
+                return self.fails(why);
+            }
+            let no_more = match step {
                 ListedStep::Open(file) => {
                     // What there was of the file before is over.
                     self.no_more = None;
@@ -154,6 +184,21 @@ impl FetchedFiles {
     fn fails(&mut self, error: NotFetched) -> FilesNext {
         self.has_failed = true;
         FilesNext::Fail(NoMoreFiles::Request(error))
+    }
+
+    /// For a read that has no memory for the events that it gave last: what it knows already and what goes before that (decision 0200). Those events stay away, so this is to be asked
+    /// before they have come out. It asks for nothing and reads nothing.
+    pub(super) fn into_what_has_ended_it(
+        mut self,
+        source: &dyn FileSource,
+        list: &[FileInTheList<ListedEntry>],
+    ) -> Option<NoMoreFiles> {
+        let sign = self.read.take_the_sign(list, |file| source.name_of(file));
+        if let Some(error) = sign {
+            return Some(NoMoreFiles::File(error));
+        }
+        let why = NoMoreBytes::goes_before(&mut self.no_more, Rank::Memory);
+        why.map(NoMoreFiles::Request)
     }
 
     /// The place in the list of the file with the last event that came out.

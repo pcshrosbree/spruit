@@ -15,7 +15,7 @@ use tokio::time;
 use super::Files;
 use super::made_files::FileMaker;
 use super::shared_time_tests::{ended, tries_of};
-use super::shelf::{Answers, FAILURES, LIMIT, Shelf};
+use super::shelf::{Answers, FAILURES, LIMIT, Shelf, a_panic, no_memory};
 use super::small_list_tests::{end_in_words, items_of, limits, start_of};
 use super::stored_read::{FailingRead, PARTS, StoredRead};
 use crate::ReadError;
@@ -26,6 +26,7 @@ use crate::partition::fetched_files::{FilesNext, NoMoreFiles};
 use crate::partition::fetched_search::{AfterAFailure, FetchedSearch, SearchNext};
 use crate::partition::file_source::FileSource;
 use crate::partition::files_error::FilesError;
+use crate::partition::listed_file::Unavailable;
 use crate::partition::resume::{Reference, Resume, Side};
 use crate::partition::search::Place;
 use crate::partition::search::Start;
@@ -33,7 +34,7 @@ use crate::partition::search::not_heard::NotHeard;
 use crate::partition::sought::Sought;
 use crate::partition::stored_files::{FirstStep, StoredFiles};
 use crate::partition::{GapReason, Item};
-use crate::retry::run::{RequestError, caught};
+use crate::retry::run::RequestError;
 use crate::retry::steps::EndReason;
 use crate::storage::partition_files::NotFetched;
 use crate::{CaptureFile, EventHubsEvent, Timestamp};
@@ -354,15 +355,6 @@ async fn a_read_that_the_hub_goes_on_with_ends_at_the_first_failure() {
     assert_eq!(shelf.fetched(), ["20.avro"]);
 }
 
-fn a_panic() -> NotFetched {
-    let panic = caught(|| std::panic::resume_unwind(Box::new(1))).unwrap_err();
-    NotFetched::Request(RequestError::StrategyPanicked(panic))
-}
-
-fn no_memory() -> NotFetched {
-    NotFetched::NoMemory(Vec::<u8>::new().try_reserve(usize::MAX).unwrap_err())
-}
-
 /// The shared time is over when the last failure is seen. If that is storage's, the first one counts. But the program hears of a panic of its strategy, of a lack of memory and of a mistake of
 /// Spruit's own.
 #[tokio::test(start_paused = true)]
@@ -573,6 +565,49 @@ async fn the_right_next_number_is_not_enough_if_the_read_would_end_all_the_same(
         let asked = fetched.iter().filter(|name| **name == last).count();
         assert_eq!(asked, 3, "{case}");
     }
+}
+
+/// A number falls in the first block of the file that the first look has chosen, and the request for its second block fails. The first look needed no more of that file. So only the one turn on
+/// the way forward is left for it, and when that fails too, the file behind it that has gone decides. Had the first look asked as well, the third request would have brought the block.
+#[tokio::test(start_paused = true)]
+async fn the_first_look_does_not_ask_again_for_what_it_did_not_need() {
+    let maker = FileMaker::new();
+    let first =
+        json!({ "blocks": [[[4, 4_000, "4"], [3, 3_000, "3"]], [[5, 5_000, "5"]]], "fault": null });
+    let gone = json!({ "blocks": [], "fault": "file-gone" });
+    let files = Files::with_states([&first, &gone].map(|file| maker.make(file)));
+    let shelf = Shelf::with(&files.listed());
+    let second_block = blocks_of(files.bytes(0))[1].clone();
+    shelf.answers_by(
+        vec![Answers {
+            second: 10,
+            bytes: second_block,
+            fails: Some(2),
+            with: None,
+        }],
+        None,
+    );
+    let resume = Resume {
+        event: Reference {
+            position: EventPosition {
+                sequence_number: 5,
+                enqueued_time: Timestamp::new(5_000),
+            },
+            offset: "5".to_owned(),
+        },
+        side: Side::After { merge_time: None },
+        past_unreadable: false,
+    };
+    let mut read = StoredFiles::alone(2, Start::Resume(resume), limits(), &shelf);
+    let next = next_after(&mut read, &shelf, Duration::ZERO).await;
+    let FilesNext::Fail(NoMoreFiles::File(FilesError::Unavailable(file))) = next else {
+        panic!("the second file has gone");
+    };
+    assert_eq!(file.why, Unavailable::Gone);
+    assert_eq!(
+        shelf.fetched(),
+        ["20.avro", "10.avro", "10.avro", "20.avro"]
+    );
 }
 
 /// A file that has failed is asked once more on the way back, and once on the way forward or before a bad end, which is one turn together. Once it has had that one, no way back asks it

@@ -6,18 +6,22 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::time::timeout;
 
 use super::joined_number_tests::{
     ANSWER_TIME, SECOND, Stage, TIMES, event, without_a_time, written,
 };
 use super::made_files::FileMaker;
 use crate::Timestamp;
-use crate::live::hub::Place;
+use crate::live::hub::{EndingKind, Place};
 use crate::live::hub_question::NoRange;
 use crate::live::live_read::LiveReadError;
 use crate::live::number_start::{SoughtStart, Wanted};
+use crate::live::reader::has_memory_for_copies;
+use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of, without_an_offset};
 use crate::live::tests::stand_in::questions::{Answer, range_at};
+use crate::live::tests::strategies::Call;
 use crate::live::time_start::first_millisecond;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError};
 use crate::partition::{Gap, GapReason};
@@ -99,6 +103,220 @@ async fn a_damaged_first_event_of_the_files_ends_the_read_without_the_hub() {
             };
             assert_eq!(super::written_error(error), fault);
             assert_eq!(asked(&stage), (0, 0), "{damaged}");
+        }
+    }
+}
+
+/// The strategy panics as it hears of the hub's first event. Both first events are known by then. The hub had 4 as it was asked, and can have removed it since.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_hubs_first_event_does_not_hide_another_history() {
+    for (number, time, expected) in [
+        (4, time_of(4), "panic"),
+        (4, time_of(5) + TEN_SECONDS, "panic"),
+        (
+            4,
+            time_of(5) + TEN_SECONDS + 1,
+            "position-mismatch[-..-] panic",
+        ),
+        (5, time_of(5), "panic"),
+        (5, time_of(5) + 1, "position-mismatch[-..-] panic"),
+    ] {
+        let mut stage = at(3, &[&[1], &[5, 6]], [number, 6]);
+        stage
+            .hub
+            .holds_another(number, message_with(number, time, "secret"));
+        stage.hub.is_told_to_say([names(0, 6)]);
+        stage.strategy.panics_in(Call::Ended);
+        assert_eq!(stage.now().await, expected, "{number}, {time}");
+        assert_eq!(asked(&stage), (1, 1));
+    }
+}
+
+/// The hub had 3, which is of the time, and then a 4 from before it, since its clock went back. So the read begins behind 4, and 3 is missing. Nobody has to be asked for that. If the
+/// hub's 5 is of another history than the files' 6, no other item comes. Nor does one if the hub gives another 4 than it has named. The files can have that 5 too.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_hubs_first_event_comes_behind_the_hubs_own_item_if_that_is_settled() {
+    let much_later = time_of(6) + TEN_SECONDS + 1;
+    let begins_with_six: &[i64] = &[6, 7];
+    let lost = "start-unavailable[-..5] ";
+    let mismatch = "position-mismatch[-..-] panic";
+    for (panics, files, number, time, expected) in [
+        (
+            false,
+            begins_with_six,
+            5,
+            time_of(5),
+            format!("{lost}5l 6l 7l "),
+        ),
+        (true, begins_with_six, 5, time_of(5), format!("{lost}panic")),
+        (true, begins_with_six, 5, much_later, mismatch.to_owned()),
+        (true, begins_with_six, 4, time_of(4), mismatch.to_owned()),
+        (true, &[5, 6, 7], 5, time_of(5), format!("{lost}panic")),
+    ] {
+        let mut stage = at(3, &[&[1], files], [number, 7]);
+        stage
+            .hub
+            .holds_another(number, message_with(number, time, "secret"));
+        let from_before = range_at(0, 4, time_of(2));
+        stage
+            .hub
+            .is_told_to_say([names(0, 3), from_before, names(0, 7)]);
+        if panics {
+            stage.strategy.panics_in(Call::Ended);
+        }
+        assert_eq!(
+            stage.waits(SECOND * 9).await,
+            expected,
+            "{panics}, {number}, {time}"
+        );
+    }
+}
+
+/// The files begin with 7, and an earlier answer of the hub had named 6. The hub's first event is 8, so 6 has gone, and no other question is needed for that (decision 0200, point 5).
+/// A new read may not learn of it. Nobody can say that 8 is of the time if its own time can't be used. Without that answer, the hub would have to be asked once more, so the panic comes alone.
+#[tokio::test(start_paused = true)]
+async fn a_loss_that_an_earlier_answer_shows_comes_before_a_panic() {
+    let begins = |first, event, answers: Vec<Answer>| {
+        let stage = at(5, &[&[7, 8, 9]], [first, 9]);
+        stage.hub.holds_another(first, event);
+        stage.hub.is_told_to_say(answers);
+        stage
+    };
+    let lost = "start-unavailable[-..7] panic";
+    for (event, expected) in [
+        (message(8), lost),
+        (without_an_offset(8), lost),
+        (without_a_time(8), "panic"),
+    ] {
+        for (is_shown, expected) in [(true, expected), (false, "panic")] {
+            let answers = is_shown.then(|| names(4, 6)).into_iter();
+            let answers = answers.chain([names(4, 9)]).collect();
+            let mut stage = begins(8, event.clone(), answers);
+            stage.strategy.panics_in(Call::Ended);
+            assert_eq!(stage.waits(SECOND * 9).await, expected, "{is_shown}");
+        }
+    }
+
+    // The last question fails. The hub's first event can be another 7 than that of the files. Behind the item for that comes the error of that name, but for a panic.
+    let another = || message_with(7, time_of(7) + 1, "secret");
+    for (first, event, is_shown, expected) in [
+        (8, message(8), true, lost),
+        (8, message(8), false, "panic"),
+        (7, another(), false, "position-mismatch[-..-] panic"),
+        (
+            7,
+            another(),
+            true,
+            "start-unavailable[-..-] position-mismatch[-..-] panic",
+        ),
+    ] {
+        let refused = expected.replace(
+            "panic",
+            if first == 7 {
+                "two-events"
+            } else {
+                "not-started"
+            },
+        );
+        for (failure, expected) in [
+            (Err(a_panic().0), expected),
+            (Err(NoRange::RightRefused), &*refused),
+            // It is too old, each time.
+            (names(4, 6), &refused),
+        ] {
+            let is_too_old = failure.is_ok();
+            if is_too_old && !is_shown {
+                continue;
+            }
+            let answers = is_shown.then(|| names(4, 6)).into_iter();
+            let answers = answers.chain([names(4, 9)]);
+            let answers = answers.chain(std::iter::repeat_n(failure, 30)).collect();
+            let mut stage = begins(first, event.clone(), answers);
+            assert_eq!(
+                stage.waits(ANSWER_TIME * 2).await,
+                expected,
+                "{first}, {is_shown}, {is_too_old}"
+            );
+        }
+    }
+}
+
+/// The hub's 6 is from before the time and is passed over, so the place of the start is 7 by then. The item names that, and not the place from before the hub was opened.
+#[tokio::test(start_paused = true)]
+async fn the_item_before_a_panic_names_the_place_that_the_hub_has_shown() {
+    for panics in [false, true] {
+        let mut stage = at(5, &[&[7, 8, 9]], [6, 9]);
+        stage
+            .hub
+            .holds_another(6, message_with(6, time_of(4), "secret"));
+        stage.hub.begins_early(1);
+        stage.hub.is_told_to_say([names(0, 5), names(0, 9)]);
+        if panics {
+            stage.strategy.panics_in(Call::Ended);
+        }
+        let item = timeout(SECOND * 9, stage.read.next()).await.unwrap();
+        let Some(Ok(JoinedItem::Gap(gap))) = item else {
+            panic!("5 has gone: {item:?}");
+        };
+        assert_eq!(
+            gap.reason,
+            GapReason::StartUnavailable { requested: 7 },
+            "{panics}"
+        );
+        assert_eq!(gap.next_found.unwrap().sequence_number, 7);
+        assert_eq!(
+            stage.now().await,
+            if panics {
+                "panic"
+            } else {
+                "7f 8f 9f live-at-9 "
+            }
+        );
+    }
+}
+
+/// The hub gives another 7 than the files have, from before the time. So it is no event of this read, and shows no other history. First there is no memory for it. Then it is passed
+/// over, and the strategy panics as the link ends.
+#[tokio::test(start_paused = true)]
+async fn an_event_from_before_the_time_shows_nothing_as_the_read_ends() {
+    for is_passed_over in [false, true] {
+        let mut stage = at(5, &[&[7, 8, 9]], [10, 9]);
+        stage.hub.is_told_to_say([names(0, 9)]);
+        assert_eq!(stage.now().await, "");
+        if !is_passed_over {
+            has_memory_for_copies(0);
+        }
+        stage
+            .hub
+            .finds_again(7, message_with(7, time_of(4), "secret"));
+        let words = stage.now().await;
+        has_memory_for_copies(usize::MAX);
+        if is_passed_over {
+            assert_eq!(words, "");
+            stage.strategy.panics_in(Call::Ended);
+            stage.hub.ends(EndingKind::TakenOver, None);
+            assert_eq!(stage.now().await, "panic");
+        } else {
+            assert_eq!(words, "hubs-event");
+        }
+    }
+}
+
+/// The hub's own item would be settled as above, but the time of its 5 can't be used. So nobody can say on which side of the start it lies, and no item comes, with the panic or without it.
+#[tokio::test(start_paused = true)]
+async fn beside_an_event_without_a_time_nothing_is_called_missing() {
+    for files in [&[5, 6, 7][..], &[6, 7]] {
+        for (panics, expected) in [(false, "hubs-event"), (true, "panic")] {
+            let mut stage = at(3, &[&[1], files], [5, 7]);
+            stage.hub.holds_another(5, without_a_time(5));
+            let from_before = range_at(0, 4, time_of(2));
+            stage
+                .hub
+                .is_told_to_say([names(0, 3), from_before, names(0, 7)]);
+            if panics {
+                stage.strategy.panics_in(Call::Ended);
+            }
+            assert_eq!(stage.waits(SECOND * 9).await, expected, "{files:?}");
         }
     }
 }

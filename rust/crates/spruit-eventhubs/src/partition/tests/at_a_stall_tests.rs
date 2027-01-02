@@ -6,14 +6,17 @@
 use std::time::Duration;
 
 use super::at_the_end_tests::with;
-use super::joined_checkpoint_tests::{AT, checkpoint, numbers, reads};
+use super::joined_checkpoint_tests::{AFTER, AT, checkpoint, numbers, reads};
 use super::joined_number_tests::{ANSWER_TIME, SECOND, Stage, TIMES, without_a_time, written};
+use super::shelf::Break;
+use super::which_error_tests::{Ends, end_of};
 use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
 use crate::live::live_read::LiveReadError;
+use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of};
-use crate::live::tests::stand_in::questions::range_at;
+use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::tests::strategies::Call;
 use crate::partition::joined_read::{JoinedRead, JoinedReadError};
 
@@ -253,6 +256,152 @@ async fn a_hub_that_disagreed_and_has_gone_on_ends_the_read_without_a_second_ite
     }
 }
 
+/// A check has said that the hub disagrees. At the switch, the strategy panics over the question to a silent hub, and in that moment a later event comes.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_switch_takes_the_place_of_the_error_for_another_event() {
+    for panics in [false, true] {
+        let mut stage = reads(AT, [numbers(&[4, 5])], [0, 5]);
+        let another = message_with(5, time_of(5) + 1, "secret");
+        stage.hub.holds_another(5, another);
+        assert_eq!(stage.now().await, "5f position-mismatch[5..-] ");
+        stage.hub.gets(8, message(8));
+        stage.hub.removes_up_to(8);
+        while !stage.read.decides_a_switch() {
+            assert_eq!(stage.waits(SECOND).await, "");
+            assert!(stage.hub.openings() < 20, "no switch has begun");
+        }
+        stage.hub.answers_no_question();
+        while stage.hub.questions_under_way() == 0 {
+            assert_eq!(stage.waits(SECOND).await, "");
+        }
+        if panics {
+            stage.hub.is_told_to_say([Err(a_panic().0)]);
+            stage.hub.answers_questions();
+        }
+        stage.hub.gets(9, message(9));
+        let expected = if panics { "panic" } else { "hub" };
+        assert_eq!(stage.waits(SECOND).await, expected);
+    }
+}
+
+/// The same if it panics at a later event at once. The hub has another history then, so nothing is known to be missing, and there is no mode change.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_switch_calls_nothing_missing_if_the_hub_disagrees() {
+    let mut stage = reads(AT, [numbers(&[4, 5])], [0, 5]);
+    let another = message_with(5, time_of(5) + 1, "secret");
+    stage.hub.holds_another(5, another);
+    assert_eq!(stage.now().await, "5f position-mismatch[5..-] ");
+    stage.hub.gets(8, message(8));
+    stage.hub.removes_up_to(8);
+    while !stage.read.decides_a_switch() {
+        assert_eq!(stage.waits(SECOND).await, "");
+        assert!(stage.hub.openings() < 20, "no switch has begun");
+    }
+    stage.strategy.panics_in(Call::Ended);
+    stage.hub.gets(9, message(9));
+    assert_eq!(stage.waits(Duration::ZERO).await, "panic");
+}
+
+/// The question to a silent hub fails, and in that moment a later event comes. The files are being listed by then, and that ends the read too, or a new file goes
+/// on. A failure of the strategy or a lack of memory goes before both.
+#[tokio::test(start_paused = true)]
+async fn what_the_files_bring_at_the_switch_does_not_hide_a_failed_question() {
+    type Happens = fn(&Stage);
+    let ways: [(Happens, &str); 4] = [
+        // A new file goes on, and nothing of it comes out if the question has failed.
+        (|stage| stage.shelf.gets(with(&[6])), "6f "),
+        (|stage| stage.shelf.fails(), "storage"),
+        // The file is another one now.
+        (|stage| stage.shelf.puts(10, 1, with(&[4, 5])), "files"),
+        // A new one can't be fetched.
+        (
+            |stage| {
+                stage.shelf.gets(with(&[6]));
+                stage.shelf.breaks(20, 0, Break::Fails);
+            },
+            "storage",
+        ),
+    ];
+    for (happens, of_the_files) in ways {
+        for (answer, expected) in [
+            (Err(NoRange::TooBusy), of_the_files),
+            (Err(NoRange::OutOfMemory), "hub"),
+            (Err(a_panic().0), "panic"),
+        ] {
+            let mut stage = at_a_failed_question(happens, answer.clone()).await;
+            assert_eq!(stage.waits(SECOND * 2).await, expected, "{answer:?}");
+        }
+    }
+}
+
+/// The hub's question at the switch ends with this answer, and a later event comes in that moment. The files are being listed by then, and this has happened to them.
+async fn at_a_failed_question(happens: fn(&Stage), answer: Answer) -> Stage {
+    // The program has had 5 before. Only then does it matter that the file is another one.
+    let mut stage = reads(AFTER, [numbers(&[4, 5])], [7, 8]);
+    assert_eq!(stage.waits(SILENCE - MOMENT).await, "");
+    stage.hub.removes_up_to(8);
+    assert_eq!(stage.waits(SECOND / 2).await, "");
+    assert!(stage.read.decides_a_switch());
+    stage.hub.answers_no_question();
+    stage.shelf.is_silent(true);
+    assert_eq!(stage.waits(ANSWER_TIME).await, "");
+    assert_eq!(stage.hub.questions_under_way(), 1);
+    happens(&stage);
+    stage.shelf.is_silent(false);
+    stage.hub.is_told_to_say([answer]);
+    stage.hub.answers_questions();
+    stage.hub.gets(9, message(9));
+    stage
+}
+
+/// What a new file shows by then isn't lost: an item that is due comes out, and a number that doesn't rise goes before the failure. Its events stay away.
+#[tokio::test(start_paused = true)]
+async fn what_a_new_file_shows_beside_a_failed_question_still_comes() {
+    type Happens = fn(&Stage);
+    let ways: [(Happens, i64, [&str; 3]); 3] = [
+        (
+            |stage| stage.shelf.gets(with(&[6, 3])),
+            6,
+            ["6f files", "files", "files"],
+        ),
+        // Nobody can say what was between the files.
+        (
+            |stage| stage.shelf.gets(with(&[7])),
+            7,
+            [
+                "files-continuity-unproven[5..7] 7f ",
+                "files-continuity-unproven[5..7] hub",
+                "files-continuity-unproven[5..7] panic",
+            ],
+        ),
+        (
+            |stage| stage.shelf.gets(with(&[7, 3])),
+            7,
+            [
+                "files-continuity-unproven[5..7] 7f files",
+                "files-continuity-unproven[5..7] files",
+                "files-continuity-unproven[5..7] files",
+            ],
+        ),
+    ];
+    for (happens, first, expected) in ways {
+        let answers = [
+            Err(NoRange::TooBusy),
+            Err(NoRange::OutOfMemory),
+            Err(a_panic().0),
+        ];
+        for (answer, expected) in answers.into_iter().zip(expected) {
+            let mut stage = at_a_failed_question(happens, answer).await;
+            assert_eq!(stage.waits(SECOND * 2).await, expected);
+            if expected.ends_with("files") {
+                // The program has 5 from an earlier read.
+                let last = expected.contains("f ").then_some(first);
+                assert_eq!(end_of(&stage), Ends::NotRising(last));
+            }
+        }
+    }
+}
+
 /// The hub had another event under 5. It has one under 6 too, and yet another 6 at the switch. The error has the first two events (decision 0062, point 10).
 #[tokio::test(start_paused = true)]
 async fn the_error_names_the_events_by_which_the_hub_was_found_to_disagree() {
@@ -289,6 +438,44 @@ async fn a_next_event_that_cannot_be_used_ends_the_read_behind_the_loss() {
     let before = stage.shelf.listings();
     assert_eq!(stage.waits(MOMENT * 2).await, expected);
     assert_eq!(stage.shelf.listings(), before + 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_place_at_the_switch_goes_before_a_panic_of_the_strategy() {
+    let mut stage = before_the_switch().await;
+    let refusal = (EndingKind::PlaceRefused, Step::OpeningTheReceiver, None);
+    stage.hub.fails_openings([refusal]);
+    stage.strategy.panics_in(Call::Ended);
+    assert_eq!(stage.waits(SECOND).await, "hub");
+}
+
+/// The hub gives a lower number in the place of 5, or another 5, and the strategy panics at that. Both show another history, so neither comes with a mode change.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_switch_does_not_hide_another_history() {
+    let another = message_with(5, time_of(5) + 1, "secret");
+    for (event, expected) in [
+        (message(3), "hubs-event"),
+        (another, "position-mismatch[5..-] panic"),
+    ] {
+        let mut stage = before_the_switch().await;
+        stage.hub.finds_again(5, event);
+        stage.strategy.panics_in(Call::Ended);
+        assert_eq!(stage.waits(SECOND).await, expected);
+    }
+}
+
+/// The hub lacks the last event of the files and gives a later one, and the strategy panics at that. If the read has waited by then, the files would have to be listed once more.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_switch_comes_behind_the_loss_if_it_is_settled() {
+    let mut stage = before_the_switch().await;
+    stage.strategy.panics_in(Call::Ended);
+    let expected = "stalled-at-5 live-position-missing[5..7] panic";
+    assert_eq!(stage.waits(SECOND).await, expected);
+
+    let mut stage = that_has_waited().await;
+    stage.strategy.panics_in(Call::Ended);
+    stage.hub.gets(9, message(9));
+    assert_eq!(stage.waits(Duration::ZERO).await, "panic");
 }
 
 #[tokio::test(start_paused = true)]

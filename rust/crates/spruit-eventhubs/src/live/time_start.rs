@@ -407,6 +407,12 @@ impl TimeStart {
         (is_missing && !self.is_covered).then(|| self.unavailable(Some(first)))
     }
 
+    /// As at a number. An event from before the time, or without one, is no first event.
+    pub(super) fn known_gap(&self, first: EventPosition) -> Option<Gap> {
+        let was_there = (self.shown).is_some_and(|shown| shown < first.sequence_number);
+        (was_there && self.has(first) && !self.is_covered).then(|| self.unavailable(Some(first)))
+    }
+
     fn unavailable(&self, next_found: Option<EventPosition>) -> Gap {
         Gap {
             reason: GapReason::StartUnavailable {
@@ -449,7 +455,7 @@ impl TimeStart {
     }
 
     /// Whether an event of this time belongs to the read, if it is the first one.
-    fn has(&self, event: EventPosition) -> bool {
+    pub(super) fn has(&self, event: EventPosition) -> bool {
         event.enqueued_time >= self.time
     }
 

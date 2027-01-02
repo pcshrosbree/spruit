@@ -362,6 +362,46 @@ async fn while_the_hub_disagrees_the_read_stays_and_says_so_once() {
     assert_eq!(stage.waits(LONG).await, "6f live-at-6 ");
 }
 
+/// The read doesn't need this check, and a lower number in it doesn't end the read: it looks again later. So it doesn't hide the panic either, which does (decision 0187, point 11).
+#[tokio::test(start_paused = true)]
+async fn a_panic_in_a_check_is_not_lost_behind_a_number_that_does_not_rise() {
+    for (panics, expected) in [(false, ""), (true, "panic")] {
+        let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
+        stage.hub.finds_again(5, message(3));
+        if panics {
+            stage.strategy.panics_in(Call::Ended);
+        }
+        assert_eq!(stage.now().await, expected);
+        assert_eq!(stage.error.is_some(), panics);
+        if !panics {
+            // It goes on in the files, and nothing says what the check has met.
+            let before = stage.hub.openings();
+            assert_eq!(stage.waits(TIMES.waits.check_interval).await, "");
+            assert_eq!(stage.hub.openings(), before + 1);
+            stage.shelf.gets(with(&[6]));
+            assert_eq!(stage.waits(SECOND * 2).await, "6f ");
+        }
+    }
+}
+
+/// The strategy panics as it hears of the other event. The item for that comes out first, unless an earlier check has given it.
+#[tokio::test(start_paused = true)]
+async fn a_panic_in_a_check_does_not_hide_that_the_hub_disagrees() {
+    for has_said_so in [false, true] {
+        let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
+        let another = message_with(5, time_of(5) + 1, "secret");
+        stage.hub.holds_another(5, another);
+        let item = "position-mismatch[5..-] ";
+        let mut expected = format!("{item}panic");
+        if has_said_so {
+            assert_eq!(stage.now().await, item);
+            "panic".clone_into(&mut expected);
+        }
+        stage.strategy.panics_in(Call::Ended);
+        assert_eq!(stage.waits(TIMES.waits.check_interval).await, expected);
+    }
+}
+
 /// Behind each check that finds the other event, the hub is asked for its newest one. Until that is a later one, no silence counts, also if the question fails.
 #[tokio::test(start_paused = true)]
 async fn a_hub_that_disagrees_is_asked_for_its_newest_event_behind_each_check() {
@@ -585,10 +625,15 @@ async fn a_check_that_fails_leaves_the_read_where_it_is() {
 /// Then there is nothing to wait for.
 #[tokio::test(start_paused = true)]
 async fn a_refused_place_ends_the_read() {
-    let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
-    let refusal = (EndingKind::PlaceRefused, Step::OpeningTheReceiver, None);
-    stage.hub.fails_openings([refusal]);
-    assert_eq!(stage.now().await, "hub");
+    for panics in [false, true] {
+        let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 5]);
+        let refusal = (EndingKind::PlaceRefused, Step::OpeningTheReceiver, None);
+        stage.hub.fails_openings([refusal]);
+        if panics {
+            stage.strategy.panics_in(Call::Ended);
+        }
+        assert_eq!(stage.now().await, "hub", "{panics}");
+    }
 }
 
 /// Nobody can tell a stalled Capture from a quiet partition then. So the hub gets the time that it has for all tries, and the files are listed on.

@@ -12,7 +12,7 @@ use super::live_read_tests::{call, gets};
 use super::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use super::stand_in::questions::{Answer, range, range_at};
 use super::stand_in::{HandsOver, StandIn};
-use super::strategies::{Noting, asking, silence};
+use super::strategies::{Call, Noting, asking, silence};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Place, Step};
@@ -325,6 +325,73 @@ async fn a_panic_of_the_strategy_at_either_question_ends_the_read() {
     }
 }
 
+/// An answer had named 6, and the receiver has gone past it. So that it has gone is settled before the second question, and a new read may not learn of it (decision 0200, point 5).
+#[tokio::test(start_paused = true)]
+async fn a_loss_that_an_earlier_answer_shows_comes_before_a_panic() {
+    const PANIC: &str = "the program's own retry strategy panicked";
+    let lost = format!("start-unavailable[-..7] {PANIC}");
+    let without_a_place = format!("start-unavailable[-..-] {PANIC}");
+    for at_a_number in [true, false] {
+        // The hub had events up to this one. It has removed those from 5 on.
+        let begins = |newest| {
+            let oldest = if newest < 5 { 0 } else { newest + 1 };
+            if at_a_number {
+                Stage::new(5, oldest, newest)
+            } else {
+                Stage::at_a_time(5, oldest, newest)
+            }
+        };
+        // The strategy panics as it hears of 7.
+        for (named, seven, expected) in [
+            (6, message(7), &*lost),
+            (6, without_an_offset(7), &lost),
+            (4, message(7), PANIC),
+            // At a time, nobody can say then that 7 is the first event.
+            (
+                6,
+                without(b"x-opt-enqueued-time", 7),
+                if at_a_number { &without_a_place } else { PANIC },
+            ),
+        ] {
+            let mut stage = begins(named);
+            stage.says([names(0, named)]);
+            assert_eq!(stage.now().await, "");
+            stage.strategy.panics_in(Call::Ended);
+            stage.hub.gets(7, seven);
+            assert_eq!(stage.now().await, expected, "{at_a_number}, {named}");
+        }
+        // It panics over the question that 7 waits for. The answer before that was too old, and showed 6.
+        for (named, expected) in [(6, &*lost), (4, PANIC)] {
+            let mut stage = begins(4);
+            assert_eq!(stage.now().await, "");
+            stage.says([names(0, named), Err(a_panic().0)]);
+            gets(&stage.hub, [7]);
+            assert_eq!(stage.waits(SECOND * 2).await, expected, "{at_a_number}");
+        }
+    }
+}
+
+/// It comes before every other failure of that question too.
+#[tokio::test(start_paused = true)]
+async fn a_loss_that_an_earlier_answer_shows_comes_before_each_failure() {
+    for (why, words) in [
+        (NoRange::OutOfMemory, "memory ran out"),
+        (NoRange::RightRefused, "refused"),
+    ] {
+        for (named, lost) in [(6, "start-unavailable[-..7] "), (4, "")] {
+            let mut stage = Stage::new(5, 0, 4);
+            assert_eq!(stage.now().await, "");
+            stage.says([names(0, named), Err(why.clone())]);
+            gets(&stage.hub, [7]);
+            let given = stage.waits(SECOND * 2).await;
+            let rest = given.strip_prefix(lost);
+            let is_expected =
+                |rest: &str| rest.starts_with(&no_first(5, 7, "")) && rest.contains(words);
+            assert!(rest.is_some_and(is_expected), "{named}: {given}");
+        }
+    }
+}
+
 // The second question.
 
 /// It takes the wait of each call, and asks once.
@@ -374,7 +441,9 @@ async fn without_a_useful_second_answer_the_event_does_not_come() {
         stage.says(before.into_iter().cycle().take(9).chain([last]));
         gets(&stage.hub, [7]);
         assert_eq!(stage.waits(ANSWER_TIME - SECOND / 2).await, "");
-        assert_eq!(stage.waits(SECOND).await, no_first(5, 7, why));
+        // The hub had named 6, and that one has gone.
+        let expected = format!("start-unavailable[-..7] {}", no_first(5, 7, why));
+        assert_eq!(stage.waits(SECOND).await, expected);
         assert!(!stage.read.holds_messages());
     }
 }

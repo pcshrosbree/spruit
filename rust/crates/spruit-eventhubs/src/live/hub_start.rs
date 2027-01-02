@@ -115,6 +115,22 @@ impl HubStart {
         }
     }
 
+    /// Whether this event can be the first one of the read, by where it lies. One from before that is passed over.
+    pub(super) fn can_begin_with(&self, event: EventPosition) -> bool {
+        match self {
+            Self::Number(start) => event.sequence_number >= start.first_number(),
+            Self::Time(start) => start.has(event),
+        }
+    }
+
+    /// The gap item before the first event of the read, if the answers so far settle it. `number` is that event's, and `place` is `None` if its time can't be used.
+    pub(crate) fn known_gap(&self, number: i64, place: Option<EventPosition>) -> Option<Gap> {
+        match self {
+            Self::Number(start) => start.known_gap(number, place),
+            Self::Time(start) => start.known_gap(place?),
+        }
+    }
+
     /// The greatest oldest number that the hub has named.
     pub(crate) fn oldest(&self) -> Option<i64> {
         match self {

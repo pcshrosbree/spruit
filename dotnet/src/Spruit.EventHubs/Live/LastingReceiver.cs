@@ -30,6 +30,9 @@ internal readonly record struct LastingDelivery
     /// <summary>Why it is over, or null.</summary>
     public LiveFailure? Failure { get; }
 
+    /// <summary>What the strategy has thrown as it heard of the answer behind <see cref="Failure"/>. Null if it hasn't. Which of the two the program hears of is the caller's to say.</summary>
+    public LiveFailure? Thrown { get; init; }
+
     /// <summary>
     /// The hub has removed everything that it had behind the last event, or from the start on, and nothing has come since. It is said once, and the read goes on (decision 0166).
     /// </summary>
@@ -227,7 +230,12 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     public async ValueTask<LastingDelivery> ReceiveAsync(CancellationToken stop)
     {
         LastingDelivery delivery = await LookAsync(stop).ConfigureAwait(false);
-        return delivery.Messages is null ? delivery : Repaired() ?? delivery;
+        if (delivery.Messages is null || Repaired() is not { } over)
+        {
+            return delivery;
+        }
+        // The events stay out. What is missing in front of them is known all the same.
+        return over with { Lost = delivery.Lost, Thrown = over.Failure };
     }
 
     /// <summary>
@@ -763,12 +771,11 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
             return null;
         }
         // Where the hub refuses the place of an event that it had given, the place is lost.
-        LastingDelivery end = EndByAnswer(
+        return EndByAnswer(
             ending.Kind is HubEndingKind.PlaceRefused && AsReference(OpensAt) is { } known
                 ? LiveFailure.Of(new PlaceLost(known, Found: null))
                 : LiveFailure.Of(ending)
         );
-        return EndByQuestion() ?? end;
     }
 
     /// <summary>
@@ -779,14 +786,14 @@ internal sealed class LastingReceiver(HubAccess access, ReceiverRequest request,
     private LastingDelivery? EndByQuestion() =>
         _rest is null && silence.End is { } end ? new LastingDelivery(end) : null;
 
-    /// <summary>The hub's answer ends the read. What the strategy throws as it hears of that goes first, and then nothing is said of the answer (decision 0110, point 16).</summary>
+    /// <summary>The hub's answer ends the read. What the strategy throws as it hears of that goes along (decision 0200, point 3).</summary>
     /// <param name="failure">What the answer says.</param>
     /// <param name="lost">What it shows to be missing in front of that.</param>
     private LastingDelivery EndByAnswer(LiveFailure failure, PlaceGone? lost = null)
     {
         LetGoOfTheReceiver();
         _tries.Answered();
-        return _tries.End is null ? new LastingDelivery(failure) { Lost = lost } : Exhausted();
+        return new LastingDelivery(failure) { Lost = lost, Thrown = _tries.End is null ? null : Exhausted().Failure };
     }
 
     /// <summary>An event has come that the program has not had, or the receiver has been open for long enough. The strategy hears so once for each request.</summary>

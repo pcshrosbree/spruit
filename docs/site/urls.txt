@@ -211,6 +211,7 @@ decisions/0195-a-writer-in-rust-sends-with-spruits-own-amqp-code.html
 decisions/0196-how-the-check-gets-its-events-and-what-a-program-can-save.html
 decisions/0197-the-checkpoint-in-front-of-the-first-event.html
 decisions/0198-ci-asks-for-the-exact-dotnet-sdk.html
+decisions/0200-which-error-ends-a-read-when-several-wait.html
 decisions/README.html
 guide/delivery.html
 guide/evaluate.html

@@ -58,6 +58,12 @@ impl<'f> MemoryRead<'f> {
         self
     }
 
+    /// As [`Walk::take_the_sign`].
+    pub(super) fn take_the_sign(&mut self) -> Option<FilesError> {
+        let files = self.files;
+        (self.walk).take_the_sign(|file| files.get(file).map_or("", |file| file.name).into())
+    }
+
     /// The place in the list of the file with the last event that came out.
     #[cfg(feature = "storage")]
     pub(super) fn last_event_in(&self) -> Option<usize> {

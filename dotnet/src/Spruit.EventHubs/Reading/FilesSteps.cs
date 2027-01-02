@@ -405,6 +405,7 @@ internal sealed class FilesSteps<TError>
         {
             PassOver(events, stop.Place);
         }
+        HasFoundStart = true;
         EndSearch();
         // What the search has passed over is compared with nothing.
         _isFirst = false;
@@ -467,6 +468,7 @@ internal sealed class FilesSteps<TError>
         where TEvents : struct, IBlockEvents
     {
         NoteEnd(at);
+        HasFoundStart = true;
         EndSearch();
         EventFields found = events[at.Place];
         // What the search has passed over is compared with nothing.
@@ -566,6 +568,7 @@ internal sealed class FilesSteps<TError>
         }
         _returnsTo = known with { Gap = null };
         _isKnown = true;
+        HasFoundStart = known.IsAtEvent;
         _firstFailed = null;
         File = known.File;
         _isToBeOpenedAnew = true;
@@ -589,6 +592,9 @@ internal sealed class FilesSteps<TError>
         Mismatch = new Mismatch(checkpoint.Event, found);
         Step = WhatWaits();
     }
+
+    /// <summary>Whether the search has met an event in this file that can't be used, and that can still end it.</summary>
+    public bool HasMetUnusable(int file) => _undecided?.File == file || _checkpoint?.HasMetUnusable(file) is true;
 
     /// <summary>A file is asked for again, since it can rule out what has been met before it. Until then, neither a fault nor a gap item comes out.</summary>
     private bool IsAskingAgain => _undecided is not null || _foundIn is not null;
@@ -623,6 +629,7 @@ internal sealed class FilesSteps<TError>
             File = _foundIn ?? File;
             _foundIn = null;
             _isKnown = true;
+            HasFoundStart = true;
             _isToBeOpenedAnew = true;
             _firstFailed = null;
             Step = WhatWaits();
@@ -649,6 +656,11 @@ internal sealed class FilesSteps<TError>
     /// At a start at a time: of the events before it that the search has met, the one with the greatest number. If two have that number, the one that came first. Null if there is none (decision 0191, point 2).
     /// </summary>
     public EventPosition? GreatestPassed { get; private set; }
+
+    /// <summary>
+    /// The search has found where the read starts, and the read goes on there. What the files hold that the search has left doesn't matter any more. An event right behind that one can end the read all the same.
+    /// </summary>
+    public bool HasFoundStart { get; private set; }
 
     /// <summary>The event that the search for an offset has found, also if the read starts behind it. Null before that, and for the other starts.</summary>
     public EventFields? Found { get; private set; }

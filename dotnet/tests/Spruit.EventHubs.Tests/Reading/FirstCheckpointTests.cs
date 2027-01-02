@@ -232,6 +232,30 @@ public sealed class FirstCheckpointTests
         (stage.Hub.Openings.Count, question.Asked).ShouldBe((0, 1));
     }
 
+    /// <summary>Memory runs out as the hub is to be asked, in the step or for a caller with files of its own. That comes out as it is, and the read is over.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Find_ThereIsNoMemoryForTheQuestion_EndsTheRead(bool isTheStep)
+    {
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+        OutOfMemoryException lack = new("made up");
+#pragma warning disable Ex0100 // As above.
+        SetClock clock = new() { FailsAt = 1, OnFails = () => throw lack };
+#pragma warning restore Ex0100, CA2201, MA0012
+        HubStandIn hub = new();
+        ScriptedQuestion question = new();
+        HubReader reader = ReaderOf(isTheStep ? new Start.Newest() : new Start.AtNumber(3), hub, question, clock);
+
+        Task asked = isTheStep
+            ? reader.FindFirstCheckpointAsync(Cancel).AsTask()
+            : reader.AskAsync(own: 3, reach: 3, Cancel).AsTask();
+
+        (await Should.ThrowAsync<OutOfMemoryException>(() => SignInStage.SoonAsync(asked))).ShouldBeSameAs(lack);
+        (await SignInStage.SoonAsync(reader.ReadAsync(Cancel).AsTask())).ShouldBe(PartitionItem.End);
+        (reader.Failure, hub.Openings.Count, question.Asked, clock.Waiting).ShouldBe((null, 0, 0, 0));
+    }
+
     /// <summary>The hub doesn't say which event is the newest. So there is no checkpoint, and the read is over, as it is after an error at an item.</summary>
     [Fact]
     public async Task Find_TheHubNamesNothing_EndsTheRead()

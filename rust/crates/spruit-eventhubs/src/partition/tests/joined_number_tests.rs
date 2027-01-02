@@ -845,6 +845,167 @@ async fn an_earlier_number_that_is_clearly_later_shows_another_history() {
     }
 }
 
+/// The strategy panics as it hears of the hub's first event. Both first events are known by then, so they are compared all the same. What only another answer of the hub's
+/// could tell doesn't come.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_hubs_first_event_does_not_hide_another_history() {
+    let another = |number, time| message_with(number, time, "secret");
+    let mismatch = "position-mismatch[-..-] panic";
+    for (oldest, number, event, expected) in [
+        // The hub's event is the lower one.
+        (0, 4, message(4), "panic"),
+        (0, 4, another(4, time_of(5) + 10_001), mismatch),
+        (0, 4, another(4, time_of(5) + 10_000), "panic"),
+        (
+            0,
+            4,
+            without_its_offset(another(4, time_of(5) + 10_001)),
+            "panic",
+        ),
+        // It has the number of the files' first one, and the hub held something before that as it was asked.
+        (0, 5, message(5), "panic"),
+        (0, 5, another(5, time_of(5) + 1), mismatch),
+        (
+            0,
+            5,
+            without_its_offset(another(5, time_of(5) + 1)),
+            mismatch,
+        ),
+        (0, 5, without_a_time(5), "panic"),
+        // It had named 4, which has gone by then.
+        (4, 5, message(5), "start-unavailable[-..5] panic"),
+        // It held nothing before that, so what is missing is known too.
+        (5, 5, message(5), "start-unavailable[-..5] panic"),
+        (
+            5,
+            5,
+            without_its_offset(message(5)),
+            "start-unavailable[-..5] panic",
+        ),
+        (5, 5, without_a_time(5), "start-unavailable[-..5] panic"),
+        (
+            5,
+            5,
+            another(5, time_of(5) + 1),
+            "start-unavailable[-..-] position-mismatch[-..-] panic",
+        ),
+    ] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [number, 6]);
+        stage.hub.holds_another(number, event);
+        stage.says([names(oldest, 6)]);
+        stage.strategy.panics_in(Call::Ended);
+        assert_eq!(stage.now().await, expected, "{oldest}, {number}");
+        assert_eq!((stage.hub.questions(), stage.hub.still_open()), (1, 0));
+    }
+}
+
+/// The hub's event has the very number of the start.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_number_of_the_start_does_not_hide_another_history() {
+    for (time, expected) in [
+        (time_of(5) + 10_000, "panic"),
+        (time_of(5) + 10_001, "position-mismatch[-..-] panic"),
+    ] {
+        let mut stage = Stage::new(4, &[&[5, 6]], [4, 6]);
+        stage.hub.holds_another(4, message_with(4, time, "secret"));
+        stage.says([names(0, 6)]);
+        stage.strategy.panics_in(Call::Ended);
+        assert_eq!(stage.now().await, expected);
+    }
+}
+
+/// The files begin with 7, and an earlier answer of the hub had named 6. The hub's first event is 8, so 6 has gone, and no other question is needed for that (decision 0200, point 5).
+/// A new read may not learn of it. Without that answer, the hub would have to be asked once more, so the panic comes alone.
+#[tokio::test(start_paused = true)]
+async fn a_loss_that_an_earlier_answer_shows_comes_before_a_panic() {
+    let begins = |first, event, answers: Vec<Answer>| {
+        let stage = Stage::new(5, &[&[7, 8, 9]], [first, 9]);
+        stage.hub.holds_another(first, event);
+        stage.hub.is_told_to_say(answers);
+        stage
+    };
+    let lost = "start-unavailable[-..7] panic";
+    for (event, expected) in [
+        (message(8), lost),
+        (without_its_offset(message(8)), lost),
+        (without_a_time(8), lost),
+    ] {
+        for (is_shown, expected) in [(true, expected), (false, "panic")] {
+            let answers = is_shown.then(|| names(4, 6)).into_iter();
+            let answers = answers.chain([names(4, 9)]).collect();
+            let mut stage = begins(8, event.clone(), answers);
+            stage.strategy.panics_in(Call::Ended);
+            assert_eq!(stage.waits(SECOND * 9).await, expected, "{is_shown}");
+        }
+    }
+
+    // The last question fails. The hub's first event can be another 7 than that of the files. Behind the item for that comes the error of that name, but for a panic.
+    let another = || message_with(7, time_of(7) + 1, "secret");
+    for (first, event, is_shown, expected) in [
+        (8, message(8), true, lost),
+        (8, message(8), false, "panic"),
+        (7, another(), false, "position-mismatch[-..-] panic"),
+        (
+            7,
+            another(),
+            true,
+            "start-unavailable[-..-] position-mismatch[-..-] panic",
+        ),
+    ] {
+        let refused = expected.replace(
+            "panic",
+            if first == 7 {
+                "two-events"
+            } else {
+                "not-started"
+            },
+        );
+        for (failure, expected) in [
+            (Err(a_panic().0), expected),
+            (Err(NoRange::RightRefused), &*refused),
+            // It is too old, each time.
+            (names(4, 6), &refused),
+        ] {
+            let is_too_old = failure.is_ok();
+            if is_too_old && !is_shown {
+                continue;
+            }
+            let answers = is_shown.then(|| names(4, 6)).into_iter();
+            let answers = answers.chain([names(4, 9)]);
+            let answers = answers.chain(std::iter::repeat_n(failure, 30)).collect();
+            let mut stage = begins(first, event.clone(), answers);
+            assert_eq!(
+                stage.waits(ANSWER_TIME * 2).await,
+                expected,
+                "{first}, {is_shown}, {is_too_old}"
+            );
+        }
+    }
+}
+
+/// The same at a start at the earliest event.
+#[tokio::test(start_paused = true)]
+async fn a_panic_at_the_hubs_first_event_of_all_does_not_hide_another_history() {
+    let mismatch = "position-mismatch[-..-] panic";
+    for (number, time, expected) in [
+        (4, time_of(4), "panic"),
+        (4, time_of(5) + 10_001, mismatch),
+        (5, time_of(5), "panic"),
+        (5, time_of(5) + 1, mismatch),
+        (6, time_of(6), "panic"),
+    ] {
+        let files = [json!({ "blocks": [[event(5, Some(time_of(5)))]], "fault": null })];
+        let mut stage = Stage::reads(files, [number, 6], |later, hub, access| {
+            JoinedRead::new(later, hub, 10, TIMES, access)
+        });
+        stage
+            .hub
+            .holds_another(number, message_with(number, time, "secret"));
+        stage.strategy.panics_in(Call::Ended);
+        assert_eq!(stage.now().await, expected, "{number}");
+    }
+}
+
 /// The error would have to name its offset. So nothing is compared, and the event's own fault ends the read.
 #[tokio::test(start_paused = true)]
 async fn an_earlier_number_without_a_usable_offset_shows_no_other_history() {
@@ -943,9 +1104,14 @@ async fn an_answer_that_is_too_old_does_not_say_what_has_gone() {
 /// The time for it runs anew. The answers that come too late for the first question have no say in it.
 #[tokio::test(start_paused = true)]
 async fn the_second_question_has_a_time_of_its_own() {
-    for (answers, why) in [
-        (vec![], "no answer came in time"),
-        (vec![names(0, 4)], "its last answer was too old"),
+    for (answers, lost, why) in [
+        (vec![], "", "no answer came in time"),
+        // That one shows that the hub had 4, which has gone.
+        (
+            vec![names(0, 4)],
+            "start-unavailable[-..5] ",
+            "its last answer was too old",
+        ),
     ] {
         let mut stage = Stage::new(3, &[&[5, 6]], [7, 6]);
         stage.says([names(0, 6)]);
@@ -957,7 +1123,7 @@ async fn the_second_question_has_a_time_of_its_own() {
         }
         stage.hub.finds_again(5, message(5));
         assert_eq!(stage.waits(ANSWER_TIME - SECOND).await, "");
-        assert_eq!(stage.waits(SECOND).await, "not-started");
+        assert_eq!(stage.waits(SECOND).await, format!("{lost}not-started"));
         let expected = format!(
             "the read could not start at the sequence number 3, since the hub did not say whether events are missing before the first one, which has \
              the number 5: {why}"
@@ -1086,7 +1252,9 @@ async fn the_files_do_not_begin_without_the_second_answer() {
 
             let mut too_old = stage();
             too_old.says(std::iter::repeat_n(names(0, 4), 20));
-            assert_eq!(too_old.waits(ANSWER_TIME).await, "not-started");
+            // That answer shows that the hub had 4, which has gone.
+            let words = too_old.waits(ANSWER_TIME).await;
+            assert_eq!(words, "start-unavailable[-..5] not-started");
 
             let mut panics = stage();
             panics.says([Err(a_panic().0)]);
@@ -1120,6 +1288,12 @@ async fn a_hub_that_refuses_the_opening_ends_the_read() {
         let mut stage = Stage::new(3, &[&[5, 6]], [oldest, 6]);
         let refusal = (EndingKind::RightRefused, Step::OpeningTheReceiver, None);
         stage.hub.fails_openings([refusal]);
+        assert_eq!(stage.now().await, "hub");
+        // A refused place goes before a panic of the strategy too.
+        let mut stage = Stage::new(3, &[&[5, 6]], [oldest, 6]);
+        let refusal = (EndingKind::PlaceRefused, Step::OpeningTheReceiver, None);
+        stage.hub.fails_openings([refusal]);
+        stage.strategy.panics_in(Call::Ended);
         assert_eq!(stage.now().await, "hub");
     }
 }

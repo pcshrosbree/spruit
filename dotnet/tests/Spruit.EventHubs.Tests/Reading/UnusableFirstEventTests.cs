@@ -238,7 +238,7 @@ public sealed class UnusableFirstEventTests
         question.Asked.ShouldBe(2);
     }
 
-    /// <summary>The same if the hub's answer is too old, and no better one comes in time.</summary>
+    /// <summary>The same if the hub's answer is too old, and no better one comes in time. But that one has named 6, which is gone, so this is said first (decision 0200, point 5).</summary>
     [Theory]
     [InlineData(Lack.Time)]
     [InlineData(Lack.Offset)]
@@ -257,7 +257,8 @@ public sealed class UnusableFirstEventTests
             await SignInStage.UntilAsync(() => question.Asked == 3 || waiting.IsCompleted);
             waiting.IsCompleted.ShouldBeFalse($"{reader.Failure}");
             stage.Clock.Advance(StoredPartition.AnswerTime - RepeatedQuestion.Between);
-            (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Failed);
+            (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Gap);
+            reader.Gap.ShouldBe(Missing(next: 7));
             (await ShouldFailAsync(reader)).Hub.ShouldNotBeNull().Question.ShouldBe(QuestionFailure.GivenUp);
         });
     }
