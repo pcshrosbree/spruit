@@ -1,6 +1,6 @@
 # 0005. .NET SDK and target frameworks
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0198](0198-ci-asks-for-the-exact-dotnet-sdk.md)
 - **Date:** 2026-12-16
 - **Deciders:** Peter Shrosbree
 

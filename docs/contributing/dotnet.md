@@ -187,7 +187,7 @@ Everything below except the SDK, which `global.json` pins, is set in `dotnet/Dir
 | Setting | Libraries (`dotnet/src`) | Tests (`dotnet/tests`) |
 | --- | --- | --- |
 | Target frameworks | `net10.0;net11.0` | `net10.0;net11.0` |
-| SDK | 11.0.101, `rollForward: latestPatch` (`global.json`) | the same |
+| SDK | 11.0.101. If it isn't installed, .NET uses the newest installed patch of 11.0.1xx that is later than that (`rollForward: patch` in `global.json`, [decision 0198](../decisions/0198-ci-asks-for-the-exact-dotnet-sdk.md)) | the same |
 | `Nullable` | enable | enable |
 | Warnings as errors | all | all |
 | `AnalysisLevel` | `latest-all` | `latest-recommended` |

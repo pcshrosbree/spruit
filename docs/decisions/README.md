@@ -11,7 +11,7 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0002](0002-single-repository.md) | One repository for both implementations | Accepted |
 | [0003](0003-licensing.md) | Licensing: MIT for .NET, MIT OR Apache-2.0 for Rust | Accepted |
 | [0004](0004-conventions.md) | Coding conventions, tooling and workflow | Superseded by 0020 |
-| [0005](0005-dotnet-sdk-and-targets.md) | .NET SDK and target frameworks | Accepted |
+| [0005](0005-dotnet-sdk-and-targets.md) | .NET SDK and target frameworks | Superseded in part by 0198 |
 | [0006](0006-rust-toolchain-and-msrv.md) | Rust toolchain and minimum supported version | Accepted |
 | [0007](0007-connector-interface-stays-internal.md) | Keep the connector interface internal until a second connector exists | Accepted |
 | [0008](0008-pull-based-primary-api.md) | Pull-based primary API: `IAsyncEnumerable` and `Stream` of stream items | Superseded in part by 0036 |
@@ -192,3 +192,4 @@ the last record is 0026, name the new one `0027-short-title.md`.
 | [0194](0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md) | The hub's next event can come before the one in the files: if a live read has lost its place and the files hold its last event, but lack the one with which the hub goes on, the read stays with the hub behind a gap item; it goes to the files if the hub's event is more than ten seconds later than theirs, since the two can then be from different histories; supersedes parts of 0057, 0186 and 0191 | Accepted |
 | [0195](0195-a-writer-in-rust-sends-with-spruits-own-amqp-code.md) | A writer in Rust sends with Spruit's own AMQP code, and not through Microsoft's client; only the hub's *accepted* counts as stored; six conditions; supersedes a part of 0125 for Rust, and adds to 0160 | Accepted |
 | [0196](0196-how-the-check-gets-its-events-and-what-a-program-can-save.md) | How the check for missing and repeated events gets its events, and what a program can save: its package uses the Event Hubs package and reads the public members of an event; it cuts a batch into shorter ordinary ones, by one hidden function of the package that defines the batch; only an event that the program gets moves the place to save; supersedes a part of 0125, and adds to 0060 and 0173 | Accepted |
+| [0198](0198-ci-asks-for-the-exact-dotnet-sdk.md) | CI asks for the exact .NET SDK that `global.json` names, and not for the newest patch; Dependabot looks for a new one every weekday; supersedes one point of 0005 | Accepted |
