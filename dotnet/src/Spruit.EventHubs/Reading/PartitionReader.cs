@@ -515,12 +515,17 @@ internal sealed class PartitionReader
             };
             return PartitionItem.Failed;
         }
+        BeginBehind(position);
+        if (_atOffset.Found is { } shown && WayBack.IsOfAnotherHistory(shown.Position, position))
+        {
+            BeginningsDiffer two = new(new Reference(position, found.Offset), shown.Position, shown.Offset);
+            return EndAtBeginnings(new PartitionFailure { Beginnings = two }, _behind, missing: null);
+        }
         if (item is PartitionItem.End)
         {
             Failure = new PartitionFailure { NothingBehind = position };
             return PartitionItem.Failed;
         }
-        BeginBehind(position);
         RememberUnusable(position);
         if (_atOffset.Found is { } other)
         {
@@ -539,18 +544,18 @@ internal sealed class PartitionReader
             else if (check.Outcome is PlaceOutcome.AnotherEvent && AfterCheck(check, isStalled: false) is { } gap)
             {
                 _inHand = item;
-                Gap = Gap with
-                {
-                    NextFound =
-                        item is PartitionItem.Events ? PositionOf(files.Events[0])
-                        : item is PartitionItem.Gap ? files.Gap.NextFound
-                        : null,
-                };
+                Gap = Gap with { NextFound = NextOf(files, item) };
                 return gap;
             }
         }
         return FromFiles(files, item);
     }
+
+    /// <summary>The event with which the files go on after this item of theirs. Null if nobody knows.</summary>
+    private static EventPosition? NextOf(StorageFilesReader files, PartitionItem item) =>
+        item is PartitionItem.Events ? PositionOf(files.Events[0])
+        : item is PartitionItem.Gap ? files.Gap.NextFound
+        : null;
 
     /// <summary>The hub has shown an event that can't be used, and it isn't the one of the start. If it comes behind that, the read must not go past it without a sign. Without a time, its number has to do.</summary>
     /// <param name="own">The event of the start, in the files.</param>
@@ -732,7 +737,7 @@ internal sealed class PartitionReader
     private static bool Differ(EventPosition inFiles, EventPosition inHub) =>
         inHub.SequenceNumber == inFiles.SequenceNumber
             ? !IsSame(inHub, inFiles)
-            : inHub.SequenceNumber < inFiles.SequenceNumber && WayBack.IsOlder(inFiles, inHub);
+            : WayBack.IsOfAnotherHistory(inHub, inFiles);
 
     /// <summary>The read goes on in the hub that is open, before its first event.</summary>
     /// <param name="seen">The files' next event. Null if there is none that has to come.</param>
@@ -1512,7 +1517,7 @@ internal sealed class PartitionReader
 #pragma warning restore Ex0100
         // From now on, the reader's own end closes it.
         _hub = hub;
-        hub.Join(files.LastBefore, own.SequenceNumber);
+        hub.Join(files.LastBefore, own);
         if (wanted is not null || isAtTime)
         {
             // The last one in hand. An answer that reaches only the first one doesn't show that the hub has had them all.
@@ -1559,7 +1564,10 @@ internal sealed class PartitionReader
         return Choose(files, hub, item, start, missingAtFirst);
     }
 
-    /// <summary>Files and hub each have something in hand. The event with the lower number comes first, and the files' one if both have the same.</summary>
+    /// <summary>
+    /// Files and hub each have something in hand. The event with the lower number comes first, and the files' one if both have the same. If the two show two histories, neither comes, and the read ends
+    /// (decisions 0062 and 0162).
+    /// </summary>
     /// <param name="files">They have their first events in hand.</param>
     /// <param name="hub">It has given its first item.</param>
     /// <param name="item">That item.</param>
@@ -1603,11 +1611,11 @@ internal sealed class PartitionReader
         }
         if (first.SequenceNumber < own.SequenceNumber)
         {
-            if (first.EnqueuedTime.UtcTicks - own.EnqueuedTime.UtcTicks > Mismatch.AnotherHistory)
+            // Without all its fields, the hub's event isn't compared under another number (decision 0162, point 4).
+            if (FaultOfFirst(hub) is null && WayBack.IsOfAnotherHistory(first, own))
             {
-                // The hub seems to have been made again under the same name. Live from there on, the files would be passed over without a sign.
-                Failure = Differ(files.Events[0], first, hub);
-                return PartitionItem.Failed;
+                // Live from there on, the files would be passed over without a sign.
+                return EndAtBeginnings(Differ(files.Events[0], first, hub), lastKnown: null, missing: null);
             }
             _files = null;
             _list = null;
@@ -1621,14 +1629,24 @@ internal sealed class PartitionReader
         else if (!IsSame(first, own))
         {
             // Neither of the two is chosen (ITEM-18, "No reference to tell").
-            Gap mismatch = new(GapReason.PositionMismatch, LastKnown: null, NextFound: null);
-            _due = Differ(files.Events[0], first, hub);
-            _nextGap = missing is null ? null : mismatch;
-            // Which event comes next, nobody can say.
-            Gap = missing is { } said ? said with { NextFound = null } : mismatch;
-            return PartitionItem.Gap;
+            return EndAtBeginnings(Differ(files.Events[0], first, hub), lastKnown: null, missing);
         }
         return BeginInFiles(files, missing);
+    }
+
+    /// <summary>Files and hub begin with two events of two histories. The read ends behind the gap item for that.</summary>
+    /// <param name="two">The error.</param>
+    /// <param name="lastKnown">The event behind which the read was to begin. Null if there is none.</param>
+    /// <param name="missing">Comes out first of all, if events can be missing in front of the files' first one.</param>
+    private PartitionItem EndAtBeginnings(PartitionFailure two, EventPosition? lastKnown, Gap? missing)
+    {
+        CloseHub();
+        Gap mismatch = new(GapReason.PositionMismatch, lastKnown, NextFound: null);
+        _due = two;
+        _nextGap = missing is null ? null : mismatch;
+        // Which event comes next, nobody can say.
+        Gap = missing is { } said ? said with { NextFound = null } : mismatch;
+        return PartitionItem.Gap;
     }
 
     /// <summary>
@@ -1702,14 +1720,14 @@ internal sealed class PartitionReader
         return PartitionItem.Gap;
     }
 
-    /// <summary>The hub's reader still has its first item, also once it is closed. An event that can't be read has no offset there, and neither has one whose offset can't be used.</summary>
+    /// <summary>The two events with which files and hub begin. If the offset of the hub's one can't be used, its reader doesn't have it as its first event.</summary>
     private static PartitionFailure Differ(EventHubsEvent own, EventPosition first, HubReader hub) =>
         new()
         {
             Beginnings = new BeginningsDiffer(
                 new Reference(PositionOf(own), own.Offset),
                 first,
-                hub.Events is [{ } found, ..] ? found.Offset : null
+                hub.FirstEvent?.Offset
             ),
         };
 

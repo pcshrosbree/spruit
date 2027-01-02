@@ -577,7 +577,6 @@ fn endings_of_the_hub() -> Vec<(LiveReadError, &'static str)> {
 
 /// Those of a read of both sources. The hub's own come beside them.
 fn endings_of_both() -> Vec<(JoinedReadError, &'static str)> {
-    let position = known().position;
     let no_answer = |trouble| JoinedReadError::NoAnswer {
         time: MINUTE,
         trouble,
@@ -599,8 +598,8 @@ fn endings_of_both() -> Vec<(JoinedReadError, &'static str)> {
         ),
         (
             JoinedReadError::TwoHistories {
-                files: position,
-                hub: position,
+                files: known(),
+                hub: known(),
             },
             "two-histories",
         ),

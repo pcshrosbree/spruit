@@ -336,6 +336,22 @@ async fn a_later_event_of_the_hub_is_remembered() {
     }
 }
 
+/// It is much later than the files' event. That shows no other history.
+#[tokio::test(start_paused = true)]
+async fn a_later_event_of_the_hub_is_remembered_however_late_it_is() {
+    for (begins, first) in [(At, "5f "), (After, "")] {
+        for (behind, expected) in [
+            (&[6][..], "6f live-at-6 7l 8l "),
+            (&[6, 8], "6f known-event-missing[6..8] 8f live-at-8 "),
+        ] {
+            let mut stage = given_to(begins, 7, from_five(behind));
+            let much_later = message_with(7, time_of(5) + 10_001, "7");
+            stage.hub.holds_another(7, much_later);
+            assert_eq!(stage.now().await, format!("{first}{expected}"));
+        }
+    }
+}
+
 /// Its number is enough, and its own error doesn't come.
 #[tokio::test(start_paused = true)]
 async fn a_later_event_of_the_hub_without_a_time_is_remembered_by_its_number() {
@@ -369,6 +385,34 @@ async fn an_earlier_event_of_the_hub_is_not_remembered() {
             stage.hub.holds_another(3, message);
         }
         assert_eq!(stage.now().await, "5f 6f live-at-6 7l 8l ");
+    }
+}
+
+/// It is later than the files' event by more than ten seconds, or by just so much. The files have only the event itself, or more.
+#[tokio::test(start_paused = true)]
+async fn an_earlier_event_of_the_hub_that_is_clearly_later_shows_another_history() {
+    for (begins, behind, last, all) in [
+        (
+            At,
+            &[][..],
+            "-",
+            "5f live-at-5 position-unproven[5..-] 6l 7l 8l ",
+        ),
+        (After, &[], "5", "position-unproven[5..-] 6l 7l 8l "),
+        (At, &[6], "-", "5f 6f live-at-6 7l 8l "),
+        (After, &[6], "5", "6f live-at-6 7l 8l "),
+    ] {
+        let stage = |later| {
+            let stage = given_to(begins, 3, from_five(behind));
+            let other = message_with(3, time_of(5) + later, "secret");
+            stage.hub.holds_another(3, other);
+            stage
+        };
+        assert_eq!(stage(10_000).now().await, all);
+        let mut stage = stage(10_001);
+        let expected = format!("position-mismatch[{last}..-] two-histories");
+        assert_eq!(stage.now().await, expected);
+        assert_eq!((stage.hub.openings(), stage.hub.still_open()), (1, 0));
     }
 }
 

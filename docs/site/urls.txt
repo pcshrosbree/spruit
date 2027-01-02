@@ -177,6 +177,7 @@ decisions/0158-how-a-send-in-dotnet-tells-what-became-of-its-events.html
 decisions/0159-encryption-for-rusts-connection-to-a-hub.html
 decisions/0160-rust-speaks-amqp-itself.html
 decisions/0161-a-second-question-to-the-hub-at-a-start-at-a-number.html
+decisions/0162-another-history-at-a-start-or-a-resume.html
 decisions/0163-events-that-the-hub-removes-under-a-live-read.html
 decisions/0164-a-start-at-a-number-in-the-files-and-the-hub.html
 decisions/0165-events-that-are-gone-at-a-start-at-a-time.html

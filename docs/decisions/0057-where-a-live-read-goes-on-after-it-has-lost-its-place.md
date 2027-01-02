@@ -2,7 +2,7 @@
 
 > *A live reader can lose its place. The hub removes the last event that it delivered, or the link to the hub falls silent. The reader then looks for its place in both sources, Capture's files and the hub, before it reports a gap. If neither has it, there is one gap item, and the reader goes on with the earliest later event that either source can give it.*
 
-- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0098](0098-when-only-the-offset-differs.md), [0170](0170-a-lost-place-behind-an-unreadable-event.md), [0186](0186-the-look-into-the-files-at-a-lost-place.md), [0187](0187-before-a-switch-after-a-stall-calls-events-lost.md), [0191](0191-more-events-are-remembered.md) and [0194](0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md)
+- **Status:** Superseded in part by [0076](0076-a-resume-when-the-checkpoints-file-cannot-be-read.md), [0098](0098-when-only-the-offset-differs.md), [0162](0162-another-history-at-a-start-or-a-resume.md), [0170](0170-a-lost-place-behind-an-unreadable-event.md), [0186](0186-the-look-into-the-files-at-a-lost-place.md), [0187](0187-before-a-switch-after-a-stall-calls-events-lost.md), [0191](0191-more-events-are-remembered.md) and [0194](0194-the-hubs-next-event-can-come-before-the-one-in-the-files.md)
 - **Date:** 2026-12-24
 - **Deciders:** Peter Shrosbree
 - **Supersedes in part:** point 8 of [decision 0054](0054-a-chosen-switch-needs-the-position-in-both-sources.md), for a reader that is live or resumes; and, for a reader that has lost its place since it went live, the rule in point 15 of [decision 0019](0019-event-fidelity-across-capture-and-the-hub.md) that it returns to the files only when they hold the reference

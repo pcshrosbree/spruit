@@ -84,6 +84,12 @@ internal static class WayBack
     public static bool IsOlder(EventPosition higher, EventPosition lower) =>
         lower.EnqueuedTime.UtcTicks - higher.EnqueuedTime.UtcTicks > Mismatch.AnotherHistory;
 
+    /// <summary>
+    /// Whether the hub's event shows another history than the files' one: it has a lower number, and is more than ten seconds later (decision 0162). Then the hub was probably made again under the same name.
+    /// </summary>
+    public static bool IsOfAnotherHistory(EventPosition inHub, EventPosition inFiles) =>
+        inHub.SequenceNumber < inFiles.SequenceNumber && IsOlder(inFiles, inHub);
+
     /// <summary>Neither the files nor the hub hold the last event, and the files have a later one.</summary>
     private static WayBackStep ChooseEarlier(
         EventPosition last,

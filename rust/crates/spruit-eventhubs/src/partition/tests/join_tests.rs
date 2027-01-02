@@ -83,6 +83,8 @@ fn a_read_begins_at_the_lowest_number_that_either_source_holds() {
         (at(3, 50_000), at(4, 50_001), Beginning::InTheFiles),
         // A clock that went back is no other history.
         (at(3, 50_000), at(4, 1), Beginning::InTheFiles),
+        // Later events have greater numbers, so this shows nothing either.
+        (at(3, 50_000), at(4, 60_001), Beginning::InTheFiles),
         (at(3, 50_000), at(2, 49_999), Beginning::InTheHub),
         (at(3, 50_000), at(2, 60_000), Beginning::InTheHub),
         (at(3, 50_000), at(2, 60_001), Beginning::TwoHistories),
@@ -221,7 +223,9 @@ fn whole(event: &Reference) -> (EventPosition, Option<&str>) {
 /// The name of the specification, and the hub's event, if the error has one. Without an offset, that one can't be used.
 fn named(error: &JoinedReadError) -> (String, Option<(EventPosition, Option<&str>)>) {
     let hub = match error {
-        JoinedReadError::TwoEvents { hub, .. } => Some(whole(hub)),
+        JoinedReadError::TwoEvents { hub, .. } | JoinedReadError::TwoHistories { hub, .. } => {
+            Some(whole(hub))
+        }
         JoinedReadError::TwoEventsOneWithoutOffset { hub, .. } => Some((*hub, None)),
         JoinedReadError::HubBehindTheFiles { hub, .. } => hub.as_ref().map(whole),
         JoinedReadError::Files(FilesError::PositionMismatch(both)) => Some(whole(&both.found)),
@@ -234,7 +238,6 @@ fn named(error: &JoinedReadError) -> (String, Option<(EventPosition, Option<&str
         JoinedReadError::Hub(error) => return (error_name(error).to_owned(), None),
         JoinedReadError::Storage(_)
         | JoinedReadError::NoAnswer { .. }
-        | JoinedReadError::TwoHistories { .. }
         | JoinedReadError::PastUnreadable => panic!("no case has this: {error}"),
     };
     ("position-mismatch".to_owned(), hub)
@@ -247,6 +250,42 @@ struct Case<'c> {
 }
 
 impl Case<'_> {
+    /// The first event of the files that fits the start. At a resume, that is the first one behind the event.
+    fn first_of_the_files(&self) -> Reference {
+        let start = &self.asked["start"];
+        let part = |kind: &str| start.get(kind);
+        let fits = |event: &Value| {
+            let number = event["seq"].as_i64();
+            if let Some(from) = part("at_sequence_number") {
+                number >= from.as_i64()
+            } else if let Some(time) = part("at_time") {
+                let moments = [&event["enqueued"], time].map(|time| moment(time.as_str().unwrap()));
+                moments[0] >= moments[1]
+            } else if let Some(at) = part("at_offset").or(part("after_offset")) {
+                let (offset, its_number) = offset_of(at);
+                event["offset"] == *offset && (its_number.is_none() || number == its_number)
+            } else if let Some(known) = part("at_event").or(part("after_event")) {
+                number > known["seq"].as_i64()
+            } else {
+                assert_eq!(start, "earliest");
+                true
+            }
+        };
+        let files = self.asked["files"].as_array().unwrap().iter();
+        let blocks = files.flat_map(|file| {
+            self.events["files"][file.as_str().unwrap()]
+                .as_array()
+                .unwrap()
+        });
+        let events = self.events["events"].as_array().unwrap();
+        blocks
+            .flat_map(|block| block.as_array().unwrap())
+            .map(|number| events.iter().find(|event| event["seq"] == *number).unwrap())
+            .find(|event| fits(event))
+            .map(reference)
+            .unwrap()
+    }
+
     /// What the line in the stream and the hub's event leave open about the error at the end.
     fn checks_the_end(&self, error: &JoinedReadError, hub: &StandIn) {
         if let JoinedReadError::TwoEvents { files, .. }
@@ -257,6 +296,8 @@ impl Case<'_> {
             let number = &self.asked["other_event"]["seq"];
             let expected = events.find(|event| event["seq"] == *number).unwrap();
             assert_eq!(whole(files), whole(&reference(expected)));
+        } else if let JoinedReadError::TwoHistories { files, .. } = error {
+            assert_eq!(whole(files), whole(&self.first_of_the_files()));
         } else if let JoinedReadError::Files(files) = error
             && !matches!(files, FilesError::PositionMismatch(_))
         {
@@ -525,7 +566,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 113, "{played}");
+    assert!(played >= 123, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
@@ -844,10 +885,28 @@ async fn a_hub_with_another_history_ends_the_read() {
         let hub = StandIn::new(HandsOver::All, 10);
         hub.gets(0, message_with(0, time_of(5) + later, "0"));
         let (words, error) = with(&files_with(&[&[5]]), &hub, all);
-        assert_eq!(words, if is_another { "" } else { "0l " });
+        assert_eq!(
+            words,
+            if is_another {
+                "position-mismatch "
+            } else {
+                "0l "
+            }
+        );
         let seen = matches!(error, Some(JoinedReadError::TwoHistories { files, hub })
-            if files == at(5, time_of(5)) && hub == at(0, time_of(5) + later));
+            if files.position == at(5, time_of(5)) && whole(&hub) == (at(0, time_of(5) + later), Some("0")));
         assert_eq!(seen, is_another);
+    }
+}
+
+/// The hub goes on with a greater number, and much later. That is no other history.
+#[tokio::test(start_paused = true)]
+async fn a_later_number_of_the_hub_shows_no_other_history_however_late_it_is() {
+    for later in [1, 10_001] {
+        let hub = StandIn::new(HandsOver::All, 10);
+        hub.gets(7, message_with(7, time_of(5) + later, "7"));
+        let (words, error) = with(&files_with(&[&[5]]), &hub, all);
+        assert_eq!((&*words, error.is_some()), ("5f ", false), "{later}");
     }
 }
 

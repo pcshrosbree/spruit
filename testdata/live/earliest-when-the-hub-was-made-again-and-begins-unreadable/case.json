@@ -1,0 +1,18 @@
+{
+  "about": "As in earliest-when-the-hub-was-made-again, but the hub's first event can't be read. Its number, time and offset can. So it shows the other history as well as any other event, and the read ends without a gap item for the event itself.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Gives a gap item for the unreadable event, and goes on live with event 2",
+    "Compares the files with event 2 instead",
+    "Ends with an error of the unreadable event"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": "earliest",
+  "first_checkpoint": "earliest",
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 2], "last_given": 2},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 1, "offset": "4208", "enqueued": "2026-12-17T10:00:01.007Z"}
+}

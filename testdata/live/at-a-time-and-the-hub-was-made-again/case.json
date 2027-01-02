@@ -1,0 +1,38 @@
+{
+  "about": "The read starts at a time. The files hold 5, a second after that time. The hub was deleted and made again: its numbers have begun anew. It holds 2, another event 5 and 6, all from that time on. So its first event there is 2. That has a lower number than the files' 5, and is 19 seconds later, which shows another history. The read ends with a gap item and an error, and no event comes out.",
+  "rules": [
+    "ITEM-16",
+    "ITEM-18",
+    "ITEM-19",
+    "ITEM-22"
+  ],
+  "wrong_reader": [
+    "Begins with event 2, since it has the lowest number, and goes on past the files' event 5",
+    "Begins with event 5 in the files"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {
+    "at_time": "2026-12-17T09:00:05.000Z"
+  },
+  "first_checkpoint": {
+    "at_time": "2026-12-17T09:00:05.000Z"
+  },
+  "files": [
+    "blobs/1.avro"
+  ],
+  "hub": {
+    "holds": [
+      2,
+      6
+    ],
+    "last_given": 6
+  },
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {
+    "seq": 2,
+    "offset": "4320",
+    "enqueued": "2026-12-17T09:00:25.000Z"
+  }
+}

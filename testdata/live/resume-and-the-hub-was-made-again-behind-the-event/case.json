@@ -1,0 +1,19 @@
+{
+  "about": "Neither the files nor the hub hold event 4, the checkpoint's. The files go on with event 7. The hub was made again, and begins with a 5 of its own that is an hour later than event 7. So the two hold different histories. Nobody can say which of them event 4 belongs to, and the read ends.",
+  "rules": ["ITEM-17", "ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Goes on live with event 5 behind a gap item, and says nothing of the files",
+    "Goes on with event 7 in the files",
+    "Gives the gap item without event 4 as the last one known",
+    "Goes on with event 5 without a gap item, since it has the next number"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "first_checkpoint": {"after_event": {"seq": 4, "offset": "4544", "enqueued": "2026-12-17T09:00:04.028Z", "merge_time": "2026-12-17T09:00:04.028Z"}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [5, 8], "last_given": 8},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 5, "offset": "4656", "enqueued": "2026-12-17T10:00:05.035Z"}
+}

@@ -142,15 +142,13 @@ pub(crate) enum JoinedReadError {
         /// Its newest one, by its last answer. `None` if it says that the partition never had one.
         hub: Option<Reference>,
     },
+    /// The hub's event has the lower number and is clearly later, as if the hub had been made again (decision 0162). The words leave the offsets out, and say no reason.
     #[error(
-        "the hub seems to have begun its sequence numbers anew: its first event has the number {} and was enqueued at {}, but that of the \
-         files has the number {} and was enqueued at {}",
-        .hub.sequence_number, .hub.enqueued_time, .files.sequence_number, .files.enqueued_time
+        "the files and the hub do not fit together: the files hold the event with the sequence number {}, enqueued at {}, and the hub gives the one with the \
+         number {}, enqueued at {}",
+        .files.position.sequence_number, .files.position.enqueued_time, .hub.position.sequence_number, .hub.position.enqueued_time
     )]
-    TwoHistories {
-        files: EventPosition,
-        hub: EventPosition,
-    },
+    TwoHistories { files: Reference, hub: Reference },
     /// So far, only a read of files alone can do that (decision 0076).
     #[error("a read of files and hub can't go past files that can't be read; this isn't built yet")]
     PastUnreadable,
@@ -854,14 +852,16 @@ where
                     hub: hubs_first,
                 })
             }
-            Beginning::TwoHistories => self.fails(JoinedReadError::TwoHistories {
-                files: in_the_files,
-                hub: in_the_hub,
-            }),
+            Beginning::TwoHistories => {
+                self.are_two_first_events(&files_first, |files| JoinedReadError::TwoHistories {
+                    files,
+                    hub: hubs_first,
+                });
+            }
         }
     }
 
-    /// The hub's first event is another one under the number of the files' one.
+    /// The hub's first event and the files' one are of two histories.
     fn are_two_first_events(
         &mut self,
         of_the_files: &EventHubsEvent<'_>,

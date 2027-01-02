@@ -5,14 +5,19 @@ using Spruit.EventHubs.Storage;
 
 namespace Spruit.EventHubs.Reading;
 
-/// <summary>Files and hub begin with two events that don't fit together, so nobody can tell which one is the earliest.</summary>
-/// <param name="FirstOfFiles">The first event of the files.</param>
+/// <summary>
+/// Files and hub begin with two events that don't fit together: they have one number and two times, or the hub's one has a lower number and is more than ten seconds later (decision 0162).
+/// </summary>
+/// <param name="FirstOfFiles">The first event of the files that fits the start. At a start at an offset, the one that has it.</param>
 /// <param name="FirstOfHub">The first event of the hub.</param>
-/// <param name="OffsetInHub">The offset of the hub's event. Null if the event can't be read, or if the offset can't be used.</param>
+/// <param name="OffsetInHub">The offset of the hub's event. Null if it can't be used.</param>
 internal sealed record BeginningsDiffer(Reference FirstOfFiles, EventPosition FirstOfHub, string? OffsetInHub)
 {
-    /// <summary>Without the offsets: each can be any text.</summary>
-    public override string ToString() => $"{FirstOfFiles}, {FirstOfHub}";
+    /// <summary>
+    /// Without the offsets: each can be any text. The times are whole, since the two can differ by a millisecond. It says that the two don't fit together, and not why (decision 0162, point 3).
+    /// </summary>
+    public override string ToString() =>
+        $"{HubIsBehind.TextOf(FirstOfFiles.Position)} in the files and {HubIsBehind.TextOf(FirstOfHub)} in the hub don't fit together";
 }
 
 /// <summary>
@@ -32,7 +37,8 @@ internal sealed record HubIsBehind(EventFields InFiles, Reference? NewestOfHub)
         return $"{inFiles} in the files, {(NewestOfHub is { } newest ? TextOf(newest.Position) : "no event ever")} in the hub";
     }
 
-    private static string TextOf(EventPosition one) =>
+    /// <summary>An event's number and its whole time.</summary>
+    internal static string TextOf(EventPosition one) =>
         string.Create(CultureInfo.InvariantCulture, $"{one.SequenceNumber} of {one.EnqueuedTime:O}");
 }
 

@@ -304,12 +304,14 @@ where
             return;
         };
         if sequence_number < of_the_files.sequence_number {
-            if let Some(place) = place
-                && beginning(of_the_files, place) == Beginning::TwoHistories
+            // Only whole events are compared. Nothing that the hub has named says anything of the files' history, so no other item comes (decision 0162, points 2 and 4).
+            if let Some(hub) = event
+                .filter(|event| beginning(of_the_files, event.position) == Beginning::TwoHistories)
             {
+                self.ready.push_back(Ok(JoinedItem::Gap(ANOTHER_HISTORY)));
                 self.fails(JoinedReadError::TwoHistories {
-                    files: of_the_files,
-                    hub: place,
+                    files: first.event,
+                    hub,
                 });
                 return;
             }

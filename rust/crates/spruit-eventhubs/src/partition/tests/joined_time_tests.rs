@@ -378,6 +378,22 @@ async fn a_hub_that_has_begun_no_earlier_than_the_files_is_asked_again() {
     }
 }
 
+/// Its first event, 7, is much later than the files' one. That shows no other history, so the loss is still said.
+#[tokio::test(start_paused = true)]
+async fn the_hub_is_asked_again_also_if_its_first_event_is_much_later() {
+    for (oldest, item) in [(4, ""), (5, "start-unavailable[-..5] ")] {
+        let mut stage = at(3, &[&[5, 6]], [0, 8]);
+        for lost in 3..7 {
+            stage.hub.loses(lost);
+        }
+        let much_later = message_with(7, time_of(5) + TEN_SECONDS + 1, "7");
+        stage.hub.holds_another(7, much_later);
+        stage.hub.is_told_to_say([names(0, 8), names(oldest, 8)]);
+        let words = stage.waits(SECOND).await;
+        assert!(words.starts_with(&format!("{item}5f 6f ")), "{words}");
+    }
+}
+
 /// An event from before the time can have the number right before the files' first one. The hub has named it. So nothing can be missing, and nobody asks.
 #[tokio::test(start_paused = true)]
 async fn a_question_that_is_not_needed_is_not_asked() {
@@ -541,6 +557,24 @@ async fn a_hub_with_another_history_ends_the_read() {
         .hub
         .gets(9, message_with(9, time_of(3) - TEN_SECONDS - 1, "9"));
     assert_eq!(stage.now().await, "3l 4l 5l 6l 7l 8l 9l ");
+}
+
+/// Both first events are from the time on. The hub's one is later than the files' one by more than ten seconds, or by just so much (decision 0162).
+#[tokio::test(start_paused = true)]
+async fn a_first_event_of_the_hub_that_is_clearly_later_shows_another_history() {
+    for (later, expected, still_open) in [
+        (TEN_SECONDS, "3l 4l 5l 6l ", 1),
+        (TEN_SECONDS + 1, "position-mismatch[-..-] two-histories", 0),
+    ] {
+        let mut stage = at(3, &[&[5, 6]], [3, 6]);
+        let other = message_with(3, time_of(5) + later, "secret");
+        stage.hub.holds_another(3, other);
+        assert_eq!(stage.now().await, expected);
+        assert_eq!(
+            (stage.hub.questions(), stage.hub.still_open()),
+            (1, still_open)
+        );
+    }
 }
 
 /// The error names the last event of the files with its own offset, and not with those of the events that the search has passed over before.

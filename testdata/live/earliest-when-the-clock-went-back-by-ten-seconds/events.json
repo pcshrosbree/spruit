@@ -1,0 +1,8 @@
+{
+  "events": [
+    {"note": "an ordinary event", "seq": 1, "offset": "4208", "enqueued": "2026-12-17T09:00:13.021Z", "properties": {"kind": "sample"}, "body": "6576656e742031"},
+    {"note": "an ordinary event", "seq": 2, "offset": "4320", "enqueued": "2026-12-17T09:00:13.500Z", "properties": {}, "body": "6576656e742032"},
+    {"note": "the hub's clock went back before it", "seq": 3, "offset": "4432", "enqueued": "2026-12-17T09:00:03.021Z", "properties": {"kind": "sample"}, "body": "6576656e742033"}
+  ],
+  "files": {"blobs/1.avro": [[3]]}
+}

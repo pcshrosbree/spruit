@@ -935,6 +935,7 @@ public sealed class JoinedStartTests
 
         await stage.PlayAsync(new Start.AtNumber(Wanted), async reader =>
         {
+            await ShouldGiveGapAsync(reader, s_mismatch);
             BeginningsDiffer differ = (await ShouldFailAsync(reader)).Beginnings.ShouldNotBeNull();
             (differ.FirstOfFiles.Position, differ.FirstOfHub).ShouldBe((Position(7), Position(6, later: 20_000)));
         });

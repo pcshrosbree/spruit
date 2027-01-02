@@ -314,7 +314,10 @@ pub(super) fn without_a_time(number: i64) -> Vec<u8> {
 
 /// Nor the offset of this one, which has another time than the tests' own.
 pub(super) fn another_without_an_offset(number: i64) -> Vec<u8> {
-    let mut message = message_with(number, 77, "secret");
+    without_its_offset(message_with(number, 77, "secret"))
+}
+
+fn without_its_offset(mut message: Vec<u8>) -> Vec<u8> {
     let mut names = message.array_windows::<12>();
     let at = names.position(|name| name == b"x-opt-offset");
     message[at.unwrap()] = b'y';
@@ -833,14 +836,33 @@ async fn an_earlier_event_of_the_hub_is_the_first_one() {
 #[tokio::test(start_paused = true)]
 async fn an_earlier_number_that_is_clearly_later_shows_another_history() {
     for (number, all) in [(3, "3l 4l 5l 6l "), (4, "4l 5l 6l ")] {
-        for (later, expected) in [(10_001, "two-histories"), (10_000, all)] {
+        for (later, expected, still_open) in [
+            (10_001, "position-mismatch[-..-] two-histories", 0),
+            (10_000, all, 1),
+        ] {
             let mut stage = Stage::new(3, &[&[5, 6]], [number, 6]);
             let other = message_with(number, time_of(5) + later, "secret");
             stage.hub.holds_another(number, other);
             stage.says([names(0, 6), names(0, 6)]);
             assert_eq!(stage.now().await, expected);
+            assert_eq!(stage.hub.still_open(), still_open);
+            // Nobody asks what has gone before an event of another history.
+            let is_asked_again = still_open == 1 && number == 4;
+            assert_eq!(stage.hub.questions(), 1 + usize::from(is_asked_again));
         }
     }
+}
+
+/// The error would have to name its offset. So nothing is compared, and the event's own fault ends the read.
+#[tokio::test(start_paused = true)]
+async fn an_earlier_number_without_a_usable_offset_shows_no_other_history() {
+    let mut stage = Stage::new(3, &[&[5, 6]], [4, 6]);
+    let other = message_with(4, time_of(5) + 10_001, "secret");
+    stage.hub.holds_another(4, without_its_offset(other));
+    stage.says([names(0, 6), names(0, 6)]);
+    assert_eq!(stage.now().await, "hubs-event");
+    // The usual question for a first event behind the number.
+    assert_eq!(stage.hub.questions(), 2);
 }
 
 /// The hub can still hold something before the files' event.
@@ -893,6 +915,20 @@ async fn the_hub_is_asked_again_if_it_gives_nothing_before_the_files_event() {
             assert_eq!(stage.now().await, format!("{item}5f 6f live-at-6 "));
             assert_eq!(stage.asked(), (2, 2));
         }
+    }
+}
+
+/// Its first event, 7, is much later than the files' one. That shows no other history, so the loss is still said.
+#[tokio::test(start_paused = true)]
+async fn the_hub_is_asked_again_also_if_its_first_event_is_much_later() {
+    for (oldest, item) in [(3, "start-unavailable[-..5] "), (2, "")] {
+        let mut stage = Stage::new(3, &[&[5, 6]], [7, 8]);
+        let much_later = message_with(7, time_of(5) + 10_001, "7");
+        stage.hub.holds_another(7, much_later);
+        stage.says([names(0, 8), names(oldest, 8)]);
+        let words = stage.now().await;
+        assert!(words.starts_with(&format!("{item}5f 6f ")), "{words}");
+        assert_eq!(stage.hub.questions(), 2);
     }
 }
 

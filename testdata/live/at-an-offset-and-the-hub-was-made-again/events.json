@@ -1,0 +1,9 @@
+{
+  "events": [
+    {"note": "it has the offset of event 41. The hub was made again, and this one came much later than the files' events", "seq": 3, "offset": "8688", "enqueued": "2026-12-17T09:05:03.021Z", "properties": {}, "body": "6576656e742033"},
+    {"note": "an ordinary event", "seq": 4, "offset": "8800", "enqueued": "2026-12-17T09:05:04.028Z", "properties": {}, "body": "6576656e742034"},
+    {"note": "the start names it", "seq": 41, "offset": "8688", "enqueued": "2026-12-17T09:00:41.287Z", "properties": {}, "body": "6576656e74203431"},
+    {"note": "an ordinary event", "seq": 42, "offset": "8800", "enqueued": "2026-12-17T09:00:42.294Z", "properties": {}, "body": "6576656e74203432"}
+  ],
+  "files": {"blobs/1.avro": [[41, 42]]}
+}

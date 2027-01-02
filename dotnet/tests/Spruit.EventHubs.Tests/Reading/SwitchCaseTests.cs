@@ -850,6 +850,30 @@ public sealed class SwitchCaseTests
         );
     }
 
+    /// <summary>The first event of the files that fits the start.</summary>
+    private static Reference FirstOfFiles(string folder, Reference[] events, Start start) =>
+        LiveCaseTests
+            .JsonOf(folder, "events.json")
+            .GetProperty("files")
+            .Deserialize<Dictionary<string, long[][]>>()
+            .ShouldNotBeNull()
+            .Values.SelectMany(static file => file.SelectMany(static block => block))
+            .Select(number => events.Single(one => one.Position.SequenceNumber == number))
+            .First(one =>
+                start switch
+                {
+                    Start.AtNumber(var number) => one.Position.SequenceNumber >= number,
+                    Start.AtTime(var time) => one.Position.EnqueuedTime >= time,
+                    Start.AtOffset(var offset, var number) => string.Equals(
+                        one.Offset,
+                        offset,
+                        StringComparison.Ordinal
+                    )
+                        && one.Position.SequenceNumber == (number ?? one.Position.SequenceNumber),
+                    _ => true,
+                }
+            );
+
     /// <summary>The error names both events: the files' own one, and the hub's as the case has it.</summary>
     private static void CheckFailure(PartitionFailure failure, string folder, JsonElement question)
     {
@@ -930,9 +954,9 @@ public sealed class SwitchCaseTests
             (failure.Beginnings, failure.LastSequenceNumber).ShouldBe((null, null));
             return;
         }
-        Reference inFiles = events.Single(one => one.Position.SequenceNumber == inHub.Position.SequenceNumber);
         if (failure.Hub is { } live)
         {
+            Reference inFiles = events.Single(one => one.Position.SequenceNumber == inHub.Position.SequenceNumber);
             // It stands in the live part, so that is the origin that disagrees.
             live.Mismatch.ShouldBe(new Mismatch(inFiles, inHub));
             (failure.Beginnings, failure.LastSequenceNumber).ShouldBe((null, inFiles.Position.SequenceNumber));
@@ -943,7 +967,7 @@ public sealed class SwitchCaseTests
             {
                 // A case writes null for an offset that can't be used, and the error has none then.
                 Beginnings = new BeginningsDiffer(
-                    inFiles,
+                    FirstOfFiles(folder, events, LiveCaseTests.StartOf(question)),
                     inHub.Position,
                     inHub.Offset.Length > 0 ? inHub.Offset : null
                 ),
