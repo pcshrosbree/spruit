@@ -1,6 +1,6 @@
 # Small lists of a partition's files
 
-> *Small lists of the Capture files of one partition, each with a start and the stream that a read of files only has to give. A function in Python works the streams out from the rules, and the tests of both libraries run every list in `lists.jsonl`. In each list of `failed-requests.jsonl`, the requests for at least one file are to fail, and those of `failed-blocks.jsonl` are for requests that fail at single blocks of a file. Of these two, .NET runs `failed-requests.jsonl`. No library runs the other one yet. The lists are many and small: they look for combinations that nobody thought of.*
+> *Small lists of the Capture files of one partition, each with a start and the stream that a read of files only has to give. A function in Python works the streams out from the rules, and the tests of both libraries run every list in `lists.jsonl`. In each list of `failed-requests.jsonl`, the requests for at least one file are to fail, and those of `failed-blocks.jsonl` are for requests that fail at single blocks of a file. Both libraries run `failed-requests.jsonl`. Rust also runs `failed-blocks.jsonl`, and .NET doesn't yet. The lists are many and small: they look for combinations that nobody thought of.*
 
 The cases in [`testdata/partition/`](../partition/README.md) are few, and somebody wrote each expected stream by hand from the specification. Here it is the other way round: a script chooses the lists, and [`partition_reader.py`](../../spikes/capture-cases/partition_reader.py) works out the streams. For `failed-blocks.jsonl`, [`block_reader.py`](../../spikes/capture-cases/block_reader.py) does that with its help. `partition_reader.py` was written from the specification alone. One rule was mended after the first comparison with a library, because the function had misread the page. It gives what every case in `partition/` says, but for `first_checkpoint`, which it does not work out.
 
@@ -57,7 +57,7 @@ The cases in [`testdata/partition/`](../partition/README.md) are few, and somebo
 
 ## Lists in which a file fails when it is asked for
 
-`failed-requests.jsonl` has the same form, with two more keys. .NET runs these lists. It plays `time_over` only where the list ends with `request-failed` and without an item. The lists for requests that fail at single blocks have [a page of their own](failed-blocks.md).
+`failed-requests.jsonl` has the same form, with two more keys. Both libraries run these lists. .NET plays `time_over` only where the list ends with `request-failed` and without an item. The lists for requests that fail at single blocks have [a page of their own](failed-blocks.md).
 
 | Key | Where | Meaning |
 | --- | --- | --- |

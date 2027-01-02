@@ -12,8 +12,8 @@ mode changes and gap items, the case's format says what may differ.
 | `capture/`, `stream/` | all | all |
 | `partition/` | all | all |
 | `partition-lists/lists.jsonl` | all | all |
-| `partition-lists/failed-requests.jsonl` | all | not yet |
-| `partition-lists/failed-blocks.jsonl` | not yet | not yet |
+| `partition-lists/failed-requests.jsonl` | all | all |
+| `partition-lists/failed-blocks.jsonl` | not yet | all |
 | `live/`: each message by itself | all | all |
 | `live/`: whole streams that need the hub alone | all | all |
 | `live/`: whole streams of the cases marked `files-first` | all, but not two in which both sources hold the event at the start's offset | those that start at the earliest event, at or after a sequence number or an offset, at a time, at the newest event, or from the event of a checkpoint, but not the eleven in which a live read looks into the files |

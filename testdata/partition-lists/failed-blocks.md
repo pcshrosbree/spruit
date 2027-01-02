@@ -1,6 +1,6 @@
 # Lists for requests that fail at single blocks
 
-> *460 small lists for requests that fail at single blocks of a file, with the stream that has to come. In 68 of them, only files without a block are to fail. The form is that of `failed-requests.jsonl`, with one other key. No library runs these lists yet.*
+> *460 small lists for requests that fail at single blocks of a file, with the stream that has to come. In 68 of them, only files without a block are to fail. The form is that of `failed-requests.jsonl`, with one other key. Rust runs these lists, and .NET doesn't yet.*
 
 The lists are in [`failed-blocks.jsonl`](failed-blocks.jsonl), and [the README](README.md) says what a line means. The rules are those of [record 0130](../../docs/decisions/0130-more-exact-rules-for-reading-files-from-storage.md), points 8 to 11, and [record 0134](../../docs/decisions/0134-asking-again-before-spruit-says-that-an-event-is-missing.md). [`block_reader.py`](../../spikes/capture-cases/block_reader.py) works the streams out by them, also by point 6 of record 0134, which the specification doesn't have yet, and [`make_block_lists.py`](../../spikes/capture-cases/make_block_lists.py) chooses the lists.
 
