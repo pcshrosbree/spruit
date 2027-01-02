@@ -508,9 +508,10 @@ impl World {
         assert_eq!(u128::from(run.failures), context.failed_tries);
     }
 
-    /// The fetch is about to look at an early try whose 30 seconds are over, and no answer came within them. Storage has refused the held token, nobody has looked
-    /// at it since, and all who wait for this fetch have no time left. What the strategy hears then depends on whether somebody had looked in time. The model
-    /// doesn't know that, so the game ends here.
+    /// The fetch is about to look at an early try whose 30 seconds are over, and no answer came within them. Storage refused the held token
+    /// within them, no look found it bad before they were over, and all who wait for this fetch have no time left. What the strategy hears then can depend on
+    /// whether a look had found it bad in time. The model takes the refusal itself for such a look, so the game ends here. In some of these games the two
+    /// would still say the same, and they end here too.
     fn is_over_with_a_refused_token(&mut self) -> bool {
         let Some(run) = &self.run else { return false };
         let (fetch, mark) = (run.fetch, run.called + MARK);
@@ -523,7 +524,8 @@ impl World {
         is_at_the_mark
             && !self.askers.values().filter(waits).any(has_time)
             && self.desk.held_token().is_some_and(is_refused)
-            && self.desk.waits_for_the_mark(fetch)
+            && self.desk.has_to_look_at(self.at(mark))
+            && !self.model.would_be_cut_off()
     }
 
     /// The one who carries out the fetch looks at what there is to do.
@@ -1063,8 +1065,8 @@ impl World {
     }
 }
 
-/// Plays the moves in a runtime whose clock stands still.
-fn plays(start: Start, moves: Vec<Move>) {
+/// Plays the moves in a runtime whose clock stands still. Whether the game ended early, at the moment that the model doesn't know.
+fn plays(start: Start, moves: Vec<Move>) -> bool {
     let runtime = Builder::new_current_thread()
         .enable_time()
         .start_paused(true)
@@ -1078,9 +1080,10 @@ fn plays(start: Start, moves: Vec<Move>) {
     for one in moves {
         world.moves(one);
         if world.is_over {
-            return;
+            return true;
         }
     }
+    false
 }
 
 /// The random test below once failed at these moves. What each of them does may have changed since, before the desk was finished. So this shows that the two agree here, and not
@@ -1100,6 +1103,28 @@ fn ten_moves_that_once_showed_a_difference() {
         (47, 0, 0, 0),
     ];
     plays(Start::Nothing, moves.to_vec());
+}
+
+/// Storage refuses the old token during an early try, and by the next step of the fetch, the only one who waits has no time left. The game ends there if
+/// storage refused the token before the 30 seconds were over and no look found it bad before then. If a look has found it bad in time, or if storage
+/// refuses it only after the 30 seconds, desk and model say the same, and the game goes on.
+#[test]
+fn the_game_ends_early_if_no_look_found_a_refusal_within_the_thirty_seconds() {
+    // One more request waits, for 60 seconds at most, and the other one that waited is dropped. Then the try of the first request goes out with the old token.
+    let begins = [(55, 1, 0, 5), (88, 0, 1, 0), (72, 0, 0, 0)];
+    let refused = (89, 0, 0, 0);
+    // The same try goes out once more. With that, a look finds the token bad.
+    let looks = (72, 0, 0, 0);
+    let half_a_minute = (95, 0, 0, 4);
+    let the_fetch_goes_on = (0, 0, 0, 0);
+    for (rest, ends_early) in [
+        ([refused, half_a_minute, half_a_minute, looks], true),
+        ([refused, looks, half_a_minute, half_a_minute], false),
+        ([half_a_minute, half_a_minute, refused, looks], false),
+    ] {
+        let moves = [&begins[..], &rest, &[the_fetch_goes_on]].concat();
+        assert_eq!(plays(Start::EarlyTry, moves), ends_early, "{rest:?}");
+    }
 }
 
 proptest! {
