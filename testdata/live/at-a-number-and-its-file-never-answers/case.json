@@ -1,0 +1,18 @@
+{
+  "about": "The read starts at the number 5. The first file holds 3, and each request for the second one fails. It can hold 5, so the read ends with the error of the request, without an event and without a gap item. The reader does not ask the hub, although that holds 5.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Asks the hub, and begins with 5 there",
+    "Gives a gap item for the start",
+    "Ends after the first request that fails"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 5},
+  "first_checkpoint": {"at_sequence_number": 5},
+  "files": ["blobs/1.avro", "blobs/2.avro"],
+  "requests_fail": {"blobs/2.avro": "every-time"},
+  "hub": {"holds": [5, 9], "last_given": 9},
+  "steps": [],
+  "lines_at_rest": []
+}

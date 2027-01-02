@@ -17,7 +17,8 @@ use super::checkpoint_tests::has_a_checkpoint_behind_each_event;
 use super::first_checkpoint_tests::{first_checkpoint_of, what_the_step_gives};
 use super::joined_number_tests::{another_without_an_offset, without_a_time};
 use super::made_files::FileMaker;
-use super::shelf::Shelf;
+use super::shared_time_tests::tries_of;
+use super::shelf::{Answers, FAILURES, Shelf};
 use super::{EventPosition, Files, Timestamp, moment, start_of, written_error};
 use crate::canonical_form::{cases, json_of, named_event, reference, written, written_gap};
 use crate::capture::limits::Limits;
@@ -203,9 +204,10 @@ fn named(error: &JoinedReadError) -> (String, Option<(EventPosition, Option<&str
         JoinedReadError::OffsetNotFound { .. } => return ("offset-not-found".to_owned(), None),
         JoinedReadError::Files(error) => return (written_error(error), None),
         JoinedReadError::Hub(error) => return (error_name(error).to_owned(), None),
-        JoinedReadError::Storage(_)
-        | JoinedReadError::NoAnswer { .. }
-        | JoinedReadError::PastUnreadable => panic!("no case has this: {error}"),
+        JoinedReadError::Storage(_) => return ("request-failed".to_owned(), None),
+        JoinedReadError::NoAnswer { .. } | JoinedReadError::PastUnreadable => {
+            panic!("no case has this: {error}")
+        }
     };
     ("position-mismatch".to_owned(), hub)
 }
@@ -253,6 +255,34 @@ impl Case<'_> {
             .unwrap()
     }
 
+    /// The files whose requests fail, by the seconds that they have on the shelf, and how often they do. `None` for each time.
+    fn failing(&self) -> Vec<(u64, Option<usize>)> {
+        let fails = self.asked.get("requests_fail").and_then(Value::as_object);
+        let files = self.asked["files"].as_array().unwrap();
+        let of_one = |(path, how): (&String, &Value)| {
+            let place = files.iter().position(|file| file == path).unwrap();
+            let times = match how.as_str().unwrap() {
+                "every-time" => None,
+                "until-asked-again" => Some(1),
+                other => panic!("{other}"),
+            };
+            (10 * (u64::try_from(place).unwrap() + 1), times)
+        };
+        fails.into_iter().flatten().map(of_one).collect()
+    }
+
+    /// The stream alone doesn't show that the reader has asked again for each of these files, nor that it has left the hub alone.
+    fn checks_the_requests(&self, shelf: &Shelf, hub: &StandIn, lines: &[Value], name: &str) {
+        let failing = self.failing();
+        for (second, _) in &failing {
+            let requests = shelf.searches_of(*second);
+            assert!(requests > 1, "{name}: asks for {second}.avro again");
+        }
+        if !failing.is_empty() && !lines.iter().any(|line| line.get("event").is_some()) {
+            assert_eq!((hub.questions(), hub.openings()), (0, 0), "{name}: the hub");
+        }
+    }
+
     /// What the line in the stream and the hub's event leave open about the error at the end.
     fn checks_the_end(&self, error: &JoinedReadError, hub: &StandIn) {
         if let JoinedReadError::TwoEvents { files, .. }
@@ -265,6 +295,9 @@ impl Case<'_> {
             assert_eq!(whole(files), whole(&reference(expected)));
         } else if let JoinedReadError::TwoHistories { files, .. } = error {
             assert_eq!(whole(files), whole(&self.first_of_the_files()));
+        } else if let JoinedReadError::Storage(error) = error {
+            let second = tries_of(error) / FAILURES;
+            assert!(self.failing().iter().any(|(failing, _)| *failing == second));
         } else if let JoinedReadError::Files(files) = error
             && !matches!(files, FilesError::PositionMismatch(_))
         {
@@ -501,11 +534,19 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver, with_the_step
     } else {
         shelf.later()
     };
-    let mut read = begun(later, &hub, asked);
     let case = Case {
         asked,
         events: json_of(&folder.join("events.json")),
     };
+    // Each first request for such a file is for its first byte too.
+    let answers = case.failing().into_iter().map(|(second, fails)| Answers {
+        second,
+        bytes: 0..1,
+        fails,
+        with: None,
+    });
+    shelf.answers_by(answers.collect(), None);
+    let mut read = begun(later, &hub, asked);
     if with_the_step {
         takes_the_step(&mut read, &hub, asked, &name);
     }
@@ -549,6 +590,7 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver, with_the_step
     assert_eq!(json!(at_rest), asked["lines_at_rest"], "{name}");
     let open = usize::from(rests && !rests_behind_the_files(&lines));
     assert_eq!(hub.stand_in.still_open(), open, "{name}");
+    case.checks_the_requests(&shelf, &hub.stand_in, &lines, &name);
 }
 
 #[tokio::test(start_paused = true)]
@@ -573,7 +615,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 125, "{played}");
+    assert!(played >= 139, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].

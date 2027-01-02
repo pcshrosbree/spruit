@@ -1,0 +1,19 @@
+{
+  "about": "The read starts at the number 5. The first file begins with 7, whose enqueued time can't be used there, and each request for the second one fails. In a read of files only, a gap item would be due before 7, so the error of the request would come in its place. Here no gap item can be due before the hub has been asked. So the first fault in the order of the files ends the read, and that is event 7.",
+  "rules": ["ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Ends with the error of the request, as in a read of files only",
+    "Ends with the error for event 7 without asking for the second file again",
+    "Asks the hub, and begins with 5 there",
+    "Gives a gap item for the start"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_sequence_number": 5},
+  "first_checkpoint": {"at_sequence_number": 5},
+  "files": ["blobs/1.avro", "blobs/2.avro"],
+  "requests_fail": {"blobs/2.avro": "every-time"},
+  "hub": {"holds": [5, 9], "last_given": 9},
+  "steps": [],
+  "lines_at_rest": []
+}

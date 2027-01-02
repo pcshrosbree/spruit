@@ -20,6 +20,8 @@ mod join_tests;
 #[cfg(feature = "storage")]
 mod joined_checkpoint_tests;
 #[cfg(feature = "storage")]
+mod joined_number_failed_tests;
+#[cfg(feature = "storage")]
 mod joined_number_tests;
 #[cfg(feature = "storage")]
 mod joined_offset_tests;

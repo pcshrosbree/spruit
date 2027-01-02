@@ -553,7 +553,7 @@ impl ListBounds {
 }
 
 /// What the reader is told if an answer says that no more of a file's bytes can be had. The bytes of the file that came before still count. `None` if the failure is no fault of the file.
-fn unavailable_by(error: AnswerError) -> Option<Unavailable> {
+pub(super) fn unavailable_by(error: AnswerError) -> Option<Unavailable> {
     match error.why {
         Unusable::Changed => Some(Unavailable::Changed),
         Unusable::Gone => Some(Unavailable::Gone),

@@ -271,7 +271,8 @@ class Model:
             need(numbers == sorted(set(numbers)), "the numbers in a file rise")
         need(len({e["seq"] for e in self.files}) == len(self.files), "no number is in two files")
         # At a start at a time, the files can have begun again before that time. So it looks only at the files from there on (decision 0193).
-        if "at_time" not in self.start:
+        # If a request for a file fails at a start at a number, the numbers can fall from one file to the next (decision 0201).
+        if "at_time" not in self.start and "requests_fail" not in case:
             need_steps_of_one(ends)
         # What the hub holds until the stream has its first event, if that is something else (decision 0192).
         self.later = case["hub"] if "at_first" in case["hub"] else None
@@ -876,6 +877,8 @@ class Model:
 
     def files_from_a_number(self):
         """A start at a number, if there are files: what each origin holds decides, and not the hub alone (ITEM-19)."""
+        if "requests_fail" in self.case and self.ends_without_an_answer():
+            return
         if not self.files:
             return  # Capture has written nothing yet, so there is nothing to compare: the hub alone decides.
         ahead = [event for event in self.files if event["seq"] >= self.least]
@@ -935,6 +938,42 @@ class Model:
             # Otherwise the reader doesn't open the hub here, and has only heard the number (decision 0164, point 4).
             self.seen = [self.hub[behind[0]]]
         self.give_files(ahead)
+
+    def ends_without_an_answer(self):
+        """Some requests for files fail. Whether the read ends with that. If not, only the files that count are left (decision 0201)."""
+        fails, names = self.case["requests_fail"], self.case["files"]
+
+        def counting(silent):
+            """The files from the last one on that has answered and begins with the number or a lower one, and those of them that are silent."""
+            early = [
+                n
+                for n, name in enumerate(names)
+                if name not in silent and self.blobs[name] and self.blobs[name][0]["seq"] <= self.least
+            ]
+            left = names[max(early, default=0) :]
+            return left, [name for name in left if name in silent]
+
+        def found_before(left, silent):
+            """Whether these files hold the number, in front of the first silent one."""
+            heard = itertools.takewhile(lambda name: name not in silent, left)
+            return any(event["seq"] == self.least for name in heard for event in self.blobs[name])
+
+        need(not found_before(*counting(set(fails))), "the reader needs the files whose requests fail")
+        left, silent = counting({name for name, way in fails.items() if way == "every-time"})
+        if silent:
+            need(not found_before(left, silent), "the model has no rule for a silent file behind the start")
+            # The first event from the number on, if a file in front of the silent one has it. If it cannot be used, that is the first fault in the order of the files.
+            heard = itertools.takewhile(lambda name: name not in silent, left)
+            first = next((e for name in heard for e in self.blobs[name] if e["seq"] >= self.least), None)
+            if not self.ends_with_the_files_fault(first):
+                self.gap = None
+                self.end("request-failed")
+            return True
+        # The numbers of what is left have to go on from one file to the next: this maker has no rule for other files here.
+        ends = [[event["seq"] for event in self.blobs[name]] for name in left]
+        need_steps_of_one([(numbers[0], numbers[-1]) for numbers in ends if numbers])
+        self.files = [event for name in left for event in self.blobs[name]]
+        return False
 
     def two_events(self, other):
         """The hub has another event under a number of the files, and the read ends before its first event."""
@@ -1429,7 +1468,8 @@ def check_events(events):
 
 def check_case(case, rules, events, files):
     need(
-        isinstance(case, dict) and set(case) - {"open", "files", "other_event", "unread", "other_number"} == KEYS,
+        isinstance(case, dict)
+        and set(case) - {"open", "files", "other_event", "unread", "other_number", "requests_fail"} == KEYS,
         f"case.json has the keys {sorted(KEYS)}",
     )
     need(case["read"] in ("live-first", "files-first"), "read is live-first or files-first")
@@ -1458,6 +1498,19 @@ def check_case(case, rules, events, files):
         need(isinstance(value, dict) and set(value) == wanted and is_long(value["seq"]), "a checkpoint has its fields")
         need(isinstance(value["offset"], str) and value["offset"], "a checkpoint has an offset that is not empty")
         need(all(moment(value[key]) for key in wanted - {"seq", "offset"}), "a checkpoint has its times")
+    if "requests_fail" in case:
+        fails = case["requests_fail"]
+        need(
+            case["read"] == "files-first" and kind.endswith("sequence_number"),
+            "requests_fail goes with a read that is files first, at a number",
+        )
+        need(
+            isinstance(fails, dict) and fails and set(fails) <= set(case["files"]),
+            "requests_fail names files of the listing",
+        )
+        need(
+            set(fails.values()) <= {"every-time", "until-asked-again"}, "a request fails in a way that the README names"
+        )
     need(
         set(case["hub"]) - {"brings", "at_first", "lacks", "begins_early"} == {"holds", "last_given"},
         "hub has holds and last_given",

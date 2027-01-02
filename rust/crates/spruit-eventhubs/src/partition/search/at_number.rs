@@ -1,7 +1,8 @@
 //! The start at a sequence number: from the last file back to one that begins early enough, and from there forward.
 //!
 //! If requests have failed on the way, a later file that answers after all can rule out what the search has met. So before it ends badly, it asks each of those once more
-//! (decision 0134).
+//! (decision 0134). In a read of files and hub, the hub has a say in the start unless the event with that number is found. So there, the search also asks them before it
+//! ends with a later event (decision 0201).
 
 use super::not_heard::NotHeard;
 use crate::event::position::EventPosition;
@@ -31,8 +32,8 @@ enum Way {
 /// What a search would end with that a later file can still change.
 #[derive(Debug, Clone, Copy)]
 enum Bad {
-    /// The start can be before the earliest event.
-    Gap,
+    /// The start can be before the earliest event. Or the hub would be asked for the start.
+    Open,
     /// A file's fault, or that of the event with which the read would begin.
     Fault,
     /// The way forward needs this file, and it hasn't answered in its turn.
@@ -41,6 +42,8 @@ enum Bad {
 
 pub(in crate::partition) struct AtNumber {
     number: i64,
+    /// Another origin can hold the event too. So no gap item is due yet, and only the event with the number itself settles the start.
+    is_beside_a_hub: bool,
     files: usize,
     /// The file that is open, or was the last one.
     at: usize,
@@ -59,8 +62,22 @@ pub(in crate::partition) struct AtNumber {
 impl AtNumber {
     /// For a list of so many files.
     pub(in crate::partition) fn begins(number: i64, files: usize) -> (Self, Wants<Due>) {
+        Self::begins_by(number, files, false)
+    }
+
+    /// The same for a read that asks the hub if the files don't hold the event with this number.
+    #[cfg(feature = "storage")]
+    pub(in crate::partition) fn begins_beside_a_hub(
+        number: i64,
+        files: usize,
+    ) -> (Self, Wants<Due>) {
+        Self::begins_by(number, files, true)
+    }
+
+    fn begins_by(number: i64, files: usize, is_beside_a_hub: bool) -> (Self, Wants<Due>) {
         let mut search = Self {
             number,
+            is_beside_a_hub,
             files,
             at: files,
             way: Way::Back,
@@ -124,10 +141,10 @@ impl AtNumber {
             self.at = file;
             return Wants::File(file);
         }
-        // None has changed it. A fault goes before those of later files, and a gap item needs an answer from each.
+        // None has changed it. A fault goes before those of later files. A gap item, or a question to the hub, needs an answer from each.
         match bad {
             Bad::NotHeard(file) => Wants::Failed(file),
-            Bad::Gap => (self.not_heard.first_needed(self.from, self.from, None))
+            Bad::Open => (self.not_heard.first_needed(self.from, self.from, None))
                 .map_or_else(|| self.goes_forward_from(self.from), Wants::Failed),
             // Its file has to be open again.
             Bad::Fault => self.goes_forward_from(self.from),
@@ -137,18 +154,35 @@ impl AtNumber {
     /// The search has come to an event that is due.
     fn finds(&mut self, place: &Place<'_>) -> Wants<Due> {
         let is_before_all = self.is_before_all;
-        let is_usable = (place.event()).is_some_and(|event| EventPosition::of(event).is_ok());
-        if self.not_heard.has_a_turn_behind(self.at, None) {
-            if is_before_all {
-                return self.would_end_with(Bad::Gap);
-            }
-            if !is_usable {
-                return self.would_end_with(Bad::Fault);
-            }
+        let bad = self.badness_of(place);
+        if let Some(bad) = bad
+            && self.not_heard.has_a_turn_behind(self.at, None)
+        {
+            return self.would_end_with(bad);
         }
         match self.not_heard.first_needed(self.from, self.at, None) {
-            Some(file) if is_before_all => Wants::Failed(file),
+            Some(file) if matches!(bad, Some(Bad::Open)) => Wants::Failed(file),
             _ => Wants::Nothing(Due::Found { is_before_all }),
+        }
+    }
+
+    /// Why the search can't end yet with the event at this place, if a later file hasn't answered.
+    fn badness_of(&self, place: &Place<'_>) -> Option<Bad> {
+        let event = place.event();
+        let is_usable = event.is_some_and(|event| EventPosition::of(event).is_ok());
+        let is_it = event.is_some_and(|event| event.sequence_number() == self.number);
+        if self.is_beside_a_hub {
+            // The hub has not been asked, so no gap item stands before the event's fault.
+            return match (is_usable, is_it) {
+                (false, _) => Some(Bad::Fault),
+                (true, false) => Some(Bad::Open),
+                (true, true) => None,
+            };
+        }
+        if self.is_before_all {
+            Some(Bad::Open)
+        } else {
+            (!is_usable).then_some(Bad::Fault)
         }
     }
 }

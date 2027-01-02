@@ -104,6 +104,27 @@ impl StoredFiles {
         read
     }
 
+    /// For a read of files and hub that looks in the files first. At a sequence number, its search goes on after a failed request, and leaves the start to the hub only once
+    /// each file that can hold the event with that number has answered (decision 0201). The first failed request ends any other search.
+    pub(super) fn beside_a_hub(
+        files: usize,
+        start: Start,
+        limits: Limits,
+        source: &dyn FileSource,
+    ) -> Self {
+        let Start::AtNumber(number) = start else {
+            return Self::new(files, start, limits);
+        };
+        let search = FetchedSearch::new(
+            AtNumber::begins_beside_a_hub(number, files),
+            AfterAFailure::GoesOn(source.limit_of_a_request()),
+        );
+        Self {
+            stage: Some(Stage::AtNumber(number, search)),
+            ..Self::not_begun(files, limits)
+        }
+    }
+
     /// For [`Self::looks_for_the_checkpoint`].
     pub(super) fn not_begun(files: usize, limits: Limits) -> Self {
         Self {

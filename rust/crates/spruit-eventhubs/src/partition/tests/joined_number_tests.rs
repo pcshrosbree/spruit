@@ -163,7 +163,7 @@ impl Stage {
     }
 
     /// The hub was opened, and asked, so often.
-    fn asked(&self) -> (u64, usize) {
+    pub(super) fn asked(&self) -> (u64, usize) {
         (self.hub.openings(), self.hub.questions())
     }
 
