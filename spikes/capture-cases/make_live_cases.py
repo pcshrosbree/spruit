@@ -46,6 +46,8 @@ STARTS |= {"after_undelivered_event", "at_time"}
 # Texts that EVENT-9 replaces or drops. No case here has one.
 SPECIAL = ("9999-12-31T23:59:59.9999999", "0001-01-01T00:00:00.0000000")
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
+# An event with a lower number that is later by more than this shows another history (decisions 0097 and 0162).
+ANOTHER_HISTORY = datetime.timedelta(seconds=10)
 
 
 def moment(text):
@@ -594,6 +596,22 @@ class Model:
         later = moment(first["enqueued"]) - moment(self.before["enqueued"])
         return first["seq"] == self.before["seq"] or later > datetime.timedelta(seconds=10)
 
+    def ends_by_the_one_before(self, seq):
+        """Whether the read ends here, since this first event of the hub cannot follow the one from before the time."""
+        if not self.shows_another_history(self.hub[seq]):
+            return False
+        # Without one of its fields, it depends on which source has shown the event from before (decision 0182).
+        need(
+            self.is_whole(seq),
+            "the model has no rule for a first event at a time with such a fault and another history",
+        )
+        self.another_history(self.hub[seq])
+        return True
+
+    def is_whole(self, seq):
+        """Whether the number, the time and the offset of this message of the hub can be used."""
+        return self.found(seq)[0] in ("event", "unreadable")
+
     def another_history(self, other):
         """The end of a read whose origins hold different histories."""
         self.gap_item("position-mismatch", None, None)
@@ -660,6 +678,12 @@ class Model:
             passed, of_hub, self.hub.get(first) if not ahead or first < ahead[0]["seq"] else ahead[0]
         )
         if not ahead or first < ahead[0]["seq"]:
+            # The check against the event from before the time goes first, and only whole events are compared with the files'
+            # first one (decision 0162, points 4 and 5).
+            if ahead and self.ends_by_the_one_before(first):
+                return
+            if ahead and self.is_whole(first) and self.starts_in_two_histories(self.hub[first], ahead[0]):
+                return
             # With two events in the files, a reader that is far enough behind could go back to them (ITEM-12, fell-behind).
             need(not ahead or len(ahead) == 1, "the model has no rule for the way back to the files")
             self.seen += ahead[:1]
@@ -741,6 +765,8 @@ class Model:
             self.end("offset-not-found")
             return
         event = fits[0]
+        if at and other["seq"] < event["seq"] and self.starts_in_two_histories(other, event):
+            return
         need(event["seq"] < other["seq"], "the model has a rule only if the hub gave a later event")
         same = all(self.named(e) == self.named(other) for e in self.files if e["seq"] == other["seq"])
         need(same, "the model has no rule for another event under the number of the hub's")
@@ -791,7 +817,13 @@ class Model:
             need(self.named(own[0]) == self.named(known) == self.named(first), "both hold the checkpoint's own event")
             return
         next_one = ahead[0] if ahead else None
-        is_old = next_one and (moment(known["enqueued"]) - moment(next_one["enqueued"])).total_seconds() > 10
+        # If one of its fields cannot be used, it is not compared, and the reader remembers it all the same (decision 0162, point 4).
+        sound = next_one and not fault_in_the_files(next_one)
+        need(
+            sound or not next_one or first["seq"] < next_one["seq"],
+            "the model has no rule for such an event that comes first",
+        )
+        is_old = sound and (moment(known["enqueued"]) - moment(next_one["enqueued"])).total_seconds() > 10
         if first["seq"] == known["seq"]:
             if self.confirm(known) and not is_old:
                 self.remembered = next_one
@@ -801,6 +833,8 @@ class Model:
             self.gap_item("position-mismatch", known, None)
             self.other = self.named(next_one)
             self.end("position-mismatch")
+            return
+        if sound and first["seq"] < next_one["seq"] and self.starts_in_two_histories(first, next_one, known):
             return
         if next_one is None or first["seq"] < next_one["seq"]:
             self.gap, self.remembered = ("live-position-missing", known, None), next_one
@@ -851,6 +885,12 @@ class Model:
         self.gap = ("start-unavailable", None, self.least) if earliest > self.least or has_gone else None
         self.first = self.start if self.gap else None
         if first["seq"] < ahead[0]["seq"]:
+            # If the hub ends with another event under the number that is compared, that goes first (decision 0164, point 2).
+            own = next(event for event in self.files if event["seq"] == compared["seq"])
+            alike = self.last != own["seq"] or self.hub[self.last]["enqueued"] == own["enqueued"]
+            need(alike, "the model has no rule for a hub that ends with another event under the number compared")
+            if self.starts_in_two_histories(first, ahead[0]):
+                return
             # As for the earliest event, below.
             need(len(self.files) == 1, "the model has no rule for the way back to the files")
             self.seen = [ahead[0]]
@@ -882,6 +922,16 @@ class Model:
             self.end(fault)
         return bool(fault)
 
+    def starts_in_two_histories(self, first, event, known=None):
+        """Whether the hub's first event and the files' one show two histories, so that the read ends (decision 0162)."""
+        if not self.much_later(first, event):
+            return False
+        self.gap = None
+        self.gap_item("position-mismatch", known, None)
+        self.first, self.other = self.start, self.named(first)
+        self.end("position-mismatch")
+        return True
+
     def files_begin(self, event):
         """Whether a start at the earliest event of both begins with this one, the first of the files (ITEM-19)."""
         kind, first = self.found(self.held[0])
@@ -894,6 +944,8 @@ class Model:
             self.seen = [first]
             return True
         if first["seq"] < event["seq"]:
+            if self.starts_in_two_histories(first, event):
+                return False
             # With two events in the files, a reader that is far enough behind could go back to them (ITEM-12, fell-behind).
             need(len(self.files) == 1, "the model has no rule for the way back to the files")
             self.seen = [event]
@@ -1044,7 +1096,7 @@ class Model:
 
     def much_later(self, one, other):
         """More than ten seconds later. No clock is taken to go back so far (decision 0097)."""
-        return (moment(one["enqueued"]) - moment(other["enqueued"])).total_seconds() > 10
+        return moment(one["enqueued"]) - moment(other["enqueued"]) > ANOTHER_HISTORY
 
     def two_histories(self, known, event):
         """The files and the hub are from different histories, so the read ends (decision 0186)."""
@@ -1244,8 +1296,7 @@ class Model:
                 self.least = max(self.least, seq + 1)
                 self.seen = [self.hub[seq]]
                 continue
-            if self.time and not self.lines and self.shows_another_history(self.hub[seq]):
-                self.another_history(self.hub[seq])
+            if self.time and not self.lines and self.ends_by_the_one_before(seq):
                 return
             # At a time, an event with a lower number than the place can come: the hub's clock can have gone back.
             if self.least is None or self.time or seq >= self.least:

@@ -41,8 +41,8 @@ internal sealed class HubReader
     /// <summary>The number of the caller's own first event. Null if the caller has named none.</summary>
     private long? _own;
 
-    /// <summary>The number of the caller's first event from the start on. The stream begins with it, unless the hub has one in front of it. Null if there is none.</summary>
-    private long? _ofCaller;
+    /// <summary>The caller's first event from the start on. The stream begins with it, unless the hub has one in front of it. Null if there is none.</summary>
+    private EventPosition? _ofCaller;
     private readonly RangeQuestion _range;
     private readonly JumpCheck _jumps;
 
@@ -213,7 +213,7 @@ internal sealed class HubReader
     /// <param name="last">The number of the last event that has come out, or that a gap item has reported. This reader can have later ones in hand. Null if there is none.</param>
     public void HandOverNames(long? last) =>
         // If nothing has come out, the read begins with the caller's own event.
-        Remembered.Named(_inbox.Take(last ?? _ofCaller, keepsLast: false));
+        Remembered.Named(_inbox.Take(last ?? _ofCaller?.SequenceNumber, keepsLast: false));
 
     /// <summary>The hub has disagreed with the files, and agrees again. What it has answered before that counts for nothing (decision 0191, point 4).</summary>
     public void ForgetAnswers()
@@ -318,11 +318,14 @@ internal sealed class HubReader
 
     /// <summary>The caller has files too. To be called before the hub is asked.</summary>
     /// <param name="before">Their last event before the time. Null if they have none.</param>
-    /// <param name="first">The number of their first event from the start on. Null if they have none.</param>
-    public void Join(EventFields? before, long? first)
+    /// <param name="first">Their first event from the start on. Null if they have none.</param>
+    public void Join(EventFields? before, EventPosition? first)
     {
         _ofCaller = first;
-        _time?.Join(before is { Position: { } at, Offset: var offset } ? new Reference(at, offset) : null, first);
+        _time?.Join(
+            before is { Position: { } at, Offset: var offset } ? new Reference(at, offset) : null,
+            first?.SequenceNumber
+        );
     }
 
     /// <summary>
@@ -356,6 +359,9 @@ internal sealed class HubReader
     /// event isn't there. At a start at a time, an event without a time is never that one: the read ends with its error.
     /// </summary>
     public LiveError? FirstFault { get; private set; }
+
+    /// <summary>The hub's first event of the read, also if it can't be read. Null as long as it isn't there, and if its time or its offset can't be used.</summary>
+    public Reference? FirstEvent { get; private set; }
 
     /// <summary>
     /// After <see cref="AskAsync"/> has failed because its time was over: the hub's last answer, which did not reach the number. Null if none has come, and after any other failure.
@@ -665,6 +671,12 @@ internal sealed class HubReader
         (long number, EventPosition? position) = _first.GetValueOrDefault();
         // If it can't be read, a break behind it opens here again. What was passed over would then come back too, and look like another event.
         _receiver.Place = HubPlace.At(number);
+        if (FirstEvent is { } whole && _ofCaller is { } inFiles && WayBack.IsOfAnotherHistory(whole.Position, inFiles))
+        {
+            // The caller ends the read by these two. What is missing in front of this one says nothing then, so nobody asks for it (decision 0162, point 2).
+            _from = null;
+            return true;
+        }
         // The caller's own event comes out first if this one lies behind it.
         long first = _own is { } own && own >= from ? Math.Min(number, own) : number;
         // A gap item that has come out covers all up to this event.
@@ -770,7 +782,7 @@ internal sealed class HubReader
         else if (isOfTheRead)
         {
             _first = (number, position);
-            FirstFault = error;
+            (FirstEvent, FirstFault) = (found, error);
             if (_repeated is not null)
             {
                 // The question about the time before it has not begun yet. Its answer also has to reach all that the hub has named before.
@@ -1169,10 +1181,14 @@ internal sealed class HubReader
             // The hub's first event comes out. If the caller's own lies in front of it, the stream begins with that one.
             // This goes before the line below: a late answer goes by that number, and would drop a name that lies between the two.
             Remembered.Named(
-                _inbox.Take(Math.Min(position.SequenceNumber, _ofCaller ?? long.MaxValue), keepsLast: false)
+                _inbox.Take(
+                    Math.Min(position.SequenceNumber, _ofCaller?.SequenceNumber ?? long.MaxValue),
+                    keepsLast: false
+                )
             );
         }
         _lastSeen = position.SequenceNumber;
+        FirstEvent ??= LastingReceiver.Which(reading).Event;
         if (reading.Event is { } sound)
         {
             Events.Add(sound);

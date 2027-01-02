@@ -564,6 +564,7 @@ public sealed class JoinedTimeTests
                 await ShouldGiveAsync(reader, ReadOrigin.Live, 3);
                 return;
             }
+            await ShouldGiveGapAsync(reader, s_mismatch);
             BeginningsDiffer differ = (await ShouldFailAsync(reader)).Beginnings.ShouldNotBeNull();
             (differ.FirstOfFiles.Position, differ.FirstOfHub).ShouldBe((Position(3), Position(1, later)));
         });

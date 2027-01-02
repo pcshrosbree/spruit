@@ -1243,7 +1243,7 @@ public sealed class StartAtTimeTests
     public async Task Read_TheCallersFirstEventLiesInFrontOfTheHubs_RemembersWhatLiesBetween()
     {
         HubReader reader = Reader();
-        reader.Join(before: null, first: 20);
+        reader.Join(before: null, first: At(20, 11));
         HubNames(1, 22, second: 12);
         Task<PartitionItem> reading = ReadAsync(reader);
         await UntilAsync(() => _hub.Openings == 1);

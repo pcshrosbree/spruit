@@ -691,11 +691,7 @@ public sealed class PartitionReaderTests
             failure.ShouldBe(
                 new PartitionFailure
                 {
-                    Beginnings = new BeginningsDiffer(
-                        InTheFiles(5),
-                        Position(5, later: 1),
-                        isUnreadable ? null : FileSketch.OffsetOf("5")
-                    ),
+                    Beginnings = new BeginningsDiffer(InTheFiles(5), Position(5, later: 1), FileSketch.OffsetOf("5")),
                 }
             );
         });
@@ -729,6 +725,8 @@ public sealed class PartitionReaderTests
                 reader.Close();
                 return;
             }
+            (await reader.ReadAsync()).ShouldBe(PartitionItem.Gap);
+            reader.Gap.ShouldBe(new Gap(GapReason.PositionMismatch, null, null));
             PartitionFailure failure = await ShouldFailAsync(reader);
             failure.ShouldBe(
                 new PartitionFailure
@@ -745,15 +743,19 @@ public sealed class PartitionReaderTests
         (hub.Openings.Count, hub.OpenReceivers).ShouldBe((1, 0));
     }
 
-    /// <summary>The error has the offsets for a program that asks for them. Its text can end up in a log, and an offset can be any text.</summary>
+    /// <summary>
+    /// The error has the offsets for a program that asks for them. Its text can end up in a log, and an offset can be any text. The times are whole: two events under one number can be a millisecond apart.
+    /// </summary>
     [Fact]
     public void ToString_ErrorOfTwoBeginnings_HasNoOffset()
     {
-        BeginningsDiffer both = new(new Reference(Position(5), "a secret"), Position(6), "another secret");
+        BeginningsDiffer both = new(new Reference(Position(5), "a secret"), Position(5, later: 1), "another secret");
 
         string said = $"{new PartitionFailure { Beginnings = both }}";
 
-        said.ShouldContain($"{Position(5)}, {Position(6)}");
+        said.ShouldContain(
+            "5 of 2026-01-01T00:00:05.0000000+00:00 in the files and 5 of 2026-01-01T00:00:05.0010000+00:00 in the hub don't fit together"
+        );
         said.ShouldNotContain("secret");
     }
 

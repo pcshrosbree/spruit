@@ -198,17 +198,20 @@ where
         mut hub: LiveRead<P>,
     ) {
         if let Some(behind) = found.behind {
-            // Record 0162 is to say what follows then. Until it does, this is an error, as at the other starts.
-            if let Some((of_the_files, of_the_hub)) =
-                behind.position.zip(next.and_then(|next| next.position))
-                && beginning(of_the_files, of_the_hub) == Beginning::TwoHistories
-            {
-                return self.fails(JoinedReadError::TwoHistories {
-                    files: of_the_files,
-                    hub: of_the_hub,
-                });
-            }
             still_expects(&behind, &mut hub);
+            // Only whole events are compared (decision 0162, point 4).
+            if let Some((files, place)) = behind.event.zip(next.and_then(|next| next.position))
+                && beginning(files.position, place) == Beginning::TwoHistories
+            {
+                match hub.first_event_whole() {
+                    Ok(Some(hub)) => {
+                        self.ready.push_back(Ok(found.resume.mismatch()));
+                        return self.fails(JoinedReadError::TwoHistories { files, hub });
+                    }
+                    Ok(None) => {}
+                    Err(error) => return self.fails(error),
+                }
+            }
         }
         self.phase = Phase::InTheHub(Box::new(hub));
     }

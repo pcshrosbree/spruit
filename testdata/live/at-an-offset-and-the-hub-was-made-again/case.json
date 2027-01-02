@@ -1,0 +1,19 @@
+{
+  "about": "The read starts at the offset of event 41, and names its number too. The file holds that event. The hub was made again since, and gives event 3 for that offset. It has a lower number than 41, and is more than ten seconds later. So the two sources hold different histories, and the read ends without an event.",
+  "rules": ["ITEM-16", "ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 41 in the file, and says nothing of event 3",
+    "Remembers event 3, although it has a lower number",
+    "Ends with the error for an offset that is not found",
+    "Leaves out the gap item"
+  ],
+  "read": "files-first",
+  "include_offset": true,
+  "start": {"at_offset": {"offset": "8688", "seq": 41}},
+  "first_checkpoint": {"at_offset": {"offset": "8688", "seq": 41}},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 4], "last_given": 4},
+  "steps": [],
+  "lines_at_rest": [],
+  "other_event": {"seq": 3, "offset": "8688", "enqueued": "2026-12-17T09:05:03.021Z"}
+}

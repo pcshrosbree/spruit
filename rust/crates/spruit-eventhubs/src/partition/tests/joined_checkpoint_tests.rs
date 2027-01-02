@@ -462,17 +462,31 @@ async fn another_event_of_the_hub_ends_the_read() {
 
 #[tokio::test(start_paused = true)]
 async fn a_hub_that_goes_on_before_the_files_goes_first() {
-    let hubs_six = |time: i64| {
-        let stage = reads(AFTER, [numbers(&[4, 7])], [6, 8]);
+    let hubs_six = |side, files: Value, time: i64| {
+        let stage = reads(side, [files], [6, 8]);
         stage.hub.holds_another(6, message_with(6, time, "6"));
         stage
     };
     let limit = time_of(7) + TEN_SECONDS;
     assert_eq!(
-        hubs_six(limit).now().await,
+        hubs_six(AFTER, numbers(&[4, 7]), limit).now().await,
         "live-position-missing[5..6] 6l 7l 8l "
     );
-    assert_eq!(hubs_six(limit + 1).now().await, "two-histories");
+    for (side, last) in [(AT, "-"), (AFTER, "5")] {
+        let mut stage = hubs_six(side, numbers(&[4, 7]), limit + 1);
+        let expected = format!("position-mismatch[{last}..-] two-histories");
+        assert_eq!(stage.now().await, expected);
+        assert_eq!(stage.hub.still_open(), 0);
+    }
+    // The files' event lacks a field that the error would name. So nothing is compared, and the hub's event comes first.
+    for damaged in [json!([7, time_of(7), null]), json!([7, null, "7"])] {
+        let files = file(&[event(4, Some(time_of(4))), damaged]);
+        let words = hubs_six(AFTER, files, limit + 1).now().await;
+        assert!(
+            words.starts_with("live-position-missing[5..6] 6l "),
+            "{words}"
+        );
+    }
 
     // The files' next event is still due.
     let mut stage = reads(AFTER, [numbers(&[4, 7])], [6, 6]);
@@ -493,6 +507,28 @@ async fn a_hub_that_goes_on_before_the_files_goes_first() {
         stage.hub.holds_another(6, without_a_time(6));
         let expected = "live-position-missing[5..-] hubs-event";
         assert_eq!(stage.now().await, expected);
+    }
+}
+
+/// Its number, its time and its offset are enough for the comparison. The error names it whole, and no item says that it can't be read.
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_event_of_the_hub_shows_another_history_too() {
+    let much_later = time_of(7) + TEN_SECONDS + 1;
+    for (side, last) in [(AT, "-"), (AFTER, "5")] {
+        let mut stage = reads(side, [numbers(&[4, 7])], [6, 8]);
+        // The byte behind it makes the message unreadable, and its place stays usable.
+        let six = [message_with(6, much_later, "six"), vec![0xff]].concat();
+        stage.hub.holds_another(6, six);
+        let expected = format!("position-mismatch[{last}..-] two-histories");
+        assert_eq!(stage.now().await, expected);
+        let Some(JoinedReadError::TwoHistories { hub, .. }) = &stage.error else {
+            panic!("{:?}", stage.error);
+        };
+        let place = (
+            hub.position.sequence_number,
+            hub.position.enqueued_time.unix_milliseconds(),
+        );
+        assert_eq!((place, &*hub.offset), ((6, much_later), "six"));
     }
 }
 

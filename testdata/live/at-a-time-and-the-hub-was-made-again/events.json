@@ -1,0 +1,45 @@
+{
+  "events": [
+    {
+      "note": "an event of the hub that was made again",
+      "seq": 2,
+      "offset": "4320",
+      "enqueued": "2026-12-17T09:00:25.000Z",
+      "properties": {},
+      "body": "6576656e742032"
+    },
+    {
+      "note": "an event of the old hub, from Capture's file",
+      "seq": 5,
+      "offset": "4656",
+      "enqueued": "2026-12-17T09:00:06.000Z",
+      "properties": {},
+      "body": "6576656e742035"
+    },
+    {
+      "note": "an event of the hub that was made again",
+      "seq": 6,
+      "offset": "4768",
+      "enqueued": "2026-12-17T09:00:28.000Z",
+      "properties": {},
+      "body": "6576656e742036"
+    }
+  ],
+  "other_events": [
+    {
+      "note": "another event under the number 5",
+      "seq": 5,
+      "offset": "4664",
+      "enqueued": "2026-12-17T09:00:27.000Z",
+      "properties": {},
+      "body": "616e6f74686572206576656e742035"
+    }
+  ],
+  "files": {
+    "blobs/1.avro": [
+      [
+        5
+      ]
+    ]
+  }
+}

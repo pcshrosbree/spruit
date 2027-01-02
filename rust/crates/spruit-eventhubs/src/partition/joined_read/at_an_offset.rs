@@ -13,6 +13,7 @@ use crate::live::live_read::{
     FirstAtTheOffset, HubMismatch, HubsWord, LiveRead, LiveReadError, OtherEvent,
 };
 use crate::partition::files_error::FilesError;
+use crate::partition::join::{Beginning, beginning};
 use crate::partition::resume::{InTheFiles, Reference, Side};
 use crate::partition::{FilesRead, Gap, GapReason, Item};
 
@@ -156,27 +157,38 @@ where
     ///
     /// # Errors
     ///
-    /// There is no memory for a copy of an offset.
+    /// The two are of two histories (decision 0162), or there is no memory for a copy of an offset.
     fn has_met(
         &mut self,
         other: OtherEvent,
         begins: &Reference,
         side: Side,
         in_hand: Option<EventPosition>,
-    ) -> Result<(), FilesError> {
+    ) -> Result<(), JoinedReadError> {
         let OtherEvent { known, event } = other;
         if known.number() > begins.position.sequence_number {
             self.known.is_from_the_start(known);
-        } else if let Some(found) = event
-            && known.number() == begins.position.sequence_number
-            && found.position != begins.position
-        {
-            self.disagrees = Some(Box::new(HubMismatch {
-                expected: copy_of(begins)?,
-                found,
-            }));
-            self.ready
-                .push_back(Ok(mismatch(side, begins.position, in_hand)));
+            return Ok(());
+        }
+        let Some(found) = event else {
+            return Ok(());
+        };
+        match beginning(begins.position, found.position) {
+            Beginning::TwoHistories => {
+                let files = copy_of(begins)?;
+                self.ready
+                    .push_back(Ok(mismatch(side, begins.position, None)));
+                return Err(JoinedReadError::TwoHistories { files, hub: found });
+            }
+            Beginning::TwoEvents => {
+                self.disagrees = Some(Box::new(HubMismatch {
+                    expected: copy_of(begins)?,
+                    found,
+                }));
+                self.ready
+                    .push_back(Ok(mismatch(side, begins.position, in_hand)));
+            }
+            Beginning::InTheFiles | Beginning::InTheHub => {}
         }
         Ok(())
     }
@@ -187,7 +199,7 @@ where
     }
 }
 
-/// The other source holds another event under the number of the one with which the read begins, or behind which.
+/// The other source holds another event under the number of the one with which the read begins, or behind which. Or the hub's event shows another history.
 fn mismatch(side: Side, begins: EventPosition, next_found: Option<EventPosition>) -> JoinedItem {
     JoinedItem::Gap(Gap {
         reason: GapReason::PositionMismatch,
