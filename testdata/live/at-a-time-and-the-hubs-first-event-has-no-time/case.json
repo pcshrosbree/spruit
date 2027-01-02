@@ -1,0 +1,16 @@
+{
+  "about": "The first event of the files at that time or later is 5. The hub gives a 5 too, and it has no enqueued time. At a start at a time, nobody can tell whether such an event fits the start, so the read ends with the error for it.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 5 in the files, since the number is the same",
+    "Passes over the hub's event 5"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:04.500Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:04.500Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [3, 6], "last_given": 6},
+  "steps": [],
+  "lines_at_rest": []
+}

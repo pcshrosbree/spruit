@@ -193,6 +193,7 @@ decisions/0176-the-hub-is-asked-again-at-a-start.html
 decisions/0177-a-resume-in-the-files-and-the-hub.html
 decisions/0180-what-settles-a-look-at-the-newest-event.html
 decisions/0181-no-question-about-a-name-whose-last-entry-is-a-file.html
+decisions/0182-a-damaged-event-where-a-read-of-files-and-hub-begins.html
 decisions/0183-which-failure-ends-a-live-read-after-a-silence.html
 decisions/0184-an-offset-that-the-hub-cannot-be-asked-for.html
 decisions/0185-the-receiver-of-a-look-is-kept-where-the-read-begins.html

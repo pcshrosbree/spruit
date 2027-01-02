@@ -116,6 +116,9 @@ pub(crate) enum LiveReadError {
     /// The hub holds another event under the number of one that the read knows (ITEM-18, "A mismatch").
     #[error(transparent)]
     PositionMismatch(#[from] Box<HubMismatch>),
+    /// The same at a start, but the offset of the event that it holds can't be used. So the error has none (decision 0182, point 3).
+    #[error(transparent)]
+    MismatchWithoutOffset(#[from] Box<HubMismatchWithoutOffset>),
     /// The hub has gone back behind an event that it had named (decision 0166, point 8).
     #[error(transparent)]
     HasGoneBack(#[from] Box<HubHasGoneBack>),
@@ -201,6 +204,19 @@ pub(crate) struct HubMismatch {
     pub(crate) expected: Reference,
     /// The one in the hub.
     pub(crate) found: Reference,
+}
+
+/// Another event under the number of one that the hub had named or given before. Its offset can't be used.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the hub holds another event under the sequence number {} than before, and its offset can't be used: it was enqueued at {}, and the one before at {}",
+    .found.sequence_number, .found.enqueued_time, .expected.position.enqueued_time
+)]
+pub(crate) struct HubMismatchWithoutOffset {
+    /// The one from before.
+    pub(crate) expected: Reference,
+    /// The one in the hub.
+    pub(crate) found: EventPosition,
 }
 
 type Opening<R> = Pin<Box<dyn Future<Output = Result<R, Ending>> + Send>>;
@@ -490,11 +506,6 @@ where
     /// The number of the first event at a start at a number, while it waits for what the hub says of those before it. With its place, if its time can be used.
     pub(crate) fn waiting_first(&self) -> Option<(i64, Option<EventPosition>)> {
         (self.first_event.as_ref()).map(|first| (first.number, first.next_found))
-    }
-
-    /// Why that event can't be used. `None` if it can.
-    pub(crate) fn take_first_fault(&mut self) -> Option<LiveReadError> {
-        self.first_event.take()?.item.err()
     }
 
     fn is_over(&self) -> bool {

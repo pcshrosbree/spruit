@@ -147,12 +147,16 @@ async fn another_event_under_its_number_ends_the_read() {
     assert!(words.starts_with(OTHER_EVENT), "{words}");
 }
 
-/// Its own fault is all that is said then.
+/// Its time shows that it is another one. If that can't be used, its own fault is all that is said.
 #[tokio::test(start_paused = true)]
-async fn another_event_under_its_number_that_cannot_be_used_ends_the_read_without_an_item() {
+async fn an_event_under_its_number_that_cannot_be_used_ends_the_read() {
     // By the hub's answer, the event 4 had another time than the one without an offset.
     for (own, answer, error) in [
-        (without_an_offset(4), range(0, 4), NO_OFFSET),
+        (
+            without_an_offset(4),
+            range(0, 4),
+            "position-mismatch[-..-] the hub holds another event under the sequence number 4 than before, and its offset can't be used: ",
+        ),
         (
             without(b"x-opt-enqueued-time", 4),
             names(0, 4),
@@ -162,7 +166,8 @@ async fn another_event_under_its_number_that_cannot_be_used_ends_the_read_withou
         let mut stage = Stage::newest(0, 4);
         stage.hub.holds_another(4, own);
         stage.says([answer]);
-        assert_eq!(stage.now().await, error);
+        let words = stage.now().await;
+        assert!(words.starts_with(error), "{words}");
         assert_eq!(stage.hub.still_open(), 0);
     }
 }

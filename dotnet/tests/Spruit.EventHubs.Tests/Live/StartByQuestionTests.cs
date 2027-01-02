@@ -877,24 +877,32 @@ public sealed class StartByQuestionTests
         }
     }
 
-    /// <summary>The newest event comes back with something wrong with it. Its time is what counts: without one, nobody can tell whether it is the same event.</summary>
+    /// <summary>
+    /// The newest event comes back with something wrong with it. Its time is what counts: another one shows another history, also without an offset (decision 0182). Without a time, nobody can tell whether it is
+    /// the same event.
+    /// </summary>
     [Theory]
     [InlineData("unreadable", null)]
     [InlineData("without an offset", null)]
     [InlineData("without a time", nameof(LiveFault.EnqueuedTimeUnusable))]
-    [InlineData("without an offset, an hour later", nameof(LiveFault.OffsetUnusable))]
+    [InlineData("without an offset, an hour later", nameof(Mismatch))]
+    [InlineData("without an offset, an hour earlier", nameof(Mismatch))]
     public async Task Read_TheNewestEventIsFaulty_CountsByItsTime(string what, string? fault)
     {
         HubReader reader = Reader(new Start.Newest());
         HubSays(1, 5);
+        TimeSpan later = TimeSpan.FromHours(what.EndsWith("earlier", StringComparison.Ordinal) ? -1 : 1);
         _hub.Give(
             what switch
             {
                 "unreadable" => Unreadable(5),
                 "without an offset" => Message(5, WithoutOffset),
                 "without a time" => Message(5, WithoutTime),
-                _ => Message(5, static own =>
-                    (own[3], own[5]) = (Text(""), LiveMessages.Timestamp(LiveMessages.Time + 3_600_000))
+                _ => Message(5, own =>
+                    (own[3], own[5]) = (
+                        Text(""),
+                        LiveMessages.Timestamp(LiveMessages.Time + (long)later.TotalMilliseconds)
+                    )
                 ),
             },
             Message(6)
@@ -903,6 +911,20 @@ public sealed class StartByQuestionTests
         if (fault is null)
         {
             await ShouldGiveAsync(reader, 6);
+            return;
+        }
+        if (fault is nameof(Mismatch))
+        {
+            await ShouldReportAsync(
+                reader,
+                ReadAsync(reader),
+                new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null)
+            );
+            Mismatch differ = new(
+                new Reference(new EventPosition(5, s_time), Offset),
+                new Reference(new EventPosition(5, s_time + later), "")
+            );
+            await ShouldFailAsync(reader, ReadAsync(reader), LiveFailure.Of(differ));
             return;
         }
         (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);

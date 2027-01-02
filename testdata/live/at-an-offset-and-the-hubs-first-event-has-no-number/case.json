@@ -1,0 +1,16 @@
+{
+  "about": "The read starts at the offset of event 2. The hub has removed that one, and its first event from there on has another offset and its number twice. The file still holds event 2. But the reader couldn't remember the hub's event without a number, so the read ends with the error for that.",
+  "rules": ["EVENT-5", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins with event 2 in the files, and says nothing of the hub's event",
+    "Passes over the hub's event, and looks at the next one"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_offset": "4320"},
+  "first_checkpoint": {"at_offset": "4320"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [4, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": []
+}

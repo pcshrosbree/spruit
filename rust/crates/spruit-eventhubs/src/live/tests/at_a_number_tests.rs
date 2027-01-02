@@ -485,15 +485,26 @@ async fn events_from_before_the_start_that_cannot_be_used_are_passed_over() {
     assert_eq!((stage.places(), stage.hub.questions()), (vec![4, 4], 1));
 }
 
-/// The hub may be another one, and the event can't be named whole. So its own fault is all that is said.
+/// The hub is another one, and the error can't name the offset of its event. If that event's time can't be used, nobody can tell, and its own fault is all that is said.
 #[tokio::test(start_paused = true)]
-async fn another_newest_event_that_cannot_be_used_ends_the_read_without_an_item() {
-    let mut stage = Stage::new(7, 0, 4);
-    stage.hub.holds_another(4, without_an_offset(4));
-    // By this answer, that event had another time.
-    stage.says([range(0, 4)]);
-    let words = stage.now().await;
-    assert!(!words.is_empty() && !words.contains('['), "{words}");
+async fn another_newest_event_without_a_usable_offset_ends_the_read() {
+    for (event, expected) in [
+        (
+            without_an_offset(4),
+            "position-mismatch[-..-] the hub holds another event under the sequence number 4 than before, and its offset can't be used: it was enqueued at ",
+        ),
+        (
+            without(b"x-opt-enqueued-time", 4),
+            "a message has no usable enqueued time",
+        ),
+    ] {
+        let mut stage = Stage::new(7, 0, 4);
+        stage.hub.holds_another(4, event);
+        // By this answer, that event had another time.
+        stage.says([range(0, 4)]);
+        let words = stage.now().await;
+        assert!(words.starts_with(expected), "{words}");
+    }
 }
 
 /// The time for all tries stands still behind such an event too.

@@ -503,6 +503,7 @@ fn is_only_a_failed_check(error: &LiveReadError) -> bool {
         | LiveReadError::OffsetNotFound(_)
         | LiveReadError::NotReached { .. }
         | LiveReadError::PositionMismatch(_)
+        | LiveReadError::MismatchWithoutOffset(_)
         | LiveReadError::HasGoneBack(_)
         | LiveReadError::NotTheSame { .. } => false,
     }

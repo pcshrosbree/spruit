@@ -16,7 +16,7 @@ use crate::capture::limits::Limits;
 use crate::live::hub::Place;
 use crate::live::hub_question::NoRange;
 use crate::live::live_read::LiveReadError;
-use crate::live::number_start::Wanted;
+use crate::live::number_start::{SoughtStart, Wanted};
 use crate::live::tests::messages::{message, message_with, time_of, without_an_offset};
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::time_start::first_millisecond;
@@ -76,6 +76,36 @@ fn just_before(number: i64) -> Place {
 }
 
 // Which of the two has the first event.
+
+/// So it is at each start that looks in both (decision 0182, point 1). The hub holds the event whole, and earlier ones.
+#[tokio::test(start_paused = true)]
+async fn a_damaged_first_event_of_the_files_ends_the_read_without_the_hub() {
+    for (damaged, fault) in [
+        (json!([5, null, "5"]), "enqueued-time-unusable"),
+        (json!([5, time_of(5), null]), "offset-unusable"),
+    ] {
+        let blocks = json!([[damaged, event(6, Some(time_of(6)))]]);
+        let file = || [json!({ "blocks": blocks, "fault": null })];
+        let hub = [0, 6];
+        let earliest = Stage::reads(file(), hub, |_, later, hub, access| {
+            JoinedRead::new(later, hub, 10, TIMES, access)
+        });
+        let at_a_number = Stage::reads(file(), hub, |files, later, hub, access| {
+            let files = FilesRead::new(files, Start::AtNumber(3), Limits::default());
+            let start = SoughtStart::at(Some(3)).unwrap();
+            JoinedRead::at_a_number(files, later, start, hub, 10, TIMES, access)
+        });
+        let at_a_time = of_blocks(3, [blocks.clone()], hub);
+        for mut stage in [earliest, at_a_number, at_a_time] {
+            assert_eq!(stage.now().await, "files", "{damaged}");
+            let Some(JoinedReadError::Files(error)) = &stage.error else {
+                panic!("it is an error of the files");
+            };
+            assert_eq!(super::written_error(error), fault);
+            assert_eq!(asked(&stage), (0, 0), "{damaged}");
+        }
+    }
+}
 
 /// The files hold the event right before their first one. Then the hub can't have anything in front of that.
 #[tokio::test(start_paused = true)]
@@ -488,10 +518,16 @@ async fn a_hub_with_another_history_ends_the_read() {
             assert_eq!(stage.now().await, expected, "{files:?}");
         }
     }
-    // Its first event has the number of that one.
-    let mut stage = with(5, &[before(1)], [0, 8]);
-    stage.hub.loses(5);
-    assert_eq!(stage.now().await, "position-mismatch[-..-] hub");
+    // Its first event has the number of that one. Without a usable offset, it isn't compared with an event of the files that is no first one (decision 0182).
+    for (six, expected) in [
+        (message(6), "position-mismatch[-..-] hub"),
+        (without_an_offset(6), "hubs-event"),
+    ] {
+        let mut stage = with(5, &[before(1)], [0, 8]);
+        stage.hub.loses(5);
+        stage.hub.holds_another(6, six);
+        assert_eq!(stage.now().await, expected);
+    }
 
     for answers in [vec![names(5, 8)], vec![names(5, 7), names(0, 8)]] {
         let mut stage = at(3, &[&[8]], [0, 8]);

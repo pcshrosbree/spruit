@@ -8,7 +8,7 @@ namespace Spruit.EventHubs.Reading;
 /// <summary>Files and hub begin with two events that don't fit together, so nobody can tell which one is the earliest.</summary>
 /// <param name="FirstOfFiles">The first event of the files.</param>
 /// <param name="FirstOfHub">The first event of the hub.</param>
-/// <param name="OffsetInHub">The offset of the hub's event. Null if the event can't be read.</param>
+/// <param name="OffsetInHub">The offset of the hub's event. Null if the event can't be read, or if the offset can't be used.</param>
 internal sealed record BeginningsDiffer(Reference FirstOfFiles, EventPosition FirstOfHub, string? OffsetInHub)
 {
     /// <summary>Without the offsets: each can be any text.</summary>

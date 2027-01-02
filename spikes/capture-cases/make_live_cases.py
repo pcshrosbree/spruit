@@ -38,6 +38,8 @@ KEYS = {
 EVENT_KEYS = ["note", "seq", "offset", "enqueued", "properties", "body"]
 # What an event can have besides, if its message is not an ordinary one, and what "message" can hold.
 MESSAGE_KEYS = {"annotations", "fields", "properties", "damage", "number"}
+# What an event can lack in the files alone, and the error for that.
+LACKS = {"no-time": ("enqueued", "enqueued-time-unusable"), "no-offset": ("offset", "offset-unusable")}
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 STARTS = {"at_sequence_number", "after_sequence_number", "at_offset", "after_offset", "after_event", "at_event"}
 STARTS |= {"after_undelivered_event", "at_time"}
@@ -216,18 +218,29 @@ def message(event):
 
 def record(event):
     """The same event in the form from which a Capture file is made."""
+    lacks = event.get("in_files")
     return {
         "note": event["note"],
         "seq": event["seq"],
-        "offset": event["offset"],
+        "offset": "" if lacks == "no-offset" else event["offset"],
         "enqueued_time_utc": moment(event["enqueued"]).strftime("%-m/%-d/%Y %-I:%M:%S %p"),
-        "system_properties": [["x-opt-enqueued-time", {"long": milliseconds(event)}]],
+        "system_properties": [] if lacks == "no-time" else [["x-opt-enqueued-time", {"long": milliseconds(event)}]],
         "properties": [[key, {"string": value}] for key, value in event["properties"].items()],
         "body": event["body"],
     }
 
 
 # ---- What has to come out ----
+
+
+def in_the_files(event):
+    """The event as a reader finds it in a file: a field that it cannot use is None."""
+    return {**event, LACKS[event["in_files"]][0]: None} if "in_files" in event else event
+
+
+def fault_in_the_files(event):
+    """The error for an event of a file, if its time or its offset cannot be used."""
+    return LACKS[event["in_files"]][1] if "in_files" in event else None
 
 
 def need_steps_of_one(ends):
@@ -244,7 +257,9 @@ class Model:
     def __init__(self, case, events, others, files, whole):
         self.case, self.start = case, case["start"]
         self.hub = {**events, **others}
-        self.blobs = {name: [events[seq] for block in blocks for seq in block] for name, blocks in files.items()}
+        self.blobs = {
+            name: [in_the_files(events[seq]) for block in blocks for seq in block] for name, blocks in files.items()
+        }
         self.ends = {seq: block[-1] for blocks in files.values() for block in blocks for seq in block}
         # Those that are there at the beginning. A step can bring another one.
         self.files = [event for name in case.get("files", []) for event in self.blobs[name]]
@@ -520,7 +535,11 @@ class Model:
             offset, number = (value["offset"], value["seq"]) if isinstance(value, dict) else (value, None)
             what, event = self.found(self.first_from(offset))
             need(event["offset"], "the model has no rule for a first event whose offset cannot be used")
-            is_other = number not in (None, event["seq"]) and event["seq"] is not None
+            if event["seq"] is None:
+                # Whatever its offset is, the reader could not remember it (decision 0182).
+                self.end(what)
+                return
+            is_other = number not in (None, event["seq"])
             if event["offset"] != offset or is_other:
                 self.look_in_files(offset, number, kind == "at_offset", event)
                 return
@@ -585,6 +604,10 @@ class Model:
         """A start at a time, if there are files (decision 0165)."""
         need(self.files, "the model has a rule for a time only if the files hold an event")
         files = {event["seq"]: event for event in self.files}
+        # The first event that is not before the time, or of which nobody can tell.
+        found = next((e for e in self.files if e["enqueued"] is None or not self.is_before(e["seq"], files)), None)
+        if self.ends_with_the_files_fault(found):
+            return
         ahead = [event for event in self.files if not self.is_before(event["seq"], files)]
         ahead = self.files[self.files.index(ahead[0]) :] if ahead else []
         passed = self.files[: len(self.files) - len(ahead)]
@@ -642,8 +665,17 @@ class Model:
             self.seen += ahead[:1]
             self.after = first - 1
             return
-        same = first > ahead[0]["seq"] or self.named(self.hub[first]) == self.named(ahead[0])
-        need(same, "the model has no rule for two events under the number of the start")
+        kind, event = self.found(first)
+        if event["enqueued"] is None:
+            # Nobody can tell whether it is before the time (ITEM-19).
+            self.end(kind)
+            return
+        if event["seq"] == ahead[0]["seq"] and event["enqueued"] != ahead[0]["enqueued"]:
+            # The hub still holds an event in front of it, so no item for the start is due.
+            self.two_events(event)
+            return
+        same = event["seq"] > ahead[0]["seq"] or event["offset"] in (None, ahead[0]["offset"])
+        need(same, "the model has no rule for a probable match at a start at a time")
         self.seen.append(self.hub[first])
         # The hub still holds an event in front of this one, and has not given it: it is before the time. So nothing is missing.
         self.give_files(ahead)
@@ -734,6 +766,8 @@ class Model:
         need(kind == "earliest", "the model has no rule for this start in the files")
         if not self.files:
             return
+        if self.ends_with_the_files_fault(self.files[0]):
+            return
         if self.held and not self.files_begin(self.files[0]):
             return
         self.give_files(self.files)
@@ -782,6 +816,8 @@ class Model:
         if not self.files:
             return  # Capture has written nothing yet, so there is nothing to compare: the hub alone decides.
         ahead = [event for event in self.files if event["seq"] >= self.least]
+        if self.ends_with_the_files_fault(ahead[0] if ahead else None):
+            return
         # The reader has the whole block of its first event in hand, so the hub has to reach the end of that (decision 0164).
         compared = self.hub[self.ends[ahead[0]["seq"]]] if ahead else self.files[-1]
         if not ahead or ahead[0]["seq"] > self.least:
@@ -804,7 +840,11 @@ class Model:
         behind = [seq for seq in self.held if seq >= self.least]
         need(behind, "the model has no rule for a number that only the files have reached")
         kind, first = self.found(behind[0])
-        need(kind == "event", "the model has no rule for a first event of the hub that cannot be read")
+        # With the number of the files' first event, only another time speaks against that one (decision 0182).
+        need(
+            kind == "event" or kind != "unreadable" and first["seq"] == ahead[0]["seq"],
+            "the model has no rule for a first event of the hub that cannot be read",
+        )
         earliest = min(self.files[0]["seq"], self.held[0])
         # Also if an answer has named an event between the start and the first event, whatever the files hold (ITEM-19).
         has_gone = any(self.least <= seq < min(first["seq"], ahead[0]["seq"]) for seq in self.told)
@@ -815,12 +855,12 @@ class Model:
             need(len(self.files) == 1, "the model has no rule for the way back to the files")
             self.seen = [ahead[0]]
             return
-        if first["seq"] == ahead[0]["seq"] and first["enqueued"] != ahead[0]["enqueued"]:
+        if first["seq"] == ahead[0]["seq"] and first["enqueued"] not in (None, ahead[0]["enqueued"]):
             # No reference tells which is right. An item for the start goes first, and names no next event (ITEM-18).
             self.due(None)
             self.two_events(first)
             return
-        same = first["seq"] > ahead[0]["seq"] or self.named(first) == self.named(ahead[0])
+        same = first["seq"] > ahead[0]["seq"] or first["offset"] in (None, ahead[0]["offset"])
         need(same, "the model has no rule for a probable match at a start at a number")
         if self.held[0] < ahead[0]["seq"]:
             # Otherwise the reader doesn't open the hub here, and has only heard the number (decision 0164, point 4).
@@ -833,12 +873,22 @@ class Model:
         self.first, self.other = self.start, self.named(other)
         self.end("position-mismatch")
 
+    def ends_with_the_files_fault(self, event):
+        """Whether the read ends here, since a field of this event of the files cannot be used. It is the first one that fits
+        the start, or can be that. The hub is not asked (decision 0182)."""
+        fault = event and fault_in_the_files(event)
+        if fault:
+            self.gap = None
+            self.end(fault)
+        return bool(fault)
+
     def files_begin(self, event):
         """Whether a start at the earliest event of both begins with this one, the first of the files (ITEM-19)."""
         kind, first = self.found(self.held[0])
         need(first["seq"] is not None, "the model has no rule for a first event of the hub without a number")
         # Behind the files' first event, no field but the number matters: the reader never has to give the hub's one here.
-        sound = kind in ("event", "unreadable") or first["seq"] > event["seq"]
+        # With the same number, only another time speaks against the files' one (decision 0182).
+        sound = kind in ("event", "unreadable") or first["seq"] >= event["seq"]
         need(sound, "the model has no rule for a first event of the hub with such a fault")
         if first["seq"] > event["seq"]:
             self.seen = [first]
@@ -848,7 +898,7 @@ class Model:
             need(len(self.files) == 1, "the model has no rule for the way back to the files")
             self.seen = [event]
             return False
-        if first["enqueued"] == event["enqueued"]:
+        if first["enqueued"] in (None, event["enqueued"]):
             return True
         # Two events under one number, and no reference to tell which is right (ITEM-18, "A mismatch").
         self.gap_item("position-mismatch", None, None)
@@ -863,6 +913,7 @@ class Model:
         live_first = self.case["read"] == "live-first"
         self.goes_on_in_the_files()
         begins = {blob[0]["seq"] for blob in self.blobs.values() if blob}
+        need(not any(map(fault_in_the_files, ahead)), "the model has no rule for a damaged event behind the first one")
         for event in ahead:
             texts = {key: {"string": value} for key, value in event["properties"].items()}
             is_step = behind and event["seq"] in begins and event["seq"] > behind["seq"] + 1
@@ -1276,10 +1327,11 @@ def check_events(events):
     need(isinstance(events, list), "events are a list")
     for event in events:
         need(
-            isinstance(event, dict) and [key for key in event if key != "message"] == EVENT_KEYS,
+            isinstance(event, dict) and [key for key in event if key not in ("message", "in_files")] == EVENT_KEYS,
             f"an event has the keys {EVENT_KEYS}, in this order",
         )
         check_message(event)
+        need("in_files" not in event or event["in_files"] in LACKS, "in_files is one that the README names")
         need(is_long(event["seq"]) and event["seq"] >= 0, "seq is a number from 0 on")
         moment(event["enqueued"])
         need(isinstance(event["offset"], str) and event["offset"], "an offset is a text that is not empty")
@@ -1363,6 +1415,8 @@ def check_case(case, rules, events, files):
         need(len(step) == 1 or max(step.values()) <= come, "a step says nothing of an event that has not come")
     given = {seq for blocks in files.values() for block in blocks for seq in block}
     need(given <= set(events), "a file holds events of the case")
+    lacking = {seq for seq, event in events.items() if "in_files" in event}
+    need(lacking <= given, "an event that lacks something in the files is in a file")
     plain = all(set(events[seq].get("message", {})) <= {"damage"} for seq in given)
     need(plain, "an event of a file has no values that a file cannot show")
 
@@ -1373,6 +1427,7 @@ def make(folder, rules):
     need(isinstance(source, dict) and set(source) - {"other_events"} == {"events", "files"}, "events.json has its keys")
     events, others = check_events(source["events"]), check_events(source.get("other_events", []))
     need(set(others) <= set(events), "another event has the number of an event of the case")
+    need(not any("in_files" in event for event in others.values()), "another event is in no file")
     files = source["files"]
     need(all(re.fullmatch(r"blobs/[a-z0-9-]+\.avro", name) for name in files), "a file is blobs/<name>.avro")
     check_case(case, rules, events, files)

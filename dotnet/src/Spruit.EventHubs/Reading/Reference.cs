@@ -4,7 +4,7 @@ namespace Spruit.EventHubs.Reading;
 
 /// <summary>An event with the three fields that are compared (ITEM-18).</summary>
 /// <param name="Position">Its sequence number and enqueued time.</param>
-/// <param name="Offset">Its offset, which is compared for equality only.</param>
+/// <param name="Offset">Its offset, which is compared for equality only. Empty if it can't be used: a mismatch can be found without it at a start (decision 0182).</param>
 internal sealed record Reference(EventPosition Position, string Offset)
 {
     /// <summary>Without the offset: in a file, it can be any text.</summary>

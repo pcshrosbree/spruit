@@ -14,6 +14,9 @@ internal sealed class TimeStart(DateTimeOffset time)
     /// <summary>The event with the highest number among those before the time.</summary>
     private Reference? _before;
 
+    /// <summary>The files' last event before the time, as long as the hub has neither named nor given it. Null otherwise.</summary>
+    private Reference? _onlyInFiles;
+
     /// <summary>
     /// The place as long as there is no such event: the oldest number of the hub's first answer, or 0 if that said that the partition never had an event. Null before that. It is 0 from the beginning if the numbers of the
     /// files go back right at their first event of the read: then nothing that is known says where the numbers in front of that one begin.
@@ -54,7 +57,7 @@ internal sealed class TimeStart(DateTimeOffset time)
     public void Join(Reference? before, long? first)
     {
         bool goesBack = before?.Position.SequenceNumber >= first;
-        _before = goesBack ? null : before;
+        _before = _onlyInFiles = goesBack ? null : before;
         _first = goesBack ? 0 : null;
         _inFiles = first;
     }
@@ -117,11 +120,15 @@ internal sealed class TimeStart(DateTimeOffset time)
     /// </summary>
     public void Show(Reference found)
     {
+        NoteInHub(found);
         if (found.Position.SequenceNumber > Known?.Position.SequenceNumber)
         {
             Known = found;
         }
     }
+
+    /// <summary>Whether this event is known from the files alone.</summary>
+    public bool IsOnlyInFiles(Reference known) => known == _onlyInFiles;
 
     /// <summary>The hub is about to be opened.</summary>
     /// <param name="oldest">The greatest number that its answers have named as the oldest.</param>
@@ -148,8 +155,17 @@ internal sealed class TimeStart(DateTimeOffset time)
         return canHaveGoneBack ? null : _before;
     }
 
+    private void NoteInHub(Reference one)
+    {
+        if (SilenceSteps.IsSame(one.Position, _onlyInFiles?.Position))
+        {
+            _onlyInFiles = null;
+        }
+    }
+
     private void Meet(Reference one)
     {
+        NoteInHub(one);
         if (!(one.Position.SequenceNumber <= Known?.Position.SequenceNumber))
         {
             Known = one;

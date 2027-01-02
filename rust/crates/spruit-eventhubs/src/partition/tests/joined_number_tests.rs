@@ -1008,7 +1008,7 @@ async fn another_event_without_a_usable_offset_ends_the_read() {
             3,
             "start-unavailable[-..-] position-mismatch[-..-] two-events-one-offset",
         ),
-        (2, "hubs-event"),
+        (2, "position-mismatch[-..-] two-events-one-offset"),
     ] {
         let mut stage = Stage::new(3, &[&[5, 6]], [5, 6]);
         stage.hub.holds_another(5, another_without_an_offset(5));

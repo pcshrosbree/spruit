@@ -281,7 +281,7 @@ public sealed class FirstFailureTests
     [InlineData("no number", 3, 2)]
     [InlineData("5 twice", 6, 2)]
     [InlineData("another event 5", 6, 2)]
-    [InlineData("a 5 that nobody can tell", 6, 2)]
+    [InlineData("another event 5 without an offset", 6, 2)]
     [InlineData("4 without a time", 3, 2)]
     [InlineData("4 without an offset", 3, 2)]
     [InlineData("4", 3, 3)]
@@ -296,7 +296,7 @@ public sealed class FirstFailureTests
             "no number" => [Message(3, WithoutNumber)],
             "5 twice" => [Message(5), Message(5)],
             "another event 5" => [Message(5, AnHourLater)],
-            "a 5 that nobody can tell" => [Message(5, AnHourLater + (Action<byte[][]>)WithoutOffset)],
+            "another event 5 without an offset" => [Message(5, AnHourLater + (Action<byte[][]>)WithoutOffset)],
             "4 without a time" => [Message(4, WithoutTime)],
             "4 without an offset" => [Message(4, WithoutOffset)],
             _ => [Message(4)],
@@ -309,7 +309,7 @@ public sealed class FirstFailureTests
         Task<PartitionItem> reading = ReadAsync(reader);
         await FallSilentAsync();
 
-        if (what is "another event 5")
+        if (what.StartsWith("another event 5", StringComparison.Ordinal))
         {
             await ShouldReportAsync(
                 reader,

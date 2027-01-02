@@ -1,0 +1,16 @@
+{
+  "about": "The first event of the files at that time or later is 4, and its offset can't be used there. The hub holds 3, which is at that time or later too. The read ends with the error for event 4.",
+  "rules": ["ITEM-18", "ITEM-19", "ITEM-22"],
+  "wrong_reader": [
+    "Begins in the hub with event 3",
+    "Passes over event 4, and begins with 5"
+  ],
+  "read": "files-first",
+  "include_offset": false,
+  "start": {"at_time": "2026-12-17T09:00:02.500Z"},
+  "first_checkpoint": {"at_time": "2026-12-17T09:00:02.500Z"},
+  "files": ["blobs/1.avro"],
+  "hub": {"holds": [1, 5], "last_given": 5},
+  "steps": [],
+  "lines_at_rest": []
+}
