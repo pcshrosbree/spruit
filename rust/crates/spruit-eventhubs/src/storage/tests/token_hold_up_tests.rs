@@ -238,13 +238,14 @@ fn a_request_goes_on_while_the_strategy_blocks_the_thread_that_woke_it() {
     assert_eq!(got, Some(NO_TOKEN));
 }
 
-/// It blocks when it is asked about the second try, after one request has heard that its time is up.
+/// It opens the gate and blocks when it is asked about the second try. By then, one request has been sent the answer that its time is up.
 #[derive(Debug)]
-struct BlocksInWaitBefore(Blocks);
+struct BlocksInWaitBefore(Blocks, Arc<Gate>);
 
 impl RetryStrategy for BlocksInWaitBefore {
     fn wait_before(&self, next: &RetryContext) -> Option<Duration> {
         if next.failed_tries > 0 {
+            self.1.opens();
             self.0.blocks();
         }
         Some(Duration::ZERO)
@@ -256,7 +257,7 @@ impl RetryStrategy for BlocksInWaitBefore {
 fn one_whose_time_is_up_goes_on_while_the_strategy_blocks() {
     let runtime = two_threads();
     let (blocks, lets_go) = Blocks::new();
-    let gates = Arc::default();
+    let (gates, waits, is_blocked) = (Arc::default(), Arc::default(), Arc::default());
     let ways = [
         Way::Gives("old", 0),
         Way::Gives("old", 0),
@@ -264,19 +265,31 @@ fn one_whose_time_is_up_goes_on_while_the_strategy_blocks() {
         Way::Gives("new", 3_600),
     ];
     let credential = Scripted::doing(&ways);
-    let keeper = keeper_asking(&credential, Arc::new(BlocksInWaitBefore(blocks)));
+    let strategy = BlocksInWaitBefore(blocks, Arc::clone(&is_blocked));
+    let keeper = keeper_asking(&credential, Arc::new(strategy));
     // The hub has had a token then, so a failed try is followed by another.
     asked_in(&runtime, &keeper).unwrap().unwrap();
-    let asks = [1, 600].map(|seconds| {
+    let long = runtime.spawn({
         let keeper = Arc::clone(&keeper);
-        runtime.spawn(async move { ask(&keeper, seconds).await })
+        async move { ask(&keeper, 600).await }
     });
-    let [short, long] = asks;
     runtime.block_on(gates[0].is_open());
-    // The first one's time is up by the next look at the limits, and that comes with the failure.
+    let short = runtime.spawn({
+        let (keeper, waits) = (Arc::clone(&keeper), Arc::clone(&waits));
+        async move {
+            let mut asks = pin!(ask(&keeper, 1));
+            // It waits for the same fetch now, and its second has begun.
+            assert!(is_waiting(asks.as_mut()));
+            Gate::opens(&waits);
+            asks.await
+        }
+    });
+    runtime.block_on(waits.is_open());
+    // So its time is up when the run looks at the limits, before it asks about the second try.
     runtime.block_on(async { time::sleep(SECOND).await });
     gates[1].opens();
     let short = runtime.block_on(async { time::timeout(LONG_ENOUGH, short).await });
+    runtime.block_on(is_blocked.is_open());
     lets_go.send(()).unwrap();
     assert_eq!(short.unwrap().unwrap(), Err(EndReason::TimeIsUp));
     let long = runtime.block_on(long).unwrap();
