@@ -28,6 +28,22 @@ internal enum OffsetAnswer
     NotAsked,
 }
 
+/// <summary>Which of several failures the program hears of: the lowest (decision 0200, point 1).</summary>
+internal enum FailureRank
+{
+    /// <summary>It shows that the partition may have another history. A later read may never meet that again.</summary>
+    Sign,
+
+    /// <summary>The program's own strategy has thrown.</summary>
+    Strategy,
+
+    /// <summary>There was not enough memory.</summary>
+    NoMemory,
+
+    /// <summary>All else.</summary>
+    Other,
+}
+
 /// <summary>
 /// Why a live read ended. It has one of the reasons, in Spruit's own values. The only texts of the hub's are the offsets in <see cref="Mismatch"/> and
 /// <see cref="PlaceLost"/>: whoever puts one into a message cuts and escapes it. <see cref="Tries"/> can hold an exception of the program's own strategy.
@@ -73,6 +89,24 @@ internal sealed record LiveFailure
 
     /// <summary>The number of the last event that the read has given, or null if there is none.</summary>
     public long? LastSequenceNumber { get; init; }
+
+    /// <summary>
+    /// Its place among several. <see cref="Mismatch"/> is no sign here: the gap item in front of it says that already, and this error adds nothing. Nor is
+    /// <see cref="PlaceLost"/> one if the hub has given another event in that place (decision 0200, point 2). What the strategy has thrown counts as a lack of memory if it holds
+    /// one (decision 0130, point 13).
+    /// </summary>
+    public FailureRank Rank =>
+        PlaceLost is { Found: null } || IsRefusedPlace || Error?.Fault is LiveFault.SequenceNumberNotRising
+            ? FailureRank.Sign
+        : Tries is { Reason: RequestEndReason.StrategyThrew, Exception: var thrown }
+            ? thrown is not null && LackOfMemory.IsIn(thrown) ? FailureRank.NoMemory
+                : FailureRank.Strategy
+        : Question is QuestionFailure.NoMemory ? FailureRank.NoMemory
+        : FailureRank.Other;
+
+    /// <summary>The hub has refused the place at which a read was to begin, and the strategy has nothing to do with it. An offset that it refuses is no sign: a new read from there meets the same answer.</summary>
+    private bool IsRefusedPlace =>
+        Ending?.Kind is HubEndingKind.PlaceRefused && Tries is null && OffsetNotFound is null;
 
     public static LiveFailure Of(HubEnding ending) => new() { Ending = ending };
 

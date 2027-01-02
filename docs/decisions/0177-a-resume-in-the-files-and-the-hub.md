@@ -2,7 +2,7 @@
 
 > *A read goes on from a checkpoint and uses both Capture's files and the hub. This record settles three moments that were open: how the reader searches the files for the checkpoint's event, what it does if neither source has anything to say, and what follows if the hub first confirms that event and then loses it. A quiet partition waits, and does not end with an error.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part,** for this kind of read as 0097 does for one of files only: [0070](0070-a-file-that-cannot-be-read-ends-the-read.md) (point 10, that a later file with the checkpoint's number or a lower one is enough to rule out the earlier files)

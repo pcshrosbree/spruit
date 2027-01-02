@@ -90,7 +90,7 @@ internal readonly record struct CheckpointDecision<TError>(
 
 /// <summary>How the search for a checkpoint's event has ended, for a read that also asks the hub (decision 0177).</summary>
 /// <param name="Step">The end.</param>
-/// <param name="File">The file with the checkpoint's event, if the search has found that.</param>
+/// <param name="File">The file with the event at which the search has ended: the checkpoint's, a later one, or one that doesn't fit it. Without such an event, it says nothing.</param>
 /// <param name="Next">The first event with a greater number, whether it can be used or not. Null if there is none.</param>
 /// <param name="IsPastUnreadable">A file that can hold the checkpoint's event can't be read, and nothing else is wrong.</param>
 [StructLayout(LayoutKind.Auto)]
@@ -656,7 +656,7 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
         }
         if (EndsAnyway(found) is { } end)
         {
-            return end;
+            return end.Step is CheckpointStep.Mismatch ? end with { File = file } : end;
         }
         if (found.Stop is Stop.Next)
         {
@@ -702,6 +702,10 @@ internal sealed class CheckpointSearch<TError>(int files, Start.Resume resume)
 
     private static CheckpointDecision<TError> Needs(int file, CheckpointAsk ask) =>
         new(CheckpointStep.AskForFile, file) { Ask = ask };
+
+    /// <summary>Whether an event was met in this file that can't be used.</summary>
+    public bool HasMetUnusable(int file) =>
+        DetailsOf(file) is { Unusable: not null } or { Fault.Kind: FailureKind.CannotBeUsed };
 
     private bool Has(int file, Facts fact) => (_facts[file] & fact) is not Facts.Unknown;
 

@@ -21,6 +21,7 @@ use crate::live::silence::{LastEvent, Newest, newest_of};
 use crate::live::steps::{Arrival, LiveStart, Then};
 use crate::partition::first_checkpoint::FirstCheckpoint;
 use crate::partition::resume::Reference;
+use crate::partition::which_error::first_of;
 use crate::partition::{Gap, GapReason, Item};
 use crate::question::PartitionRange;
 
@@ -187,11 +188,9 @@ where
             Err(why) => Some(NotUseful::Failed(why)),
         };
         if let Some(why) = why {
-            // If a question of a silence has failed before this one, the read ends with that.
-            return match self.failed_question.take() {
-                Some(first) => self.is_not_told(first, None),
-                None => self.does_not_start(number.wanted(), Some(first_found), why),
-            };
+            let gap = number.known_gap(first_found, first.next_found);
+            self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
+            return self.does_not_start(number.wanted(), Some(first_found), why);
         }
         let gap = number.gap(first_found, first.next_found);
         // Without a place, its error ends the read.
@@ -205,6 +204,16 @@ where
         }
     }
 
+    /// The read ends at its first event. What earlier answers show to be missing in front of that one is settled, and a new read may not learn of it (decision 0200, point 5).
+    pub(super) fn known_to_be_missing(&self) -> Option<Gap> {
+        let start = self.number.as_ref()?;
+        let (number, place) = match (&self.first_event, self.ends_at) {
+            (Some(first), _) => (first.number, first.next_found),
+            (None, at) => (at?.number?, at?.position),
+        };
+        start.known_gap(number, place)
+    }
+
     /// From here on, the usual rules hold. An answer that a look has refuted counts for nothing there either (decision 0191, point 4).
     fn start_is_over(&mut self, number: &HubStart, first: EventPosition) {
         let heard = self.jumps.heard();
@@ -212,9 +221,9 @@ where
         self.steps.are_passed_over(number.passed_over_behind(first));
     }
 
-    /// The hub hasn't said what the start needs. Nothing comes out.
+    /// The hub hasn't said what the start needs. No event comes out.
     fn does_not_start(&mut self, requested: Wanted, first_found: Option<i64>, why: NotUseful) {
-        self.fails(match why {
+        let error = match why {
             NotUseful::Failed(NoRange::StrategyPanicked(panic)) => {
                 LiveReadError::StrategyPanicked(panic)
             }
@@ -225,7 +234,8 @@ where
                     why,
                 }
             }
-        });
+        };
+        self.fails_behind(error, None);
     }
 
     /// The time or the offset of an event can't be used, before the first one has come out.
@@ -257,25 +267,24 @@ where
                 });
             }
             Some(Unusable::NotRising) => {
-                self.has_answered()?;
-                return Err(LiveReadError::Message(LiveError::Event {
+                let error = LiveReadError::Message(LiveError::Event {
                     fault: LiveFault::SequenceNumberNotRising,
                     sequence_number: Some(number),
                     enqueued_time,
-                }));
+                });
+                return Err(first_of(error, self.has_answered().err()));
             }
             Some(Unusable::AnotherHistory {
                 known: expected,
                 found,
             }) => {
-                self.has_answered()?;
+                let error = Box::new(HubMismatchWithoutOffset { expected, found }).into();
                 self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
-                return Err(Box::new(HubMismatchWithoutOffset { expected, found }).into());
+                return Err(first_of(error, self.has_answered().err()));
             }
             Some(Unusable::Ends(gap)) => {
-                self.has_answered()?;
                 self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
-                return Err(error.into());
+                return Err(first_of(error.into(), self.has_answered().err()));
             }
             None => {
                 self.has_answered()?;
@@ -332,11 +341,11 @@ where
                 if let Some(number) = self.number.take() {
                     self.start_is_over(&number, arrival.position);
                 }
-                if gap.is_some() {
-                    // The strategy hears of the event before anything comes out.
+                if let Some(gap) = gap {
+                    self.ready.push_back(Ok(Item::Gap(gap)));
+                    // The strategy hears of the event before the program does.
                     self.has_answered()?;
                 }
-                self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
                 Ok(true)
             }
             // It waits, since the start isn't over yet.
@@ -346,13 +355,13 @@ where
                 Ok(false)
             }
             Comes::AnotherHistory(before) => {
-                self.has_answered()?;
+                let error = why_it_ends(Then::Mismatch(before), arrival);
                 self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
-                Err(why_it_ends(Then::Mismatch(before), arrival))
+                Err(first_of(error, self.has_answered().err()))
             }
             Comes::NotRising => {
-                self.has_answered()?;
-                Err(why_it_ends(Then::NotRising, arrival))
+                let error = why_it_ends(Then::NotRising, arrival);
+                Err(first_of(error, self.has_answered().err()))
             }
         }
     }
@@ -385,11 +394,8 @@ where
         self.shows_another_history(Box::new(HubMismatch { expected, found }).into());
     }
 
-    /// The hub's answer ends the read. If the strategy panics as it hears of that, nothing else comes out (decision 0110, point 16).
+    /// The hub's answer ends the read, behind its item. If the strategy panics as it hears of that, its panic takes the place of the error.
     fn shows_another_history(&mut self, error: LiveReadError) {
-        if let Err(panic) = self.tries.has_answered() {
-            return self.fails(LiveReadError::StrategyPanicked(panic));
-        }
         self.ready.push_back(Ok(Item::Gap(ANOTHER_HISTORY)));
         self.fails(error);
     }

@@ -2,7 +2,7 @@
 
 > *A read uses the files and the hub, and looks for its first event in both. The hub's one has a lower number than the files' one, but is more than ten seconds later. Then the two count as holding different histories, as when a hub was deleted and made again. The read gives a gap item and ends with an error, so that no event of the files is passed over without a sign.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:** [0054](0054-a-chosen-switch-needs-the-position-in-both-sources.md) (point 7) and [0055](0055-where-a-read-can-start.md) (point 1): that `Earliest`, a time and a sequence number always begin with the lowest number that fits and that either source holds; [0057](0057-where-a-live-read-goes-on-after-it-has-lost-its-place.md) (point 9): that a resume always goes on with the earliest later event if neither source holds the checkpoint's event; and [0164](0164-a-start-at-a-number-in-the-files-and-the-hub.md) (point 5) and [0165](0165-events-that-are-gone-at-a-start-at-a-time.md) (point 3): that an event of the hub with a lower number than the files' first one always is the first one, with the question and the gap item that can come before it

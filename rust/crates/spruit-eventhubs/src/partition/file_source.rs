@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
+use super::which_error::{Rank, Ranked, first_of};
 use crate::names::partition_names::FileOrder;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -33,6 +34,26 @@ pub(crate) enum NoMoreBytes {
     Unavailable(Unavailable),
     /// The request has failed for good, or none could be made. Somebody has to act, or another read can help.
     Failed(NotFetched),
+}
+
+impl NoMoreBytes {
+    /// The failure of the request, if it goes before an error of this rank (decision 0200).
+    pub(super) fn goes_before(this: &mut Option<Self>, other: Rank) -> Option<NotFetched> {
+        let goes_first = |this: &mut Self| matches!(this, Self::Failed(why) if why.rank() < other);
+        match this.take_if(goes_first)? {
+            Self::Failed(why) => Some(why),
+            Self::Unavailable(_) => None,
+        }
+    }
+
+    /// For a read that ends with an error: of this and an earlier failure that waits, the one that goes first.
+    pub(super) fn or_what_waits(this: Option<Self>, waits: Option<NotFetched>) -> Option<Self> {
+        match (this, waits) {
+            (Some(Self::Failed(why)), waits) => Some(Self::Failed(first_of(why, waits))),
+            (_, Some(waits)) => Some(Self::Failed(waits)),
+            (this, None) => this,
+        }
+    }
 }
 
 /// The files of one partition, whenever they are asked for. Storage is one, and the tests of the joined read have another.

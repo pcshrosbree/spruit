@@ -145,7 +145,9 @@ where
             Looked::AfterAPart => self.searches(files, Aim::Offset { word, other }),
             Looked::Ends => self.ends_in(files),
             Looked::Found(Ok((event, side))) => {
-                if let Err(error) = self.finds_the_event(&event, side) {
+                if self.finds_the_event(&event, side).is_err() {
+                    self.phase = Phase::InTheFiles(files);
+                    let error = self.lacks_memory();
                     return self.fails(error);
                 }
                 self.begins_behind(event.position, side);

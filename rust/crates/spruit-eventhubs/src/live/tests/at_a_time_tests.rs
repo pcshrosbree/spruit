@@ -22,6 +22,7 @@ use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_start::SoughtHubStart;
 use crate::live::live_read::LiveReadError;
+use crate::partition::{GapReason, Item};
 
 const NO_OFFSET: &str = "a message has no usable offset";
 const NO_TIME: &str = "a message has no usable enqueued time";
@@ -215,12 +216,17 @@ async fn an_item_that_needs_no_question_comes_before_the_first_event() {
     }
 }
 
-/// The strategy hears that the hub works before anything comes out.
+/// The strategy hears that the hub works, and panics. The item is due all the same, and the event isn't.
 #[tokio::test(start_paused = true)]
-async fn if_the_strategy_panics_as_it_hears_of_the_first_event_no_item_comes() {
+async fn if_the_strategy_panics_as_it_hears_of_the_first_event_only_the_item_comes() {
     for first in [message(9), without_an_offset(9)] {
         let mut stage = at_the_place_with_a_loss(first).await;
         stage.strategy.panics_in(Call::Ended);
+        let item = call(&mut stage.read);
+        assert!(
+            matches!(&item, Some(Some(Ok(Item::Gap(gap)))) if matches!(gap.reason, GapReason::StartUnavailable { .. })),
+            "{item:?}"
+        );
         assert!(matches!(
             call(&mut stage.read),
             Some(Some(Err(LiveReadError::StrategyPanicked(_))))

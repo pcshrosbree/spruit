@@ -2,7 +2,7 @@
 
 > *A live read that hears nothing for a while can be on a quiet partition. Or the link has stalled, or the hub has removed events that the program never got. So after the silence time, the reader asks the hub for its newest event. If that isn't the last one that the reader had, it opens the hub anew at its place and looks. What comes there says how the read goes on, and if nothing comes, a gap item says that events have gone. The same question keeps a sound read alive when the link breaks on a quiet partition.*
 
-- **Status:** Superseded in part by [0176](0176-the-hub-is-asked-again-at-a-start.md), [0180](0180-what-settles-a-look-at-the-newest-event.md), [0185](0185-the-receiver-of-a-look-is-kept-where-the-read-begins.md), [0187](0187-before-a-switch-after-a-stall-calls-events-lost.md) and [0191](0191-more-events-are-remembered.md)
+- **Status:** Superseded in part by [0176](0176-the-hub-is-asked-again-at-a-start.md), [0180](0180-what-settles-a-look-at-the-newest-event.md), [0185](0185-the-receiver-of-a-look-is-kept-where-the-read-begins.md), [0187](0187-before-a-switch-after-a-stall-calls-events-lost.md), [0191](0191-more-events-are-remembered.md) and [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-30
 - **Deciders:** Peter Shrosbree, by delegation
 - **Settles:** the open points of [0063](0063-a-hub-without-capture.md) and [0067](0067-the-readers-set-times.md) on a silent link: whether the reader looks for a stall on a hub without Capture, and whether the hub's newest event alone is a reason to open a new receiver

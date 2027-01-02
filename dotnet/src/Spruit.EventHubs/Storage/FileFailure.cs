@@ -48,18 +48,26 @@ internal sealed record FileFailure(
     /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
     public static void ThrowIfNoFailureOfStorage<T>(RequestResult<StorageAnswer<T>> request, CancellationToken stop)
     {
-        if (request.End is { Reason: RequestEndReason.StrategyThrew, Exception: { } thrown })
+        ThrowIfOfTheProgram(request.End);
+        stop.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>The first two of these, which hold whatever else has come.</summary>
+    /// <param name="end">How a request ended.</param>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    public static void ThrowIfOfTheProgram(in RequestEnd end)
+    {
+        if (end is { Reason: RequestEndReason.StrategyThrew, Exception: { } thrown })
         {
             // It is the program's own.
             ExceptionDispatchInfo.Throw(thrown);
         }
-        if (request.End.Reason is RequestEndReason.LacksMemory)
+        if (end.Reason is RequestEndReason.LacksMemory)
         {
 #pragma warning disable CA2201, MA0012 // As in every other read (decisions 0043 and 0074). The runtime's own has ended the try, which hands on values alone.
             throw new OutOfMemoryException();
 #pragma warning restore CA2201, MA0012
         }
-        stop.ThrowIfCancellationRequested();
     }
 
     /// <summary>Says why a request for a part, or the question what an entry is, has failed for good.</summary>

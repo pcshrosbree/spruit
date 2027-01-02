@@ -29,6 +29,7 @@ use super::known_events::{KnownEvent, KnownEvents};
 use super::resume::{Reference, Resume};
 use super::search::{LastInTheFiles, Start};
 use super::stored_files::StoredFiles;
+use super::which_error::{Rank, Ranked, first_of};
 use super::{Gap, GapReason, Item};
 use crate::event::EventHubsEvent;
 use crate::event::batch::EventBatch;
@@ -52,7 +53,7 @@ use at_a_number::{
 };
 use at_a_stall::are_there_beside;
 use at_the_end::{LaterFiles, Listing, NewFiles, Waiting};
-use from_a_checkpoint::{AskedForTheNewest, Checkpoint};
+use from_a_checkpoint::{AskedForTheNewest, Checkpoint, are_of_two_histories};
 use in_a_search::Aim;
 
 /// Where an item's events come from (ITEM-4).
@@ -173,6 +174,35 @@ pub(crate) enum JoinedReadError {
         files: FilesError,
         hub: HubsWord,
     },
+}
+
+impl JoinedReadError {
+    /// The same error, behind this last event that the program has had. Files know only of what they have given out, and some of that can have stayed away.
+    fn after(self, last_sequence_number: Option<i64>) -> Self {
+        if let Self::Files(error) = self {
+            error.after(last_sequence_number).into()
+        } else {
+            self
+        }
+    }
+}
+
+impl Ranked for JoinedReadError {
+    fn rank(&self) -> Rank {
+        match self {
+            Self::Files(error) => error.rank(),
+            Self::Hub(error) => error.rank(),
+            Self::Storage(error) => error.rank(),
+            // The last five come behind a gap item, or say that nobody has the event.
+            Self::NoAnswer { .. }
+            | Self::PastUnreadable
+            | Self::TwoEvents { .. }
+            | Self::TwoEventsOneWithoutOffset { .. }
+            | Self::HubBehindTheFiles { .. }
+            | Self::TwoHistories { .. }
+            | Self::OffsetNotFound { .. } => Rank::Other,
+        }
+    }
 }
 
 /// How long the read waits, by the set times of decision 0067 and the time between two listings.
@@ -326,6 +356,9 @@ pub(crate) struct JoinedRead<P: HubPartition> {
     last_sequence_number: Option<i64>,
     first_checkpoint: FirstCheckpoint,
     ready: VecDeque<Result<JoinedItem, JoinedReadError>>,
+    /// A test sets it, since it can't use up the memory: there is none for the copy of the files' last event.
+    #[cfg(test)]
+    pub(crate) has_no_memory_for_the_last_event: bool,
 }
 
 impl<P: HubPartition> fmt::Debug for JoinedRead<P> {
@@ -561,6 +594,8 @@ where
             last_sequence_number: None,
             first_checkpoint: FirstCheckpoint::of(Start::Earliest),
             ready: VecDeque::new(),
+            #[cfg(test)]
+            has_no_memory_for_the_last_event: false,
         }
     }
 
@@ -575,15 +610,31 @@ where
         if let Some(Ok(item)) = &next
             && self.first_checkpoint.sees(item.events()).is_err()
         {
-            let mut ended = self.ready.drain(..).find_map(Result::err);
-            if let Phase::InTheHub(hub) = &mut self.phase {
-                ended = ended.or_else(|| hub.take_what_has_ended_it().map(Into::into));
-            }
+            let ready = self.ready.drain(..).find_map(Result::err);
+            // It can have been made ready with this event, which the program never gets.
+            let error = first_of(self.lacks_memory(), ready).after(None);
+            self.last_sequence_number = None;
             self.rest = None;
-            self.fails(ended.unwrap_or_else(|| FilesError::from(ReadError::OutOfMemory).into()));
+            self.fails(error);
             return self.ready.pop_front();
         }
         next
+    }
+
+    /// There is no memory for something that the read needs, so it is over. What goes before that comes in its place (decision 0200).
+    fn lacks_memory(&mut self) -> JoinedReadError {
+        let phase = std::mem::replace(&mut self.phase, Phase::Over);
+        let other = if let Phase::InTheFiles(mut files) = phase {
+            let (source, list) = self.later.listed();
+            files.take_what_has_ended_it(source, list).map(Into::into)
+        } else if let Phase::ReadsNewFiles { files, .. } = phase {
+            files.into_what_has_ended_it(&self.later).map(Into::into)
+        } else if let Phase::InTheHub(mut hub) = phase {
+            hub.take_failed_question().map(Into::into)
+        } else {
+            None
+        };
+        first_of(FilesError::from(ReadError::OutOfMemory).into(), other)
     }
 
     /// The step in front of the first item: the checkpoint that stands there (ITEM-19, decision 0197). At a start at the newest event, this asks the hub for that event. At
@@ -858,6 +909,12 @@ where
             return;
         };
         let in_the_files = place_of(&files_first);
+        if let Some(failed) = hub.take_failed_start() {
+            if are_of_two_histories(in_the_files, &failed.at) {
+                self.ready.push_back(Ok(JoinedItem::Gap(ANOTHER_HISTORY)));
+            }
+            return self.fails(failed.error);
+        }
         let Some(hubs_first) = hub.take_first() else {
             // Nothing but an error comes without an event here.
             let error = match hub.take_ready() {
@@ -981,14 +1038,18 @@ where
         let (last, missing) = self.goes_through(&events);
         let noted = last.map_or(Ok(()), |event| {
             self.last_sequence_number = Some(event.sequence_number());
+            #[cfg(test)]
+            if self.has_no_memory_for_the_last_event {
+                return Err(ReadError::OutOfMemory.into());
+            }
             note(&mut self.last_of_the_files, &event)
         });
         let origin = Origin::Files;
         let Some((place, next)) = missing else {
             self.ready
                 .push_back(Ok(JoinedItem::Events { origin, events }));
-            if let Err(error) = noted {
-                self.fails(error);
+            if noted.is_err() {
+                self.lacks_memory_behind_these();
             }
             return;
         };
@@ -1007,10 +1068,16 @@ where
             next_found: Some(next),
         })));
         // The item still comes out (decision 0130, point 16). So do the events in front of it, which are whole.
-        match noted.and(rest.map_err(|_| ReadError::OutOfMemory.into())) {
-            Ok(rest) => self.rest = Some(rest),
-            Err(error) => self.fails(error),
+        match (noted, rest) {
+            (Ok(()), Ok(rest)) => self.rest = Some(rest),
+            (Err(_), _) | (_, Err(_)) => self.lacks_memory_behind_these(),
         }
+    }
+
+    /// The same as [`Self::lacks_memory`], while events of a block are ready to come out. The files don't know of that, and would name an event from before them.
+    fn lacks_memory_behind_these(&mut self) {
+        let error = self.lacks_memory().after(self.last_sequence_number);
+        self.fails(error);
     }
 
     /// The last event up to where the files go past one that the read knows of, and the place and the event behind that.

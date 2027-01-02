@@ -537,16 +537,18 @@ public sealed class JoinedCheckpointTests
         });
     }
 
-    /// <summary>The hub's first event has a lower number than the files' next one, and is later. With more than ten seconds, the two are of two histories.</summary>
+    /// <summary>The hub's first event has a lower number than the files' next one, and is later. With more than ten seconds, the two are of two histories. What is wrong in the file behind its next event isn't needed by then.</summary>
     [Theory]
-    [InlineData(12_000, false)]
-    [InlineData(12_001, true)]
+    [InlineData("8", 12_000, false)]
+    [InlineData("8", 12_001, true)]
+    [InlineData("8 7", 12_001, true)]
     public async Task ReadAsync_TheHubGoesOnBeforeTheFilesAndIsLater_EndsIfThereAreTwoHistories(
+        string file,
         long later,
         bool isOther
     )
     {
-        Stage stage = new(["8"], HubWithout(5, Held(5), Held(6, later)));
+        Stage stage = new([file], HubWithout(5, Held(5), Held(6, later)));
 
         await stage.PlayAsync(Resume(5), async reader =>
         {
@@ -767,18 +769,15 @@ public sealed class JoinedCheckpointTests
 
     /// <summary>Something can be missing in the file that can't be read, and nobody has it: the hub names another newest event, or the checkpoint's one is still due.</summary>
     [Theory]
-    [InlineData(6, 0, false)]
-    [InlineData(4, 0, false)]
-    // Another event under the same number.
-    [InlineData(5, 500, false)]
-    [InlineData(5, 0, true)]
+    [InlineData(6, false)]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
     public async Task ReadAsync_TheLastFileCannotBeReadAndTheHubProvesNothing_EndsWithTheFilesError(
         long newest,
-        long later,
         bool isDue
     )
     {
-        ScriptedQuestion question = Names(newest, later);
+        ScriptedQuestion question = Names(newest);
         Stage stage = new(["3", Unreadable], HubWithout(5, Held(5)), question);
 
         await stage.PlayAsync(Resume(5, isDue), async reader =>
@@ -794,6 +793,51 @@ public sealed class JoinedCheckpointTests
         });
 
         question.Asked.ShouldBe(isDue ? 0 : 1);
+    }
+
+    /// <summary>The hub names another event under the checkpoint's number. So it has another history than the checkpoint, and that goes before the files' error (ITEM-19).</summary>
+    [Fact]
+    public async Task ReadAsync_TheLastFileCannotBeReadAndTheHubNamesAnotherEvent_EndsWithTheMismatch()
+    {
+        ScriptedQuestion question = Names(5, later: 500);
+        Stage stage = new(["3", Unreadable], HubWithout(5, Held(5)), question);
+
+        await stage.PlayAsync(Resume(5), async reader =>
+        {
+            (await WaitInVainAsync(stage, reader, () => stage.Hub.OpenCalls == 1)).ShouldBe(PartitionItem.Gap);
+            reader.Gap.ShouldBe(Missing(GapReason.PositionMismatch, 5, next: null));
+            // Nobody needs the hub any more, also if the program doesn't ask again.
+            stage.Hub.OpenReceivers.ShouldBe(0);
+            (await ShouldFailAsync(reader)).ShouldBe(
+                new PartitionFailure
+                {
+                    Hub = LiveFailure.Of(new Mismatch(Whole(Position(5)), Whole(Position(5, later: 500)))),
+                }
+            );
+        });
+
+        question.Asked.ShouldBe(1);
+    }
+
+    /// <summary>The program's strategy throws over the question for the newest event, or memory runs out for it. The program hears of that, and not of the file (decision 0200, point 1).</summary>
+    [Theory]
+    [InlineData("the strategy throws")]
+    [InlineData("no memory")]
+    public async Task ReadAsync_TheLastFileCannotBeReadAndTheQuestionFails_EndsWithTheQuestion(string what)
+    {
+        RangeReply reply = SilenceTests.EndsTheRead(what);
+        ScriptedQuestion question = new();
+        question.Answer(reply);
+        Stage stage = new(["3", Unreadable], HubWithout(5, Held(5)), question);
+
+        await stage.PlayAsync(Resume(5), async reader =>
+        {
+            (await WaitInVainAsync(stage, reader, () => stage.Hub.OpenCalls == 1)).ShouldBe(PartitionItem.Failed);
+            (await ShouldFailAsync(reader)).ShouldBe(new PartitionFailure { Hub = LiveFailure.Of(reply) });
+            stage.Hub.OpenReceivers.ShouldBe(0);
+        });
+
+        question.Asked.ShouldBe(1);
     }
 
     /// <summary>The hub or the files have a later event, but not the next one. So the checkpoint's newest event proves nothing, and the hub isn't asked for it.</summary>

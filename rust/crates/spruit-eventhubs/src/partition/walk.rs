@@ -14,6 +14,8 @@ use super::listed_read::Behind;
 use super::open_file::Open;
 use super::sought::Sought;
 use super::steps::{Cause, Failure, FilesStep, FilesSteps, Given, NewStart, Span};
+#[cfg(feature = "storage")]
+use super::which_error::{Rank, Ranked};
 use super::{Gap, Item};
 use crate::ReadError;
 #[cfg(feature = "storage")]
@@ -22,7 +24,7 @@ use crate::capture::limits::Limits;
 use crate::capture_file::FileInParts;
 use crate::capture_file::{FileEvents, Stored, unusable};
 use crate::event::batch::{EventBatch, ReadState};
-use crate::event::error::ResolveError;
+use crate::event::error::{EventFault, ResolveError};
 use crate::event::judge::Head;
 use crate::event::position::EventPosition;
 
@@ -44,7 +46,7 @@ pub(crate) struct Walk<'f> {
     is_out: bool,
     /// There was no memory for events that were due. The machine does not hear of it, since it asks for nothing then.
     has_failed_to_fill: bool,
-    /// The number of the last event that the program had before this walk.
+    /// The number of the last event that the program had before those that were made ready last, and before this walk until then.
     had_before: Option<i64>,
 }
 
@@ -159,8 +161,10 @@ impl<'f> Walk<'f> {
                     }
                     Err(error) => {
                         self.has_failed_to_fill = true;
+                        // There is no memory, and a sign of another history goes before that (decision 0200).
+                        let sign = self.take_the_sign(name);
                         self.lets_go();
-                        Next::Fail(error)
+                        Next::Fail(sign.unwrap_or(error))
                     }
                 }
             }
@@ -173,7 +177,8 @@ impl<'f> Walk<'f> {
                 let failure = self.steps.take_failure();
                 failure.map_or(Next::End, |failure| {
                     let name = name(failure.file);
-                    Next::Fail(self.described(failure, &name))
+                    let last = self.given.last_sequence_number().or(self.had_before);
+                    Next::Fail(self.described(failure, &name, last))
                 })
             }
         }
@@ -218,6 +223,27 @@ impl<'f> Walk<'f> {
     #[cfg(feature = "storage")]
     pub(crate) fn has_failed(&self) -> bool {
         self.steps.has_failed()
+    }
+
+    /// The rank of the error that is to come, while the read only looks for the place where a new one can start.
+    #[cfg(feature = "storage")]
+    pub(crate) fn failed_as(&self) -> Option<Rank> {
+        Some(match self.steps.why_it_fails()? {
+            cause if is_a_sign(cause) => Rank::Sign,
+            Cause::File(_, error) => error.rank(),
+            Cause::Event(_) => Rank::Other,
+        })
+    }
+
+    /// The error that is to come, if it shows that the partition may have another history. Nothing comes in front of it any more, and the events that were made ready last stay away
+    /// too: so it doesn't name one of those as the last that the program has had.
+    pub(crate) fn take_the_sign<'n>(
+        &mut self,
+        name: impl FnOnce(usize) -> Cow<'n, str>,
+    ) -> Option<FilesError> {
+        let failure = self.steps.take_what_waits(is_a_sign)?;
+        let name = name(failure.file);
+        Some(self.described(failure, &name, self.had_before))
     }
 
     /// Of a file that is there as a whole.
@@ -308,6 +334,7 @@ impl<'f> Walk<'f> {
     /// Fills in the values of these events and hands them over.
     fn events(&mut self, span: Span) -> Result<Item, FilesError> {
         let mut events = std::mem::replace(&mut self.block, EventBatch::new());
+        self.had_before = self.given.last_sequence_number().or(self.had_before);
         self.given.begin_anew(span.merge_time_before);
         let Err(error) = events.resolve_range(span.first..span.end, &mut self.given) else {
             return Ok(Item::Events(events));
@@ -322,8 +349,7 @@ impl<'f> Walk<'f> {
     }
 
     /// The error as the program gets it (ITEM-22): with the file, the last event that the program has had, and where a new read can start.
-    fn described(&self, failure: Failure<FilesError>, name: &str) -> FilesError {
-        let last = self.given.last_sequence_number().or(self.had_before);
+    fn described(&self, failure: Failure<FilesError>, name: &str, last: Option<i64>) -> FilesError {
         let new_start = failure.new_start.and_then(|new_start| match new_start {
             NewStart::Behind(number) => last.is_none_or(|last| number > last).then_some(number),
             NewStart::BeginsAgain(number) => Some(number),
@@ -334,4 +360,9 @@ impl<'f> Walk<'f> {
         };
         error.described(name, last, new_start)
     }
+}
+
+/// Whether it shows that the partition may have another history (decision 0200, point 2).
+fn is_a_sign(cause: &Cause<FilesError>) -> bool {
+    matches!(cause, Cause::Event(error) if error.fault == EventFault::SequenceNumberNotRising)
 }

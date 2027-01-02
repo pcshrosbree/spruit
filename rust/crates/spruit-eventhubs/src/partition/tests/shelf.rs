@@ -16,6 +16,7 @@ use crate::partition::file_source::{
 use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::new_files::{FileInTheList, FileVersion};
+use crate::retry::run::{RequestError, caught};
 use crate::retry::steps::EndReason;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -95,6 +96,10 @@ pub(crate) enum Break {
     /// It fails for good.
     Fails,
     Changed,
+    /// The program's strategy panics.
+    Panics,
+    /// Memory runs out for it.
+    LacksMemory,
 }
 
 #[derive(Clone)]
@@ -294,6 +299,8 @@ impl Shelf {
             no_more: breaks.map(|(_, _, with)| match with {
                 Break::Fails => NoMoreBytes::Failed(NotFetched::Circle),
                 Break::Changed => NoMoreBytes::Unavailable(Unavailable::Changed),
+                Break::Panics => NoMoreBytes::Failed(a_panic()),
+                Break::LacksMemory => NoMoreBytes::Failed(no_memory()),
             }),
         }
     }
@@ -345,6 +352,15 @@ impl Shelf {
         }
         Ok(self)
     }
+}
+
+pub(super) fn a_panic() -> NotFetched {
+    let panic = caught(|| std::panic::resume_unwind(Box::new(1))).unwrap_err();
+    NotFetched::Request(RequestError::StrategyPanicked(panic))
+}
+
+pub(super) fn no_memory() -> NotFetched {
+    NotFetched::NoMemory(Vec::<u8>::new().try_reserve(usize::MAX).unwrap_err())
 }
 
 impl FileSource for Shelf {

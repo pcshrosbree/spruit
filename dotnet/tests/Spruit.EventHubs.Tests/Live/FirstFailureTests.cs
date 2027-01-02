@@ -1,3 +1,4 @@
+using System.Reflection;
 using Shouldly;
 using Spruit.EventHubs.Events;
 using Spruit.EventHubs.Live;
@@ -65,9 +66,9 @@ public sealed class FirstFailureTests
         }
     }
 
-    private HubReader Reader(Start start) =>
+    private HubReader Reader(Start start, NotedStrategy? strategy = null) =>
         new(
-            new HubAccess(_hub, _strategy, Limit: null, new StorageMemory(), _clock, _question)
+            new HubAccess(_hub, strategy ?? _strategy, Limit: null, new StorageMemory(), _clock, _question)
             {
                 Silence = new SilenceTime(s_silence, static () => 0),
             },
@@ -134,6 +135,15 @@ public sealed class FirstFailureTests
         (failure.Question, failure.Tries, failure.Error).ShouldBe((reply.Failure, reply.Token, null));
     }
 
+    /// <summary>The next item is the error for a number that doesn't rise, although something else has failed too (decision 0200).</summary>
+    private async Task ShouldEndWithTheSignAsync(HubReader reader, Task<PartitionItem> reading)
+    {
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+        (failure.Error?.Fault, failure.Question, failure.Tries).ShouldBe(
+            (LiveFault.SequenceNumberNotRising, null, null)
+        );
+    }
+
     private async Task PassAsync(TimeSpan time)
     {
         await UntilAsync(() => _clock.WaitsFor(TimeSpan.FromTicks(_clock.GetTimestamp()) + time));
@@ -164,8 +174,9 @@ public sealed class FirstFailureTests
     [InlineData("no offset", true, false)]
     [InlineData("a number that doesn't rise", false, false)]
     [InlineData("a number that doesn't rise", true, false)]
+    [InlineData("a number that doesn't rise", false, true)]
     [InlineData("no offset", false, true)]
-    public async Task Read_AnEventEndsTheReadBesideTheQuestion_TheQuestionGoesFirst(
+    public async Task Read_AnEventEndsTheReadBesideTheQuestion_OnlyASignGoesFirst(
         string what,
         bool isBehindAGoodOne,
         bool hasNoMemory
@@ -187,14 +198,21 @@ public sealed class FirstFailureTests
             await ShouldGiveAsync(reader, reading, 5);
             reading = ReadAsync(reader);
         }
-        await ShouldEndWithAsync(reader, reading, reply);
+        if (what is "a number that doesn't rise")
+        {
+            await ShouldEndWithTheSignAsync(reader, reading);
+        }
+        else
+        {
+            await ShouldEndWithAsync(reader, reading, reply);
+        }
 
         (_hub.Openings, _question.Asked).ShouldBe((1, 1));
     }
 
-    /// <summary>Event 5 can't be read, and its number comes once more. The gap item for 5 is due whatever follows.</summary>
+    /// <summary>Event 5 can't be read, and its number comes once more. The gap item for 5 is due whatever follows. That the number doesn't rise goes before the question's failure.</summary>
     [Fact]
-    public async Task Read_TheNumberOfAnUnreadableEventComesAgain_TheQuestionGoesFirst()
+    public async Task Read_TheNumberOfAnUnreadableEventComesAgain_TheSignGoesFirst()
     {
         ReadOnlyMemory<byte> unreadable = (byte[])
             [.. Section(0x72, LongMap(LiveMessages.HubsOwn(5))), .. Message(5).Span];
@@ -207,7 +225,7 @@ public sealed class FirstFailureTests
             reading,
             new Gap(GapReason.EventUnreadable, Position(4), NextFound: null, UnreadableEvent: Position(5))
         );
-        await ShouldEndWithAsync(reader, ReadAsync(reader), s_thrown);
+        await ShouldEndWithTheSignAsync(reader, ReadAsync(reader));
     }
 
     /// <summary>A jump in the numbers stands behind the good event 5, and memory runs out for the question about it.</summary>
@@ -224,6 +242,64 @@ public sealed class FirstFailureTests
 
         _question.Asked.ShouldBe(2);
     }
+
+    /// <summary>The other way round: the first question has lacked memory, and the strategy throws at the one about the jump. That it throws goes first, whatever was before it (decision 0200, point 1).</summary>
+    [Fact]
+    public async Task Read_TheStrategyThrowsAtAJumpBehindALackOfMemory_TheStrategyGoesFirst()
+    {
+        _question.Add(s_noMemory, () => _hub.Give(Message(5), Message(9)));
+        _question.Add(s_thrown);
+        (HubReader reader, Task<PartitionItem> reading) = await BehindFourAsync();
+        await PassAsync(s_silence);
+
+        await ShouldGiveAsync(reader, reading, 5);
+        await ShouldEndWithAsync(reader, ReadAsync(reader), s_thrown);
+
+        _question.Asked.ShouldBe(2);
+    }
+
+    /// <summary>The same if memory runs out before the second question has begun. The strategy's failure goes before that too (decision 0200).</summary>
+    [Fact]
+    public async Task Read_MemoryRunsOutBehindTheQuestionThatFailed_TheQuestionGoesFirst()
+    {
+        _question.Add(s_thrown, () => _hub.Give(Message(5), Message(9)));
+        (HubReader reader, Task<PartitionItem> reading) = await BehindFourAsync();
+        await PassAsync(s_silence);
+        await ShouldGiveAsync(reader, reading, 5);
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+        (_clock.FailsAt, _clock.OnFails) = (_clock.Made + 1, static () => throw new OutOfMemoryException());
+#pragma warning restore CA2201, MA0012
+
+        LiveFailure failure = await ShouldFailAsync(reader, ReadAsync(reader));
+
+        (failure.Question, failure.Tries, failure.LastSequenceNumber).ShouldBe((s_thrown.Failure, s_thrown.Token, 5));
+        _question.Asked.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The question has failed, event 5 has come beside it, and the reader fails as 5 is to come out. The program hears of the question. It hasn't had 5, so the failure doesn't name that one as the last, and a program
+    /// that goes on behind the last one doesn't pass over it.
+    /// </summary>
+    [Fact]
+    public async Task Read_TheEventDoesNotComeOut_IsNotNamedAsTheLastOne()
+    {
+        _question.Add(s_thrown, () => _hub.Give(Message(5)));
+        (HubReader reader, Task<PartitionItem> reading) = await BehindFourAsync();
+        FailsBehindTheNextEvents(reader);
+        await PassAsync(s_silence);
+
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        (failure.Tries, failure.LastSequenceNumber, reader.Events.Count).ShouldBe((s_thrown.Token, 4, 0));
+    }
+
+    /// <summary>The reader's next step behind the events fails. No other way in is known: nothing there needs memory.</summary>
+    internal static void FailsBehindTheNextEvents(object reader) =>
+        reader
+            .GetType()
+            .GetField("_firstCheckpoint", BindingFlags.Instance | BindingFlags.NonPublic)
+            .ShouldNotBeNull()
+            .SetValue(reader, null);
 
     /// <summary>The question is still under way as the event comes. Nobody waits for it, so the event's own error ends the read, whatever the strategy does later.</summary>
     [Fact]
@@ -285,7 +361,7 @@ public sealed class FirstFailureTests
     [InlineData("4 without a time", 3, 2)]
     [InlineData("4 without an offset", 3, 2)]
     [InlineData("4", 3, 3)]
-    public async Task Read_TheFirstEventEndsTheReadBesideTheQuestion_TheQuestionGoesFirst(
+    public async Task Read_TheFirstEventEndsTheReadBesideTheQuestion_OnlyASignGoesFirst(
         string what,
         long from,
         int questions
@@ -318,9 +394,38 @@ public sealed class FirstFailureTests
             );
             reading = ReadAsync(reader);
         }
-        await ShouldEndWithAsync(reader, reading, s_thrown);
+        if (what is "5 twice")
+        {
+            await ShouldEndWithTheSignAsync(reader, reading);
+        }
+        else
+        {
+            await ShouldEndWithAsync(reader, reading, s_thrown);
+        }
 
         (_hub.Openings, _question.Asked).ShouldBe((1, questions));
+    }
+
+    /// <summary>The hub's first answer has named 3, at which the read starts, and its first event is 4. So 3 is gone. That is said, and then the question's failure comes, whatever is wrong with 4 (decision 0200, point 5).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_TheFirstEventEndsTheReadAndANamedOneIsGone_SaysSoFirst(bool hasTime)
+    {
+        _question.Add(Names(1, 3));
+        _question.Add(s_thrown, () => _hub.Give(Message(4, hasTime ? WithoutOffset : WithoutTime)));
+        HubReader reader = Reader(new Start.AtNumber(3));
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await FallSilentAsync();
+
+        await ShouldReportAsync(
+            reader,
+            reading,
+            new Gap(GapReason.StartUnavailable, LastKnown: null, hasTime ? Position(4) : null, Requested: 3)
+        );
+        await ShouldEndWithAsync(reader, ReadAsync(reader), s_thrown);
+
+        _question.Asked.ShouldBe(2);
     }
 
     /// <summary>If the first event is a good one, it comes out with its gap item, and the read ends only then.</summary>
@@ -368,6 +473,69 @@ public sealed class FirstFailureTests
         _strategy.Heard.Last().ShouldBe($"{TryResult.Answered}");
     }
 
+    /// <summary>
+    /// The same, and the question has failed for a lack of memory. The strategy's own failure goes before that. But if the strategy's exception holds a lack of memory too, both are one, and the question was first.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_TheQuestionLacksMemoryAndTheStrategyThrows_ALackInsideCountsAsOne(bool holdsLack)
+    {
+        TimeSpan second = TimeSpan.FromSeconds(1);
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+        NotedStrategy strategy = new()
+        {
+            Mistake = new InvalidOperationException("mine", holdsLack ? new OutOfMemoryException() : null),
+        };
+#pragma warning restore CA2201, MA0012
+        _question.Add(Names(1, 5));
+        _question.Add(s_noMemory, () => _hub.Give(Message(6)));
+        HubReader reader = Reader(new Start.AtNumber(6), strategy);
+        Task<PartitionItem> reading = ReadAsync(reader);
+        await PassAsync(LastingReceiver.RepairedAfter);
+        await UntilAsync(() => _clock.WaitsFor(s_silence));
+        _clock.Advance(s_silence - LastingReceiver.RepairedAfter - second);
+        strategy.ThrowsIn = "Ended";
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+        await PassAsync(second);
+
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        (failure.Question, failure.Tries?.Exception).ShouldBe(
+            holdsLack ? (QuestionFailure.NoMemory, null) : ((QuestionFailure?)null, strategy.Mistake)
+        );
+    }
+
+    /// <summary>What the strategy throws as it hears of a refused place carries the refusal too. It is the strategy's failure all the same: the refusal stands for itself beside it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Rank_TheStrategyThrewAtARefusedPlace_IsTheStrategys(bool isTheRefusalItself)
+    {
+        HubEnding refused = new(HubEndingKind.PlaceRefused, HubStep.OpeningLink);
+
+        LiveFailure failure = isTheRefusalItself
+            ? LiveFailure.Of(refused)
+            : LiveFailure.Of(refused, s_thrown.Token.GetValueOrDefault());
+
+        failure.Rank.ShouldBe(isTheRefusalItself ? FailureRank.Sign : FailureRank.Strategy);
+    }
+
+    /// <summary>At a start at a number, the hub answers the opening with a refusal of the right to read, and the strategy throws as it hears of that. Such a refusal is no sign of another history.</summary>
+    [Fact]
+    public async Task Read_TheStrategyThrowsAtAFinalAnswerBehindAQuestion_EndsWithThat()
+    {
+        _strategy.ThrowsIn = "Ended";
+        _question.Add(Names(1, 5));
+        _hub.Refuses = new HubEnding(HubEndingKind.RightRefused, HubStep.OpeningLink);
+        HubReader reader = Reader(new Start.AtNumber(3));
+
+        LiveFailure failure = await ShouldFailAsync(reader, ReadAsync(reader));
+
+        failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
+    }
+
     /// <summary>The read goes on from a checkpoint at 4. The hub has another event there, or a later one, which is good. Each has its item, and the good one comes out behind it.</summary>
     [Theory]
     [InlineData(true)]
@@ -396,13 +564,13 @@ public sealed class FirstFailureTests
     }
 
     /// <summary>
-    /// After a break, the next receiver brings an event that ends the read, and the strategy throws as it hears that the receiver has worked. Then nothing is said of that event, also not that event 4 has gone.
+    /// After a break, the next receiver brings an event that ends the read, and the strategy throws as it hears that the receiver has worked. Then nothing is said of that event. That event 4 has gone is known by
+    /// then, and comes first (decision 0200, point 5).
     /// </summary>
     [Theory]
-    [InlineData("another event 4")]
     [InlineData("5 without a time")]
     [InlineData("no number")]
-    public async Task Read_TheStrategyThrowsAtTheProofAfterABreak_EndsWithThatAlone(string what)
+    public async Task Read_TheStrategyThrowsAtTheProofAfterABreak_EndsWithThatBehindWhatIsDue(string what)
     {
         (HubReader reader, Task<PartitionItem> reading) = await BehindFourAsync();
         _strategy.ThrowsIn = "Ended";
@@ -411,18 +579,53 @@ public sealed class FirstFailureTests
         _hub.Give(
             what switch
             {
-                "another event 4" => Message(4, AnHourLater),
                 "5 without a time" => Message(5, WithoutTime),
                 _ => Message(5, WithoutNumber),
             }
         );
 
+        if (what is "5 without a time")
+        {
+            await ShouldReportAsync(
+                reader,
+                reading,
+                new Gap(GapReason.LivePositionMissing, Position(4), NextFound: null)
+            );
+            reading = ReadAsync(reader);
+        }
         LiveFailure failure = await ShouldFailAsync(reader, reading);
 
         failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
         (failure.Error, failure.Mismatch).ShouldBe((null, null));
         string answered = $"{TryResult.Answered}";
         _strategy.Heard.ShouldBe(["may I, 0 failed", answered, "may I, 0 failed", answered]);
+    }
+
+    /// <summary>
+    /// The same, and the event shows that the partition may have another history. At another event 4, the gap item says so, and the strategy's failure comes behind it. At a number that falls, only the error says so,
+    /// and the strategy's failure gives way (decision 0200).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Read_TheStrategyThrowsAtASignAfterABreak_TheSignComesFirst(bool isAnother)
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await BehindFourAsync();
+        _strategy.ThrowsIn = "Ended";
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+        _hub.Give(isAnother ? Message(4, AnHourLater) : Message(3));
+
+        if (isAnother)
+        {
+            await ShouldReportAsync(reader, reading, new Gap(GapReason.PositionMismatch, Position(4), NextFound: null));
+            reading = ReadAsync(reader);
+        }
+        LiveFailure failure = await ShouldFailAsync(reader, reading);
+
+        failure.Mismatch.ShouldBeNull();
+        LiveFault? falls = isAnother ? null : LiveFault.SequenceNumberNotRising;
+        (failure.Error?.Fault, failure.Tries?.Exception).ShouldBe((falls, isAnother ? _strategy.Mistake : null));
     }
 
     /// <summary>
@@ -446,6 +649,14 @@ public sealed class FirstFailureTests
             }
         );
 
+        if (what is "another event 5")
+        {
+            await ShouldReportAsync(
+                reader,
+                ReadAsync(reader),
+                new Gap(GapReason.PositionMismatch, LastKnown: null, NextFound: null)
+            );
+        }
         LiveFailure failure = await ShouldFailAsync(reader, ReadAsync(reader));
 
         failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
@@ -453,7 +664,10 @@ public sealed class FirstFailureTests
         _strategy.Heard.ShouldBe(["may I, 0 failed", $"{TryResult.Answered}"]);
     }
 
-    /// <summary>The read passes over event 5, and that is no sign of a repair. Then 5 comes again, which ends the read. Only now the strategy hears that the receiver has worked, and throws.</summary>
+    /// <summary>
+    /// The read passes over event 5, and that is no sign of a repair. Then 5 comes again, which ends the read. Only now the strategy hears that the receiver has worked, and throws. The number that doesn't rise
+    /// goes before that.
+    /// </summary>
     [Fact]
     public async Task Read_TheStrategyThrowsBehindAnEventThatIsPassedOver_HearsOfTheNextOneOnly()
     {
@@ -466,10 +680,8 @@ public sealed class FirstFailureTests
         _strategy.Heard.ShouldBe(["may I, 0 failed"]);
         _hub.Give(Message(5));
 
-        LiveFailure failure = await ShouldFailAsync(reader, reading);
+        await ShouldEndWithTheSignAsync(reader, reading);
 
-        failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
-        failure.Error.ShouldBeNull();
         _strategy.Heard.ShouldBe(["may I, 0 failed", $"{TryResult.Answered}"]);
     }
 }

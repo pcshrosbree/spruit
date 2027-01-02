@@ -24,6 +24,7 @@ use crate::partition::file_source::{
 };
 use crate::partition::listed_file::Unavailable;
 use crate::partition::new_files::{FileInTheList, FileVersion};
+use crate::partition::which_error::{Rank, Ranked};
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{NoRuntime, Request, RequestError, Sender, next_request_number, start};
 use crate::retry::steps::{EndReason, WhyNoToken};
@@ -142,27 +143,59 @@ impl NotFetched {
     /// Whether the program has to hear of this one, whatever else has failed or run out before: its strategy has panicked, there is no memory, or Spruit has made a mistake (decision
     /// 0104, point 1). Storage isn't at fault then, and a later request need not show it again.
     pub(crate) fn must_be_heard(&self) -> bool {
-        match self {
-            Self::Request(RequestError::Ended { end, .. }) => matches!(
-                end.reason,
-                EndReason::StrategyPanicked
-                    | EndReason::NoToken(
-                        WhyNoToken::StrategyPanicked | WhyNoToken::SpruitIsAtFault
-                    )
-            ),
-            Self::Request(
-                RequestError::StrategyPanicked(_)
-                | RequestError::TaskIsGone
-                | RequestError::SpruitIsAtFault,
-            )
-            | Self::NoMemory(_) => true,
-            Self::Answer(error) => error.why == Unusable::NoMemory,
-            Self::Format(_)
+        let is_spruits_mistake = match self {
+            Self::Request(RequestError::TaskIsGone | RequestError::SpruitIsAtFault) => true,
+            Self::Request(RequestError::Ended { end, .. }) => {
+                end.reason == EndReason::NoToken(WhyNoToken::SpruitIsAtFault)
+            }
+            Self::Request(RequestError::StrategyPanicked(_))
+            | Self::Format(_)
             | Self::Circle
             | Self::TooManyFiles { .. }
             | Self::TooManyDigits { .. }
             | Self::TooManyEtagCharacters { .. }
-            | Self::Runtime(_) => false,
+            | Self::Answer(_)
+            | Self::Runtime(_)
+            | Self::NoMemory(_) => false,
+        };
+        is_spruits_mistake || self.rank() < Rank::Other
+    }
+}
+
+impl Ranked for NotFetched {
+    /// What storage answers is never a sign.
+    fn rank(&self) -> Rank {
+        match self {
+            Self::Request(RequestError::StrategyPanicked(_)) => Rank::Strategy,
+            Self::Request(RequestError::Ended { end, .. }) => match end.reason {
+                // Another request that waited for the same token passes the panic on, and this one has failed of it too.
+                EndReason::StrategyPanicked | EndReason::NoToken(WhyNoToken::StrategyPanicked) => {
+                    Rank::Strategy
+                }
+                EndReason::Answered
+                | EndReason::Failed
+                | EndReason::Refused
+                | EndReason::GivenUp
+                | EndReason::TimeIsUp
+                | EndReason::WaitTooLong
+                | EndReason::NoToken(
+                    WhyNoToken::Refused
+                    | WhyNoToken::GivenUp
+                    | WhyNoToken::Failed
+                    | WhyNoToken::SpruitIsAtFault,
+                )
+                | EndReason::Cancelled => Rank::Other,
+            },
+            Self::NoMemory(_) => Rank::Memory,
+            Self::Answer(error) if error.why == Unusable::NoMemory => Rank::Memory,
+            Self::Request(RequestError::TaskIsGone | RequestError::SpruitIsAtFault)
+            | Self::Answer(_)
+            | Self::Format(_)
+            | Self::Circle
+            | Self::TooManyFiles { .. }
+            | Self::TooManyDigits { .. }
+            | Self::TooManyEtagCharacters { .. }
+            | Self::Runtime(_) => Rank::Other,
         }
     }
 }

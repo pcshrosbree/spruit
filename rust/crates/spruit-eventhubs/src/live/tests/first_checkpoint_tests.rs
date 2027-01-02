@@ -13,7 +13,8 @@ use super::strategies::at_once;
 use crate::live::hub_start::SoughtHubStart;
 use crate::live::live_read::{LiveRead, LiveReadError, OffsetStart};
 use crate::live::number_start::SoughtStart;
-use crate::live::reader::LiveError;
+use crate::live::reader::{LiveError, has_memory_for_copies};
+use crate::live::steps::LiveStart;
 use crate::partition::Start;
 use crate::partition::resume::Side;
 use crate::partition::tests::first_checkpoint_tests::{BEHIND, from};
@@ -90,6 +91,54 @@ async fn without_memory_for_the_first_checkpoint_the_read_ends() {
     ));
     assert!(stage.read.next().await.is_none());
     assert_eq!(stage.read.first_checkpoint(), Some(&Start::AtNumber(3)));
+}
+
+/// The read copies the offset of its start twice. Without memory for either copy, it ends before it opens the hub, and a later read can begin at the same place.
+#[tokio::test(start_paused = true)]
+async fn without_memory_for_the_offset_of_the_start_the_read_ends() {
+    for copies in [0, 1] {
+        let hub = StandIn::new(HandsOver::All, 10);
+        let Some(Start::Resume(resume)) = event(Side::At, 4) else {
+            panic!("the start names an event");
+        };
+        let (event_of_the_start, side) = (resume.event, resume.side);
+        let start = LiveStart::Event {
+            event: event_of_the_start,
+            side,
+        };
+        has_memory_for_copies(copies);
+        let mut read = LiveRead::new(hub.clone(), start, 10, ANSWER_TIME, at_once());
+        has_memory_for_copies(usize::MAX);
+        assert!(matches!(
+            read.next().await,
+            Some(Err(LiveReadError::Message(LiveError::Memory(_))))
+        ));
+        assert!(read.next().await.is_none());
+        assert_eq!(read.first_checkpoint(), event(Side::At, 4).as_ref());
+        assert_eq!(hub.openings(), 0);
+    }
+}
+
+/// At the newest event, the first checkpoint has a copy of its offset.
+#[tokio::test(start_paused = true)]
+async fn without_memory_for_the_offset_of_the_newest_event_the_read_ends() {
+    for is_in_the_step in [true, false] {
+        let mut stage = Stage::newest(0, 4);
+        has_memory_for_copies(0);
+        let error = if is_in_the_step {
+            step(&mut stage.read).await.unwrap_err()
+        } else {
+            stage.read.next().await.unwrap().unwrap_err()
+        };
+        has_memory_for_copies(usize::MAX);
+        assert!(
+            matches!(error, LiveReadError::Message(LiveError::Memory(_))),
+            "{error}"
+        );
+        assert!(stage.read.next().await.is_none());
+        assert_eq!(stage.read.first_checkpoint(), None);
+        assert_eq!((stage.hub.questions(), stage.hub.openings()), (1, 0));
+    }
 }
 
 /// The strategy has panicked at a question before the first event came out. That comes, and not the lack of memory.

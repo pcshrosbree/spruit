@@ -21,7 +21,7 @@ use crate::live::live_read::{HubAtTheCheckpoint, LiveRead, LiveReadError};
 use crate::live::reader::LiveError;
 use crate::live::steps::LiveStart;
 use crate::partition::behind_the_files::{Ahead, BehindTheFiles, Checked, Due, Reason, WaitTimes};
-use crate::partition::fetched_files::{FetchedFiles, FilesNext};
+use crate::partition::fetched_files::{FetchedFiles, FilesNext, NoMoreFiles};
 use crate::partition::file_source::{self, FileList, FileSource};
 use crate::partition::files_error::FilesError;
 use crate::partition::known_events::KnownEvent;
@@ -31,6 +31,7 @@ use crate::partition::new_files::{FileInTheList, KnownFiles, NoNewFiles};
 use crate::partition::resume::Side;
 use crate::partition::search::Start;
 use crate::partition::stored_files::StoredFiles;
+use crate::partition::which_error::first_of;
 use crate::partition::{GapReason, Item};
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -90,6 +91,12 @@ impl NewFiles {
     /// As [`FetchedFiles::are_there`].
     pub(super) async fn are_there(&mut self) {
         self.files.are_there().await;
+    }
+
+    /// As [`FetchedFiles::into_what_has_ended_it`].
+    pub(super) fn into_what_has_ended_it(self, later: &LaterFiles) -> Option<NoMoreFiles> {
+        let (source, list) = later.listed();
+        self.files.into_what_has_ended_it(source, list)
     }
 }
 
@@ -240,7 +247,7 @@ where
     ) {
         let list = match listing.list {
             Some(Ok(list)) => list,
-            Some(Err(error)) => return self.fails(JoinedReadError::Storage(error)),
+            Some(Err(error)) => return self.fails_beside(hub, JoinedReadError::Storage(error)),
             None => return self.lists_anew(last, hub),
         };
         let new = match self.later.known.new_ones(list) {
@@ -248,10 +255,11 @@ where
             Err(NoNewFiles::HasChanged(file)) => {
                 let name = self.later.source.name_of(&file);
                 let error = FilesError::unavailable(Unavailable::Changed);
-                return self.fails(error.described(&name, self.last_sequence_number, None));
+                let error = error.described(&name, self.last_sequence_number, None);
+                return self.fails_beside(hub, error);
             }
             Err(NoNewFiles::NoMemory(error)) => {
-                return self.fails(JoinedReadError::Storage(error.into()));
+                return self.fails_beside(hub, JoinedReadError::Storage(error.into()));
             }
         };
         if new.is_empty() {
@@ -272,6 +280,12 @@ where
             }),
             hub,
         );
+    }
+
+    /// The files end the read while one of the hub is open. A question of that one can have failed before, and the two errors have their order (decision 0200).
+    fn fails_beside(&mut self, hub: Option<Box<Asked<P>>>, error: impl Into<JoinedReadError>) {
+        let question = hub.and_then(|mut hub| hub.read.take_failed_question());
+        self.fails(first_of(error.into(), question.map(Into::into)));
     }
 
     /// The last list had no new file with an event.
@@ -303,6 +317,10 @@ where
         match files.files.next(source, list) {
             FilesNext::AfterAPart => self.phase = Phase::ReadsNewFiles { files, hub },
             FilesNext::Give(item) => {
+                let question = hub.as_mut().and_then(|hub| hub.read.take_failed_question());
+                if let Some(question) = question {
+                    return self.fails_at_a_new_file(question, *files, item);
+                }
                 // An item for a break between two files has an event of the next one behind it, so it ends a switch too.
                 if let Some(hub) = hub.take_if(|hub| hub.read.is_deciding()) {
                     self.gives_up_the_switch(&hub.read);
@@ -320,7 +338,7 @@ where
                 self.phase = Phase::ReadsNewFiles { files, hub };
                 self.gives(Origin::Files, item);
             }
-            FilesNext::Fail(why) => self.fails(why),
+            FilesNext::Fail(why) => self.fails_beside(hub, why),
             FilesNext::End => {
                 let Some(last) = self.last_of_the_files.take() else {
                     debug_assert!(false, "it was put there before the first step");
@@ -336,6 +354,17 @@ where
                 }
             }
         }
+    }
+
+    /// The hub was asked because of the switch, and that failure ends the read although the files go on (decision 0187, point 2). An event of theirs stays away. An item
+    /// that is due comes out, and if they hold a number that doesn't rise, that goes before the failure (decision 0200, points 1 and 5).
+    fn fails_at_a_new_file(&mut self, question: LiveReadError, files: NewFiles, item: Item) {
+        let of_the_files = files.into_what_has_ended_it(&self.later);
+        if let Item::Gap(_) = &item {
+            self.gives(Origin::Files, item);
+        }
+        let error: JoinedReadError = first_of(question.into(), of_the_files.map(Into::into));
+        self.fails(error.after(self.last_sequence_number));
     }
 
     /// The hub has given nothing in the answer time, neither this event nor a later one. It can have had later ones and have removed them, so it is asked.
@@ -411,13 +440,7 @@ where
             Some(Ok(Item::Gap(gap))) => Some(*gap),
             Some(Ok(Item::Events(_)) | Err(_)) => {
                 let error = hub.take_ready().and_then(Result::err);
-                return match error {
-                    Some(error) if !needs_it && is_only_a_failed_check(&error) => {
-                        self.has_checked(last, Checked::OutOfReach);
-                    }
-                    Some(error) => self.fails(error),
-                    None => self.fails(self.no_answer(None)),
-                };
+                return self.has_failed_to_check(last, hub, error, needs_it);
             }
             None => None,
         };
@@ -438,7 +461,13 @@ where
                 hub.take_ready();
                 let events = match hub.take_ready() {
                     Some(Err(LiveReadError::PositionMismatch(events))) => events,
-                    Some(Err(error)) => return self.fails(error),
+                    // The strategy has panicked, or memory has run out. The item still comes.
+                    Some(Err(error)) => {
+                        if self.disagrees.is_none() {
+                            self.ready.push_back(Ok(JoinedItem::Gap(gap)));
+                        }
+                        return self.fails(error);
+                    }
                     Some(Ok(_)) | None => return self.fails(self.no_answer(None)),
                 };
                 // One item says so, for as long as the hub disagrees. Nothing of it is remembered meanwhile (ITEM-18, "A mismatch"), but that it has been ahead (decision 0192,
@@ -456,6 +485,27 @@ where
         }
     }
 
+    /// The read of the hub has ended with this error.
+    fn has_failed_to_check(
+        &mut self,
+        last: Box<Last>,
+        mut hub: LiveRead<P>,
+        error: Option<LiveReadError>,
+        needs_it: bool,
+    ) {
+        let Some(error) = error else {
+            return self.fails(self.no_answer(None));
+        };
+        if needs_it || !is_only_a_failed_check(&error) {
+            return self.fails(error);
+        }
+        // The read would go on behind this one. So it hides no failure that ends the read (decisions 0187, point 11, and 0200, point 2).
+        match hub.take_what_gave_way() {
+            Some(failure) => self.fails(failure),
+            None => self.has_checked(last, Checked::OutOfReach),
+        }
+    }
+
     /// The read goes live at an event that both sources have. If they had disagreed, only what the hub says from here on counts (decision 0191, point 4).
     pub(super) fn agrees_again(&mut self, hub: &mut LiveRead<P>) {
         if self.disagrees.take().is_some() {
@@ -469,13 +519,7 @@ where
             HubAtTheCheckpoint::HasGonePast(next) => next,
             HubAtTheCheckpoint::HasIt | HubAtTheCheckpoint::Ends => {
                 let error = hub.take_fault();
-                return match error {
-                    Some(error) if !needs_it && is_only_a_failed_check(&error) => {
-                        self.has_checked(last, Checked::OutOfReach);
-                    }
-                    Some(error) => self.fails(error),
-                    None => self.fails(self.no_answer(None)),
-                };
+                return self.has_failed_to_check(last, hub, error, needs_it);
             }
         };
         if self.disagrees.is_some() {

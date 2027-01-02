@@ -18,6 +18,7 @@ use super::strategies::Call;
 use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::live_read::LiveReadError;
+use crate::live::reader::{LiveError, LiveFault};
 use crate::partition::{GapReason, Item};
 
 const OTHER_EVENT: &str = "position-mismatch[-..-] the hub holds another event under the sequence number 4 than before: it was enqueued at ";
@@ -206,6 +207,16 @@ async fn without_a_useful_second_answer_the_event_does_not_come() {
     assert!(!stage.read.holds_messages());
 }
 
+fn does_not_rise(error: &LiveReadError) -> bool {
+    matches!(
+        error,
+        LiveReadError::Message(LiveError::Event {
+            fault: LiveFault::SequenceNumberNotRising,
+            ..
+        })
+    )
+}
+
 /// What the read ends with, at once. It gives nothing before that, and nothing after it.
 async fn ends(stage: &mut Stage) -> LiveReadError {
     let before = Instant::now();
@@ -227,7 +238,8 @@ async fn asks_after_a_silence(oldest: i64) -> Stage {
     stage
 }
 
-/// The question of a silence had failed before the event 7 came, and the question about that one fails too. The first failure ends the read.
+/// The question of a silence had failed before the event 7 came, and the question about that one fails too. A panic of the strategy goes before a lack of memory,
+/// whichever came first.
 #[tokio::test(start_paused = true)]
 async fn a_failed_second_question_does_not_hide_the_failure_before_it() {
     let (first, panic) = a_panic();
@@ -246,6 +258,16 @@ async fn a_failed_second_question_does_not_hide_the_failure_before_it() {
 
     let mut stage = asks_after_a_silence(0).await;
     stage.says([Err(NoRange::OutOfMemory), Err(first)]);
+    stage.hub.answers_questions();
+    gets(&stage.hub, [7]);
+    let error = ends(&mut stage).await;
+    assert!(
+        matches!(&error, LiveReadError::StrategyPanicked(this) if *this == panic),
+        "{error}"
+    );
+
+    let mut stage = asks_after_a_silence(0).await;
+    stage.says([Err(NoRange::OutOfMemory), Err(NoRange::RightRefused)]);
     stage.hub.answers_questions();
     gets(&stage.hub, [7]);
     let error = ends(&mut stage).await;
@@ -320,8 +342,8 @@ async fn a_first_event_that_ends_the_read_does_not_hide_the_failure_before_it() 
     }
 }
 
-/// The hub has given an event whose number doesn't rise. That ends the read, whatever its error is in the end. So the strategy hears that the hub has answered,
-/// and not that the try was abandoned.
+/// The hub has given an event whose number doesn't rise. That goes before the lack of memory, and the strategy hears that the hub has answered, and not that the try was
+/// abandoned.
 #[tokio::test(start_paused = true)]
 async fn the_strategy_hears_of_an_answer_if_a_number_does_not_rise() {
     for own in [message(3), without_an_offset(3)] {
@@ -334,21 +356,22 @@ async fn the_strategy_hears_of_an_answer_if_a_number_does_not_rise() {
         stage.hub.answers_questions();
         stage.hub.finds_again(3, own);
         let error = ends(&mut stage).await;
-        assert!(matches!(error, LiveReadError::NotAsked { .. }), "{error}");
+        assert!(does_not_rise(&error), "{error}");
         assert_eq!(stage.strategy.heard(), "Answered");
     }
 }
 
 /// The hub shows another history by its answer, or by refusing the place of its newest event from before. The strategy hears that it has answered, and panics.
-/// As at a repair, nothing else comes out then, no item either (decision 0110, point 16).
+/// The item comes out, and the panic in place of the error behind it.
 #[tokio::test(start_paused = true)]
-async fn a_panic_at_an_answer_that_ends_the_read_comes_without_an_item() {
+async fn a_panic_at_an_answer_that_ends_the_read_comes_behind_the_item() {
+    let panic = format!("position-mismatch[-..-] {PANIC}");
     let mut stage = Stage::newest_after(20 * SECOND, 0, 4);
     assert_eq!(stage.waits(19 * SECOND).await, "");
     stage.strategy.panics_in(Call::Ended);
     stage.says([range(0, 4)]);
     stage.strategy.heard();
-    assert_eq!(stage.waits(SECOND).await, PANIC);
+    assert_eq!(stage.waits(SECOND).await, panic);
     assert!(stage.read.next().await.is_none());
 
     let mut stage = Stage::newest(0, 4);
@@ -357,29 +380,45 @@ async fn a_panic_at_an_answer_that_ends_the_read_comes_without_an_item() {
     stage.says([names(0, 2)]);
     let refused = (EndingKind::PlaceRefused, Step::OpeningTheReceiver, None);
     stage.hub.fails_openings([refused]);
-    assert_eq!(stage.waits(SECOND).await, PANIC);
+    assert_eq!(stage.waits(SECOND).await, panic);
     assert!(stage.read.next().await.is_none());
     assert_eq!(stage.places(), [4, 4]);
 }
 
 /// The strategy hears that the hub has answered, and panics at that. This is the first that it hears of the receiver, since what was passed over is no repair. The
-/// panic goes before the error of the event, and before its item.
+/// panic goes before the error of the event, unless the number doesn't rise. The item for another history comes out before it.
 #[tokio::test(start_paused = true)]
 async fn a_panic_at_the_first_event_goes_before_the_error_of_that_event() {
-    for (number, bad) in [
-        (4, message_with(4, 77, "secret")),
-        (3, message(3)),
-        (7, without_an_offset(7)),
+    let mut another = message_with(4, 77, "secret");
+    let offset = another
+        .array_windows()
+        .position(|name| name == b"x-opt-offset");
+    another[offset.unwrap()] = b'y';
+    for (number, bad, is_a_mismatch) in [
+        (4, message_with(4, 77, "secret"), true),
+        (3, message(3), false),
+        (3, without_an_offset(3), false),
+        (7, without_an_offset(7), false),
+        (4, another, true),
     ] {
         let mut stage = Stage::newest(if number == 3 { 0 } else { 5 }, 4);
         assert_eq!(stage.now().await, "");
         stage.strategy.panics_in(Call::Ended);
         stage.hub.finds_again(number, bad);
+        if is_a_mismatch {
+            let item = stage.read.next().await;
+            assert!(
+                matches!(&item, Some(Ok(Item::Gap(gap))) if gap.reason == GapReason::PositionMismatch),
+                "{item:?}"
+            );
+        }
         let error = ends(&mut stage).await;
-        assert!(
-            matches!(error, LiveReadError::StrategyPanicked(_)),
-            "{number}: {error}"
-        );
+        let is_expected = if number == 3 {
+            does_not_rise(&error)
+        } else {
+            matches!(error, LiveReadError::StrategyPanicked(_))
+        };
+        assert!(is_expected, "{number}: {error}");
         assert_eq!(stage.hub.questions(), 1);
     }
 }

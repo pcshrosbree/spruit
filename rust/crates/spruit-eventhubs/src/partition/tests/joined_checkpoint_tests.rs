@@ -651,6 +651,60 @@ async fn a_hub_whose_newest_event_is_the_checkpoints_confirms_it() {
     }
 }
 
+/// The same, and the event comes only later, as the strategy panics. Nobody else has to be asked, so the item comes.
+#[tokio::test(start_paused = true)]
+async fn a_late_event_at_which_the_strategy_panics_shows_what_is_missing() {
+    let mut stage = reads(AFTER, [numbers(&[4])], SILENT);
+    assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, "");
+    stage.strategy.panics_in(Call::Ended);
+    stage.hub.gets(9, message(9));
+    assert_eq!(stage.now().await, "live-position-missing[5..9] panic");
+}
+
+/// The hub has another event under the checkpoint's number. The program hears of that before it hears of the panic.
+#[tokio::test(start_paused = true)]
+async fn another_event_under_the_checkpoints_number_is_told_before_a_panic() {
+    for (panics, expected) in [
+        (false, "position-mismatch[5..-] hub"),
+        (true, "position-mismatch[5..-] panic"),
+    ] {
+        let mut stage = reads(AFTER, [numbers(&[4])], [0, 8]);
+        let another = message_with(5, time_of(5) + 1, "secret");
+        stage.hub.holds_another(5, another);
+        if panics {
+            stage.strategy.panics_in(Call::Ended);
+        }
+        assert_eq!(stage.now().await, expected);
+    }
+}
+
+/// The hub has the checkpoint's event with another offset. That item is due, and the event behind it isn't.
+#[tokio::test(start_paused = true)]
+async fn another_offset_of_the_checkpoints_event_is_told_before_a_panic() {
+    for (side, expected) in [
+        (AT, "position-unproven[-..5] panic"),
+        (AFTER, "position-unproven[5..-] panic"),
+    ] {
+        let mut stage = reads(side, [numbers(&[4])], [0, 8]);
+        stage
+            .hub
+            .holds_another(5, message_with(5, time_of(5), "other"));
+        stage.strategy.panics_in(Call::Ended);
+        assert_eq!(stage.now().await, expected);
+    }
+}
+
+/// The hub may have another history then, and a later read may ask it nothing.
+#[tokio::test(start_paused = true)]
+async fn a_refused_checkpoint_goes_before_a_panic_of_the_strategy() {
+    let refusal = (EndingKind::PlaceRefused, Step::OpeningTheReceiver, None);
+    let mut stage = reads(AFTER, [numbers(&[4])], [0, 8]);
+    stage.hub.fails_openings([refusal]);
+    stage.strategy.panics_in(Call::Ended);
+    assert_eq!(stage.now().await, "hub");
+    assert!(stage.strategy.heard().ends_with("Answered"));
+}
+
 /// They have nothing behind it, so the read waits in the hub.
 #[tokio::test(start_paused = true)]
 async fn if_neither_gives_anything_the_read_waits_in_the_hub() {
@@ -676,11 +730,70 @@ async fn a_failure_of_the_hub_ends_the_read() {
         stage.hub.fails_openings([refusal]);
         assert_eq!(stage.now().await, "hub");
     }
-    // Whether the hub has the event, or a later one.
-    for oldest in [0, 6, 7] {
-        let mut stage = reads(AFTER, [numbers(&[4, 6])], [oldest, 8]);
+}
+
+/// The strategy panics as it hears of the hub's first event. What is missing is known only if nothing of the files comes before that one. What shows another history comes
+/// out too.
+#[tokio::test(start_paused = true)]
+async fn behind_a_panic_at_the_hubs_first_event_comes_what_is_settled() {
+    let missing = "live-position-missing[5..7] panic";
+    let in_the_files = "files-position-missing[5..6] panic";
+    let mismatch = "position-mismatch[5..-] panic";
+    let old = file(&[json!([6, time_of(5) - TEN_SECONDS - 1, "6"])]);
+    let timeless = file(&[event(9, TIME)]);
+    let much_later = time_of(9) + TEN_SECONDS;
+    let seven = |time| message_with(7, time, "7");
+    let mut without_its_offset = seven(much_later + 1);
+    let offset = without_its_offset
+        .array_windows()
+        .position(|name| name == b"x-opt-offset");
+    without_its_offset[offset.unwrap()] = b'y';
+    for (files, oldest, first, expected) in [
+        (vec![numbers(&[4, 6])], 0, None, "panic"),
+        // The files go on then, and the hub has only confirmed that 5 is gone.
+        (vec![numbers(&[4, 6])], 6, None, in_the_files),
+        (vec![numbers(&[4, 6])], 7, None, in_the_files),
+        (vec![numbers(&[4, 9])], 7, None, missing),
+        (vec![numbers(&[4])], 7, None, missing),
+        // Without a time, its number is enough.
+        (
+            vec![numbers(&[4, 9])],
+            7,
+            Some(super::joined_number_tests::without_a_time(7)),
+            "live-position-missing[5..-] panic",
+        ),
+        // The hub's 7 can be another event than that of the files, or much later than their next one.
+        (
+            vec![numbers(&[4, 7])],
+            7,
+            Some(seven(time_of(7) + 1)),
+            mismatch,
+        ),
+        (vec![numbers(&[4, 9])], 7, Some(seven(much_later)), missing),
+        (
+            vec![numbers(&[4, 9])],
+            7,
+            Some(seven(much_later + 1)),
+            mismatch,
+        ),
+        (vec![numbers(&[4, 9])], 7, Some(without_its_offset), missing),
+        (vec![timeless], 7, Some(seven(much_later + 1)), missing),
+        (vec![old], 7, None, mismatch),
+        // The first file can hold 5.
+        (vec![hidden(), numbers(&[9])], 7, None, "panic"),
+        (
+            vec![hidden(), numbers(&[9])],
+            7,
+            Some(seven(much_later + 1)),
+            "panic",
+        ),
+    ] {
+        let mut stage = reads(AFTER, files.clone(), [oldest, 8]);
+        if let Some(first) = first {
+            stage.hub.holds_another(7, first);
+        }
         stage.strategy.panics_in(Call::Ended);
-        assert_eq!(stage.now().await, "panic", "{oldest}");
+        assert_eq!(stage.now().await, expected, "{files:?}, {oldest}");
     }
 }
 

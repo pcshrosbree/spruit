@@ -39,6 +39,8 @@ mod steps;
 #[cfg(feature = "storage")]
 pub(crate) mod stored_files;
 mod walk;
+#[cfg(feature = "storage")]
+pub(crate) mod which_error;
 
 use std::iter::FusedIterator;
 
@@ -227,8 +229,11 @@ impl Iterator for FilesRead<'_> {
         if let Some(Ok(item)) = &item
             && self.sought.first_checkpoint.sees(item.events()).is_err()
         {
+            // A sign of another history goes before the lack of memory (decision 0200).
+            let sign = self.onwards.take_the_sign();
             self.goes_on_from(Begun::failed(ReadError::OutOfMemory.into()));
-            return self.onwards.next();
+            let lack = self.onwards.next();
+            return sign.map(Err).or(lack);
         }
         #[cfg(feature = "storage")]
         if let Some(Ok(Item::Events(_))) = &item {

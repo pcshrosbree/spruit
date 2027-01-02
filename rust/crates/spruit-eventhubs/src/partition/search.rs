@@ -170,6 +170,15 @@ pub(super) struct Place<'f> {
     block: EventBatch,
     /// Its place in the block. It can be behind the last one.
     event: usize,
+    /// The bytes of the file, or an event that the search needs, can't be used.
+    #[cfg_attr(
+        not(feature = "storage"),
+        allow(
+            dead_code,
+            reason = "only a file from storage has a failed request beside that"
+        )
+    )]
+    is_unusable: bool,
 }
 
 impl<'f> FilesRead<'f> {
@@ -240,6 +249,7 @@ impl<'f> FilesRead<'f> {
             file: Open::Whole(events_of(file, self.limits)?),
             block: EventBatch::new(),
             event: 0,
+            is_unusable: false,
         })
     }
 }
@@ -376,19 +386,28 @@ impl<'f> Place<'f> {
             file: Open::InParts(FileInParts::new(length, part, limits)),
             block: EventBatch::new(),
             event: 0,
+            is_unusable: false,
         }
     }
 
     /// The bytes that the file has asked for, or the first of them.
     #[cfg(feature = "storage")]
     pub(super) fn takes(&mut self, bytes: &[u8]) -> Result<(), ReadError> {
-        match &mut self.file {
+        let taken = match &mut self.file {
             Open::InParts(file) => file.takes(bytes),
             Open::Whole(_) => {
                 debug_assert!(false, "a whole file lacks nothing");
                 Ok(())
             }
-        }
+        };
+        self.is_unusable |= taken.is_err();
+        taken
+    }
+
+    /// Whether the file has given all that the search needed of it so far.
+    #[cfg(feature = "storage")]
+    pub(super) fn is_sound(&self) -> bool {
+        !self.is_unusable
     }
 
     /// Reads the next block, also one without events. `false` is the end of the file.
@@ -399,7 +418,9 @@ impl<'f> Place<'f> {
     /// The same, or which bytes have to come first. Then nothing has happened.
     pub(super) fn read_stored(&mut self) -> Result<Stored, ReadError> {
         self.event = 0;
-        self.file.read_stored(&mut self.block)
+        let read = self.file.read_stored(&mut self.block);
+        self.is_unusable |= read.is_err();
+        read
     }
 
     pub(super) fn stored(&self) -> &Batch {
@@ -414,6 +435,12 @@ impl<'f> Place<'f> {
     /// The event itself. `None` if the place is behind the last one.
     pub(super) fn event(&self) -> Option<StoredEvent<'_>> {
         self.stored().events().nth(self.event)
+    }
+
+    /// The search needs the event that it has come to.
+    pub(super) fn needs_its_event(&mut self) {
+        let event = self.event();
+        self.is_unusable |= event.is_none_or(|event| EventPosition::of(event).is_err());
     }
 
     /// Goes behind its event.
@@ -443,6 +470,16 @@ impl<'f> Place<'f> {
     /// The place of the first event of this block that is due. The numbers have to rise before it. `last` is the number of the event before the block in the file, and then that of its last
     /// one.
     pub(super) fn first_due(
+        &mut self,
+        last: &mut Option<i64>,
+        is_due: &impl Fn(StoredEvent<'_>) -> Result<bool, EventFault>,
+    ) -> Result<Option<usize>, ReadError> {
+        let due = self.looks_for_the_first_due(last, is_due);
+        self.is_unusable |= due.is_err();
+        due
+    }
+
+    fn looks_for_the_first_due(
         &self,
         last: &mut Option<i64>,
         is_due: &impl Fn(StoredEvent<'_>) -> Result<bool, EventFault>,

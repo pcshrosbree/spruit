@@ -971,6 +971,95 @@ public sealed class PartitionReaderTests
         door.Openings.ShouldBe(2);
     }
 
+    /// <summary>An event comes to the hub while it is asked, and then the question fails at once.</summary>
+    private sealed class EventThenFailure(HubStandIn hub, HeldEvent comes, RangeReply reply) : IHubQuestion
+    {
+        public bool IsAsked { get; private set; }
+
+        public Task<RangeReply> AskAsync(RangeQuestion question, CancellationToken stop)
+        {
+            IsAsked = true;
+            hub.Partition().Arrive(comes);
+            return Task.FromResult(reply);
+        }
+    }
+
+    /// <summary>
+    /// The question in a silence has failed, event 4 has come beside it, and the reader fails as 4 is to come out. The program hears of the question. It hasn't had 4, so the error doesn't name that one as the last, and
+    /// a program that goes on behind the last one doesn't pass over it.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheEventDoesNotComeOut_IsNotNamedAsTheLastOne()
+    {
+        HubStandIn hub = HubWith(Held(1), Held(2), Held(3));
+        RangeReply reply = SilenceTests.EndsTheRead("the strategy throws");
+        EventThenFailure question = new(hub, Held(4), reply);
+        SetClock clock = new();
+
+        await StoredPartition.JoinAsync(
+            EntriesOf("1 2"),
+            new PartitionRead { HubQuestion = question },
+            hub,
+            most: 100,
+            clock,
+            async (found, _) =>
+            {
+                PartitionReader reader = found.ShouldNotBeNull();
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
+                await ShouldSwitchAsync(reader, 2);
+                await ShouldGiveAsync(reader, ReadOrigin.Live, 3);
+                FirstFailureTests.FailsBehindTheNextEvents(reader);
+                Task<PartitionItem> waiting = reader.ReadAsync().AsTask();
+                for (int steps = 0; !question.IsAsked; steps++)
+                {
+                    steps.ShouldBeLessThan(20, "the hub is never asked");
+                    TimeSpan? next = null;
+                    await SignInStage.UntilAsync(() => question.IsAsked || (next = clock.Next) is not null);
+                    if (!question.IsAsked)
+                    {
+                        clock.Advance(next.GetValueOrDefault());
+                    }
+                }
+
+                (await SignInStage.SoonAsync(waiting)).ShouldBe(PartitionItem.Failed);
+                PartitionFailure failure = await ShouldFailAsync(reader);
+                (failure.Hub?.Tries, failure.Hub?.LastSequenceNumber, failure.LastSequenceNumber).ShouldBe(
+                    (reply.Token, 3, 3)
+                );
+            }
+        );
+    }
+
+    /// <summary>
+    /// The hub gives 3, 4, and then a number that doesn't rise, and the reader fails as 3 and 4 are to come out. The number can show another history, so the program hears of that, and of 2 as the last event that it has had.
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_TheEventsInFrontOfASignDoNotComeOut_EndsWithTheSign()
+    {
+        // The stand-in counts its events itself. What the reader sees is the number in the message.
+        HubStandIn hub = HubWith(Held(1), Held(2), Held(3), Held(4), Held(4) with { Number = 5 });
+
+        await StoredPartition.JoinAsync(
+            EntriesOf("1 2"),
+            new PartitionRead { HubQuestion = new NothingGone() },
+            hub,
+            most: 100,
+            new SetClock(),
+            async (found, _) =>
+            {
+                PartitionReader reader = found.ShouldNotBeNull();
+                await ShouldGiveAsync(reader, ReadOrigin.Files, 1, 2);
+                await ShouldSwitchAsync(reader, 2);
+                FirstFailureTests.FailsBehindTheNextEvents(reader);
+
+                PartitionFailure failure = await ShouldFailAsync(reader);
+                (failure.Hub?.Error?.Fault, failure.Hub?.LastSequenceNumber, failure.LastSequenceNumber).ShouldBe(
+                    (LiveFault.SequenceNumberNotRising, 2, 2)
+                );
+            }
+        );
+    }
+
     /// <summary>The program wants no more: in the files, and at the hub.</summary>
     [Theory]
     [InlineData(false)]

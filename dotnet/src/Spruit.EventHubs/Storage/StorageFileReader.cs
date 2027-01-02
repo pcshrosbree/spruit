@@ -138,6 +138,15 @@ internal sealed class StorageFileReader(
     /// <summary>A request that has failed for good. It waits until its bytes are needed.</summary>
     private PartResult? _failed;
 
+    /// <summary>
+    /// The end of a request in which the program's strategy has thrown, or memory has run out. The reader knows of it together with the bytes that have come, also as long as nobody needs the missing ones (decision 0200,
+    /// point 3). Null if there is none.
+    /// </summary>
+    public RequestEnd? Waiting =>
+        _failed?.Request.End is { Reason: RequestEndReason.StrategyThrew or RequestEndReason.LacksMemory } end
+            ? end
+            : null;
+
     /// <summary>Why needed bytes cannot be had, once a step has said so.</summary>
     public FileFailure? Failure { get; private set; }
 

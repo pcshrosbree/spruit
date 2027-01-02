@@ -317,6 +317,7 @@ impl Search for LookUp {
             Ok(None) => return Ok(Wants::Block),
             Err(error) => return self.has_failed(error.into()),
         };
+        place.needs_its_event();
         let matched = || place.event().and_then(|event| self.event.matched_by(event));
         // A probable match is none in the first look, if a file that hasn't answered can hold the event itself.
         let is_first_look = self.is_first_look && !self.not_heard.is_empty();
@@ -353,7 +354,9 @@ impl Search for LookUp {
     fn is_not_heard(&mut self) -> Result<Option<Wants<Self::Found>>, FilesError> {
         self.not_heard.fails(self.at)?;
         Ok(Some(
-            if matches!(self.way, Way::Forward) && !self.is_first_look {
+            // The first look needs no more of a file in which a number doesn't rise. So this is the second one, and the file has its turn (step 3).
+            if matches!(self.way, Way::Forward) && (!self.is_first_look || self.met.has_fallen) {
+                self.is_first_look = false;
                 self.needs(self.at)
             } else {
                 self.goes_on_behind_the_file()

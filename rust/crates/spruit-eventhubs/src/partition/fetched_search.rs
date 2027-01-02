@@ -14,6 +14,7 @@ use super::new_files::FileInTheList;
 use super::search::Place;
 use super::shared_time::SharedTime;
 use super::sought::Sought;
+use super::which_error::{Ranked, first_of};
 use crate::ReadError;
 use crate::capture::limits::Limits;
 use crate::capture_file::Stored;
@@ -31,6 +32,8 @@ pub(super) struct FetchedSearch<S: Search> {
     part: Option<ArrivedPart>,
     /// Why no further bytes of the open file come. Those that are there are read first.
     no_more: Option<NoMoreBytes>,
+    /// How a request for a file ended that the search has left since, as what had come of it couldn't be used. It counts only if the search ends the read, and only if it goes before some other errors (decision 0200).
+    waits: Option<NotFetched>,
     /// `None` if the first failed request ends the search, whatever it says.
     failures: Option<Failures>,
 }
@@ -92,10 +95,32 @@ impl Failures {
 pub(super) enum SearchNext<S: Search> {
     /// Bytes of a file have to come first. [`FetchedSearch::are_there`] waits for them.
     AfterAPart(Box<FetchedSearch<S>>),
-    /// It is over. The second one says why no further bytes of the open file come, if none do.
-    Over(Box<Over<'static, S>>, Option<NoMoreBytes>),
+    /// It is over.
+    Over {
+        over: Box<Over<'static, S>>,
+        in_hand: InHand,
+    },
     /// It ends with this.
     Fails(NoMoreFiles),
+}
+
+/// The failed requests that a search has in hand when it is over.
+#[derive(Default)]
+pub(super) struct InHand {
+    /// Why no further bytes of the open file come, if none do.
+    pub(super) no_more: Option<NoMoreBytes>,
+    /// The open file has given all that the search needed of it.
+    is_sound: bool,
+    /// See [`FetchedSearch::waits`].
+    pub(super) waits: Option<NotFetched>,
+}
+
+impl InHand {
+    /// What counts if the read doesn't go on in the open file, and ends with an error. Nobody needs more of a file that is sound (decision 0130, point 11).
+    pub(super) fn at_an_end(self) -> Option<NoMoreBytes> {
+        let no_more = self.no_more.filter(|_| !self.is_sound);
+        NoMoreBytes::or_what_waits(no_more, self.waits)
+    }
 }
 
 impl<S: Search> FetchedSearch<S> {
@@ -117,6 +142,7 @@ impl<S: Search> FetchedSearch<S> {
                     of_files: Vec::new(),
                 }),
             },
+            waits: None,
         })
     }
 
@@ -139,20 +165,23 @@ impl<S: Search> FetchedSearch<S> {
         match self.goes_on(sought, source, list, limits) {
             Ok(None) => SearchNext::AfterAPart(self),
             Ok(Some(found)) => {
-                let Self {
-                    search,
-                    place,
-                    no_more,
-                    ..
-                } = *self;
+                let in_hand = self.takes_what_it_has();
+                let Self { search, place, .. } = *self;
                 let over = Over {
                     search,
                     found,
                     place,
                 };
-                SearchNext::Over(Box::new(over), no_more)
+                SearchNext::Over {
+                    over: Box::new(over),
+                    in_hand,
+                }
             }
-            Err(error) => SearchNext::Fails(error),
+            Err(error) => {
+                let mut no_more = self.takes_what_it_has().at_an_end();
+                let first = NoMoreBytes::goes_before(&mut no_more, error.rank());
+                SearchNext::Fails(first.map_or(error, NoMoreFiles::Request))
+            }
         }
     }
 
@@ -182,8 +211,7 @@ impl<S: Search> FetchedSearch<S> {
                 Some(Wants::Failed(file)) => return Err(self.failure_of(file)),
                 Some(Wants::File(file)) => {
                     sought.next = file.saturating_add(1);
-                    self.place = None;
-                    self.no_more = None;
+                    self.leaves_the_file();
                     let Some(listed) = list.get(file) else {
                         debug_assert!(false, "the search knows how many there are");
                         self.wants = Some(self.search.file_is_over());
@@ -253,6 +281,21 @@ impl<S: Search> FetchedSearch<S> {
         self.fetch = listed.map(|listed| source.fetches(listed, part, limit));
         self.wants = Some(Wants::Block);
         Ok(())
+    }
+
+    fn takes_what_it_has(&mut self) -> InHand {
+        InHand {
+            no_more: self.no_more.take(),
+            is_sound: self.place.as_ref().is_some_and(Place::is_sound),
+            waits: self.waits.take(),
+        }
+    }
+
+    fn leaves_the_file(&mut self) {
+        let is_sound = self.place.take().is_some_and(|place| place.is_sound());
+        if let Some(NoMoreBytes::Failed(why)) = self.no_more.take().filter(|_| !is_sound) {
+            self.waits = Some(first_of(why, self.waits.take()));
+        }
     }
 
     /// The file can't be read, or not on from here.

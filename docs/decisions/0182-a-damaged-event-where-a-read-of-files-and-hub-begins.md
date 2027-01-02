@@ -2,7 +2,7 @@
 
 > *Before a read gives its first event, it can meet one that is damaged. If that is the files' first event, the read ends with its error. If the hub's event shows that the files and the hub hold two histories, the read says so, although one field of it can't be used. In each case the program hears at once what is wrong.*
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-31
 - **Deciders:** Peter Shrosbree, by delegation
 - **Supersedes in part:**

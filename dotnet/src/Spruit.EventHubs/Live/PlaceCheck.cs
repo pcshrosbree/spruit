@@ -35,13 +35,17 @@ internal enum PlaceOutcome
 /// <param name="Unusable">
 /// The hub's first event, if its time or its offset can't be used and it isn't the one that the start names. At a start at an event, it lies behind that one. It has a number.
 /// </param>
+/// <param name="HasThrown">
+/// The program's strategy has thrown as it heard of the hub's answer. That ends the read, whatever the caller could go on with. What was found still counts for what is said first (decision 0200).
+/// </param>
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct PlaceCheck(
     PlaceOutcome Outcome,
     Reference? Found = null,
     Gap? Gap = null,
     LiveFailure? Failure = null,
-    LiveError? Unusable = null
+    LiveError? Unusable = null,
+    bool HasThrown = false
 )
 {
     /// <summary>At a start at an event: a later one that the hub has shown in its place. If its time can't be used, it is known by its number. Null if there is none.</summary>

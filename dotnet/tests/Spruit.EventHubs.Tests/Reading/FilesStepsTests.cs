@@ -53,10 +53,12 @@ public sealed class FilesStepsTests
         int block = 0;
         bool breaksOff = false;
         // From the earliest event, nothing is looked for.
-        bool hasGiven = !steps.IsSearching;
+        bool hasSearch = steps.IsSearching;
+        bool hasGiven = !hasSearch;
         while (true)
         {
             seen.Count.ShouldBeLessThan(1000, "the steps go round in a circle");
+            CheckStart(steps, hasSearch);
             FileSketch? file = steps.File < files.Length ? files[steps.File] : null;
             switch (steps.Step)
             {
@@ -140,6 +142,18 @@ public sealed class FilesStepsTests
                 failed?.Add(steps.File);
             }
             steps.Fails(kind, error);
+        }
+    }
+
+    /// <summary>A search is over, and the read goes on. Then the start is found, unless the search has only gone back to an event of another history.</summary>
+    private static void CheckStart(FilesSteps<string> steps, bool hasSearch)
+    {
+        bool goesOn =
+            steps.Step is FilesStep.OpenFile or FilesStep.NextBlock or FilesStep.GiveEvents
+            && steps is { IsSearching: false, Failure: null, Mismatch: null, NotFound: null };
+        if (hasSearch && goesOn)
+        {
+            steps.HasFoundStart.ShouldBe(steps.CheckpointEnd?.Step is not CheckpointStep.OtherHistory);
         }
     }
 

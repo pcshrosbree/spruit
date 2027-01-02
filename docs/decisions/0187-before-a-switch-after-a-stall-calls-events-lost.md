@@ -2,7 +2,7 @@
 
 > *Capture has stalled, and the read goes to the hub, but the hub no longer has the read's last event. Before the program gets a gap item for that, the reader makes sure. If the hub brings nothing, a second receiver has to bring nothing too. And the reader lists the files once more, since they can hold by now what the hub has lost.*
 
-- **Status:** Superseded in part by [0191](0191-more-events-are-remembered.md)
+- **Status:** Superseded in part by [0191](0191-more-events-are-remembered.md) and [0200](0200-which-error-ends-a-read-when-several-wait.md)
 - **Date:** 2026-12-31
 - **Deciders:** Peter Shrosbree; points 1 to 9 and 12, and the exception to 0068 and 0020, by delegation
 - **Settles:** the open point of [0019](0019-event-fidelity-across-capture-and-the-hub.md) (point 15) and [0067](0067-the-readers-set-times.md) on a hub that brings nothing at this switch: how the reader tells that everything has gone from an answer that is still to come, and which reason the gap item has

@@ -596,4 +596,97 @@ public sealed class LostPlaceTests
         _question.Asked.ShouldBe(0);
         reader.Close();
     }
+
+    /// <summary>Behind the break, event 5 comes again as it was, and 6 behind it. Nothing is missing, so the strategy's failure comes alone. 6 stays out, and comes after a restart.</summary>
+    [Fact]
+    public async Task Read_TheStrategyThrowsAtTheNextEventAfterABreak_EndsWithThatAlone()
+    {
+        HubReader reader = await BrokenBehindFiveAsync();
+        _strategy.ThrowsIn = "Ended";
+        _hub.Give(Message(5), Message(6));
+
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+
+        LiveFailure failure = reader.Failure.ShouldNotBeNull();
+        failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
+        failure.LastSequenceNumber.ShouldBe(5);
+    }
+
+    /// <summary>Behind the break, the hub refuses the place. That can mean another history, and the strategy's failure gives way to it, as does a lack of memory (decision 0200, point 2).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_TheStrategyThrowsAtTheRefusalOfThePlace_TheProgramHearsOfThePlace(bool hasNoMemory)
+    {
+        HubReader reader = await BrokenBehindFiveAsync();
+        _strategy.Mistake = MistakeOf(hasNoMemory);
+        _strategy.ThrowsIn = "Ended";
+        _hub.Refuses = new HubEnding(HubEndingKind.PlaceRefused, HubStep.OpeningLink, Connection: 3);
+
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+
+        LiveFailure failure = reader.Failure.ShouldNotBeNull();
+        failure.PlaceLost.ShouldNotBeNull().Found.ShouldBeNull();
+        (failure.Tries, failure.LastSequenceNumber).ShouldBe((null, 5));
+    }
+
+    /// <summary>
+    /// Behind the break, the hub gives something in place of the last event that age alone doesn't explain: the same number and time with another offset, or an event in front of the one that was reported last. Nobody
+    /// can tell then whether events are missing. But it is no sign of another history, so what the strategy has thrown goes first, or the lack of memory (decision 0200, points 1 and 2).
+    /// </summary>
+    [Theory]
+    [InlineData("another offset", false)]
+    [InlineData("another offset", true)]
+    [InlineData("the one before", false)]
+    [InlineData("the one before", true)]
+    public async Task Read_TheStrategyThrowsAtAnotherEventInThePlace_TheProgramHearsOfTheStrategy(
+        string what,
+        bool hasNoMemory
+    )
+    {
+        bool isOffset = what is "another offset";
+        HubReader reader = isOffset ? await BrokenBehindFiveAsync() : await BrokenBehindAnUnreadableSevenAsync();
+        _strategy.Mistake = MistakeOf(hasNoMemory);
+        _strategy.ThrowsIn = "Ended";
+        if (isOffset)
+        {
+            _hub.Give(Message(5, static own => own[3] = Text("200")));
+        }
+        else
+        {
+            _hub.Give(Unreadable(6), Message(9));
+        }
+
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+
+        LiveFailure failure = reader.Failure.ShouldNotBeNull();
+        failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
+        (failure.PlaceLost, failure.LastSequenceNumber).ShouldBe((null, 5));
+    }
+
+#pragma warning disable CA2201, MA0012 // It stands for the runtime's own one.
+    private static Exception MistakeOf(bool hasNoMemory) =>
+        hasNoMemory ? new OutOfMemoryException() : new InvalidOperationException("the program's mistake");
+#pragma warning restore CA2201, MA0012
+
+    /// <summary>
+    /// Behind the break, the hub begins with event 8, and the strategy throws as it hears that the receiver has worked. 8 stays out, and so does the item for it if it can't be read. That the events in front of it have
+    /// gone is known by then, and comes first (decision 0200, point 5).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_TheStrategyThrowsAtALaterEventAfterABreak_SaysWhatIsMissingFirst(bool isUnreadable)
+    {
+        HubReader reader = await BrokenBehindFiveAsync();
+        _strategy.ThrowsIn = "Ended";
+        _hub.Give(isUnreadable ? Unreadable(8) : Message(8));
+
+        await ShouldReportAsync(reader, Lost(5, 8));
+
+        (await ReadAsync(reader)).ShouldBe(PartitionItem.Failed);
+        LiveFailure failure = reader.Failure.ShouldNotBeNull();
+        failure.Tries.ShouldNotBeNull().Exception.ShouldBeSameAs(_strategy.Mistake);
+        failure.LastSequenceNumber.ShouldBe(5);
+    }
 }

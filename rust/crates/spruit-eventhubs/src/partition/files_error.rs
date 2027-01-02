@@ -3,6 +3,8 @@
 use super::listed_file::Unavailable;
 use super::resume::Reference;
 use super::steps::FailureKind;
+#[cfg(feature = "storage")]
+use super::which_error::{Rank, Ranked};
 use crate::capture::batch::push_row;
 use crate::capture::error_name::ErrorName;
 use crate::event::position::EventPosition;
@@ -100,6 +102,24 @@ pub(super) enum Group {
     CannotBeRead,
 }
 
+#[cfg(feature = "storage")]
+impl Ranked for FilesError {
+    fn rank(&self) -> Rank {
+        match self {
+            Self::Read(ReadError::OutOfMemory) => Rank::Memory,
+            Self::Read(ReadError::Capture(error))
+                if error.kind() == CaptureErrorKind::SequenceNumberNotRising =>
+            {
+                Rank::Sign
+            }
+            Self::Read(ReadError::Capture(_) | ReadError::Io(_))
+            | Self::Unavailable(_)
+            | Self::OffsetNotFound { .. }
+            | Self::PositionMismatch(_) => Rank::Other,
+        }
+    }
+}
+
 impl FilesError {
     /// For a file that is not named yet.
     pub(super) fn unavailable(why: Unavailable) -> Self {
@@ -126,6 +146,16 @@ impl FilesError {
             Self::Read(ReadError::OutOfMemory | ReadError::Io(_))
             | Self::OffsetNotFound { .. }
             | Self::PositionMismatch(_) => self,
+        }
+    }
+
+    /// The same error of a file, once the program has had another last event.
+    #[cfg(feature = "storage")]
+    pub(super) fn after(self, last: Option<i64>) -> Self {
+        if let Self::Read(ReadError::Capture(error)) = self {
+            Self::Read(ReadError::Capture(error.after(last)))
+        } else {
+            self
         }
     }
 

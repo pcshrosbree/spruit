@@ -230,6 +230,25 @@ impl<E> FilesSteps<E> {
         }
     }
 
+    /// The error that is to come, if it is one of these, without what stands in front of it and without a new start that is still looked for. The read has ended then.
+    pub(crate) fn take_what_waits(
+        &mut self,
+        is_one: impl FnOnce(&Cause<E>) -> bool,
+    ) -> Option<Failure<E>> {
+        let failure = if self.failure.is_some() {
+            &mut self.failure
+        } else {
+            &mut self.waiting.failure
+        };
+        failure.take_if(|failure| is_one(&failure.cause))
+    }
+
+    /// Why the read ends, while only a new start is still looked for behind the file.
+    #[cfg(feature = "storage")]
+    pub(crate) fn why_it_fails(&self) -> Option<&Cause<E>> {
+        self.failure.as_ref().map(|failure| &failure.cause)
+    }
+
     /// Whether the read has its error already, and only a new start is still looked for behind the file.
     pub(crate) fn has_failed(&self) -> bool {
         self.failure.is_some()

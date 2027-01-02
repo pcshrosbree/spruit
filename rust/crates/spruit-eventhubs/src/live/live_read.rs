@@ -45,12 +45,13 @@ use crate::event::position::EventPosition;
 use crate::partition::first_checkpoint::FirstCheckpoint;
 use crate::partition::known_events::{KnownEvent, KnownEvents};
 use crate::partition::resume::{Reference, Resume, Side};
+use crate::partition::which_error::{Rank, Ranked, first_of};
 use crate::partition::{Item, Start};
 use crate::retry::RetryFailure;
 use crate::retry::clock::passes;
 use crate::retry::run::SharedPanic;
 use crate::retry::steps::RequestEnd;
-pub(crate) use at_a_checkpoint::{HubAtTheCheckpoint, NextOfTheHub};
+pub(crate) use at_a_checkpoint::{FailedAt, FailedStart, HubAtTheCheckpoint, NextOfTheHub};
 use at_a_number::{FirstEvent, hears};
 use at_an_offset::not_reached;
 pub(crate) use at_an_offset::{FirstAtTheOffset, HubsWord, OffsetStart, OtherEvent};
@@ -97,7 +98,7 @@ pub(crate) enum LiveReadError {
         /// Of the last event that came out.
         last_sequence_number: Option<i64>,
     },
-    /// At a sequence number, at the newest event or at a time. Nothing has come out.
+    /// At a sequence number, at the newest event or at a time. No event has come out.
     #[error("the read could not start at {requested}{}: {why}", unasked(*.first_found))]
     NotStarted {
         requested: Wanted,
@@ -138,6 +139,52 @@ pub(crate) enum LiveReadError {
         awaited: EventPosition,
         found: EventPosition,
     },
+}
+
+impl Ranked for LiveReadError {
+    fn rank(&self) -> Rank {
+        match self {
+            Self::NotOpened { ending, .. } | Self::Ended { ending, .. }
+                if ending.kind == EndingKind::PlaceRefused =>
+            {
+                Rank::Sign
+            }
+            Self::NotOpened { ending, .. } | Self::Ended { ending, .. }
+                if ending.kind == EndingKind::OutOfMemory =>
+            {
+                Rank::Memory
+            }
+            Self::PlaceRefused { .. }
+            | Self::Message(LiveError::Event {
+                fault: LiveFault::SequenceNumberNotRising,
+                ..
+            }) => Rank::Sign,
+            Self::StrategyPanicked(_) => Rank::Strategy,
+            Self::NotAsked { why, .. }
+            | Self::NotStarted {
+                why: NotUseful::Failed(why),
+                ..
+            } if matches!(why, NoRange::StrategyPanicked(_)) => Rank::Strategy,
+            Self::NotAsked { why, .. }
+            | Self::NotStarted {
+                why: NotUseful::Failed(why),
+                ..
+            } if matches!(why, NoRange::OutOfMemory) => Rank::Memory,
+            Self::Message(LiveError::Memory(_)) => Rank::Memory,
+            Self::NotOpened { .. }
+            | Self::Ended { .. }
+            | Self::NotAsked { .. }
+            | Self::NotStarted { .. }
+            | Self::Message(LiveError::Event { .. })
+            | Self::NotTheSame { .. }
+            | Self::GaveUp { .. }
+            | Self::OffsetNotFound(_)
+            | Self::NotReached { .. }
+            | Self::PositionMismatch(_)
+            | Self::MismatchWithoutOffset(_)
+            | Self::HasGoneBack(_) => Rank::Other,
+        }
+    }
 }
 
 /// Why a try to have a receiver has failed. It has no text of the hub's, nor of a library's.
@@ -283,6 +330,12 @@ enum Came {
     Answer(Result<Result<Useful, NotUseful>, NoRange>),
 }
 
+impl Came {
+    fn is_a_refusal(&self) -> bool {
+        matches!(self, Self::Messages(Err(ending)) if ending.kind == EndingKind::PlaceRefused)
+    }
+}
+
 /// What the hub has named, and what that means.
 type Said = (Newest, Option<EventPosition>);
 
@@ -342,6 +395,12 @@ pub(crate) struct LiveRead<P: HubPartition> {
     question: Option<RepeatedQuestion>,
     /// It failed in a way that ends the read, but something came from the receiver at the same moment. That comes out first.
     failed_question: Option<NoRange>,
+    /// The event at which the read has ended. While an event is looked at, this is that one. At a start, one from before it doesn't count.
+    ends_at: Option<FailedAt>,
+    /// Where the start was when the read ended at it.
+    ended_start: Option<HubStart>,
+    /// A failure of the strategy or a lack of memory that has given way to a sign of another history. Whoever goes on in spite of that sign asks for it.
+    gave_way: Option<LiveReadError>,
     /// What the hub had named when a silence was over. The new receiver shows what that means.
     sought: Option<Said>,
     /// Whether there has been a receiver.
@@ -428,6 +487,9 @@ where
             forced: None,
             question: None,
             failed_question: None,
+            ends_at: None,
+            ended_start: None,
+            gave_way: None,
             sought: None,
             has_been_open: false,
             tries: HubTries::new(access),
@@ -499,16 +561,40 @@ where
         if let Some(Ok(item)) = self.ready.front()
             && let Err(error) = self.first_checkpoint.sees(item.events())
         {
-            let ended = self.take_what_has_ended_it();
-            self.fails(ended.unwrap_or_else(|| LiveError::from(error).into()));
+            // The event doesn't come out, and no error is ready behind it.
+            self.ready.clear();
+            self.fails_behind(LiveError::from(error).into(), None);
         }
         self.ready.pop_front()
     }
 
-    /// The first item doesn't come out, and nothing behind it. But what has ended the read already, such as a strategy that panicked, may not get lost.
-    pub(crate) fn take_what_has_ended_it(&mut self) -> Option<LiveReadError> {
-        let ended = self.ready.drain(..).find_map(Result::err);
-        ended.or_else(|| Some(not_told(self.failed_question.take()?, None)))
+    /// See [`Self::gave_way`].
+    pub(crate) fn take_what_gave_way(&mut self) -> Option<LiveReadError> {
+        self.gave_way.take()
+    }
+
+    /// As [`first_of`], and a sign hides neither of the two failures that it goes before.
+    fn weighs(&mut self, error: LiveReadError, other: Option<LiveReadError>) -> LiveReadError {
+        let Some(other) = other else {
+            return error;
+        };
+        let (first, second) = if other.rank() < error.rank() {
+            (other, error)
+        } else {
+            (error, other)
+        };
+        if first.rank() == Rank::Sign && matches!(second.rank(), Rank::Strategy | Rank::Memory) {
+            self.gave_way = Some(match self.gave_way.take() {
+                Some(before) => first_of(before, Some(second)),
+                None => second,
+            });
+        }
+        first
+    }
+
+    /// What the read would end with behind the events that it has in hand. Whoever gives its items out doesn't give those.
+    pub(crate) fn take_failed_question(&mut self) -> Option<LiveReadError> {
+        (self.failed_question.take()).map(|why| not_told(why, None))
     }
 
     /// The step in front of the first item: the checkpoint that stands there (ITEM-19, decision 0197). At a start at the newest event, this asks the hub for that event. At
@@ -639,19 +725,21 @@ where
         }
     }
 
-    /// Does what follows from a message. If that ends the read, and a question of a silence had failed before the message came, the failure ends it (decision 0183).
-    /// An item that is ready by then is settled without that question, and comes first. One that still needs the hub's answer isn't ready.
+    /// Does what follows from a message. A question of a silence can have failed before the message came (decision 0183). An item that is ready by then is settled without
+    /// that question, and comes first. One that still needs the hub's answer isn't ready.
     fn works_off(&mut self, message: Message) {
         // A message that ends the read can count there already.
         let last_sequence_number = self.state.last_sequence_number();
-        let outcome = self.look_at(message);
-        // The first event of a start can wait for an answer although its own error comes behind that.
-        let is_the_end = outcome.is_err()
-            || (self.first_event.as_ref()).is_some_and(|first| first.item.is_err());
-        if is_the_end && let Some(why) = self.failed_question.take() {
+        if let Err(error) = self.look_at(message) {
+            self.fails_behind(error, last_sequence_number);
+            return;
+        }
+        self.ends_at = None;
+        // The first event of a start can wait for an answer although its own error comes behind that. It can't be used, so it is no sign.
+        if (self.first_event.as_ref()).is_some_and(|first| first.item.is_err())
+            && let Some(why) = self.failed_question.take()
+        {
             self.is_not_told(why, last_sequence_number);
-        } else if let Err(error) = outcome {
-            self.fails(error);
         }
     }
 
@@ -741,15 +829,16 @@ where
         self.counts_what_ran_out(since);
         // The program may have been away as the repair fell due. Then that comes first, and what has come after it.
         let is_repaired = can_be_repaired && since.elapsed() >= REPAIRED_AFTER;
-        let told = if is_repaired {
-            self.has_answered()
-        } else {
-            Ok(())
-        };
-        match told {
-            Ok(()) => self.hears(came, looks),
-            Err(error) => self.fails(error),
+        if is_repaired && let Err(error) = self.has_answered() {
+            // Of what has come, only a refusal goes before that. Nobody has looked at the messages yet.
+            if !came.is_a_refusal() {
+                return self.fails(error);
+            }
+            if let LiveReadError::StrategyPanicked(panic) = error {
+                self.failed_question = Some(NoRange::StrategyPanicked(panic));
+            }
         }
+        self.hears(came, looks);
     }
 
     /// Does what follows from a wait for an open receiver.
@@ -759,10 +848,17 @@ where
                 self.silence.begins_anew();
                 self.failed_question = self.lets_go_of_the_question();
             }
-            Came::Messages(Err(ending)) => match self.lets_go_of_the_question() {
-                Some(why) => self.is_not_told(why, self.state.last_sequence_number()),
-                None => self.has_ended(ending),
-            },
+            Came::Messages(Err(ending)) => {
+                let asked = self.lets_go_of_the_question();
+                self.failed_question = self.failed_question.take().or(asked);
+                match self
+                    .failed_question
+                    .take_if(|_| ending.kind != EndingKind::PlaceRefused)
+                {
+                    Some(why) => self.is_not_told(why, self.state.last_sequence_number()),
+                    None => self.has_ended(ending),
+                }
+            }
             Came::Nothing if looks => match self.sought.take().or_else(|| self.doubted()) {
                 Some(said) => match self.last_event() {
                     Ok(last) => self.looked_in_vain(last, Some(said)),
@@ -797,7 +893,7 @@ where
 
     /// The question has failed in a way that ends the read. The number is that of the last event that came out.
     fn is_not_told(&mut self, why: NoRange, last_sequence_number: Option<i64>) {
-        self.fails(not_told(why, last_sequence_number));
+        self.fails_behind(not_told(why, last_sequence_number), last_sequence_number);
     }
 
     /// The event against which the hub's newest one is held.
@@ -1040,7 +1136,7 @@ where
     }
 
     /// An event has come that the program has not had or that ends the read, or the receiver has been open for long enough. The strategy hears of it before
-    /// anything comes out for that. If it panics, nothing does.
+    /// anything comes out for that. If it panics, the event itself stays away, and only a gap item that is settled by then comes.
     fn has_answered(&mut self) -> Result<(), LiveReadError> {
         if let Link::Open(open) = &mut self.link
             && std::mem::take(&mut open.owes_repair)
@@ -1065,8 +1161,7 @@ where
         let Some(held) = self.held.take() else {
             return;
         };
-        // If a question of a silence has failed before this one, the read ends with that.
-        match known.map_err(|why| self.failed_question.take().unwrap_or(why)) {
+        match known {
             Ok(known) => {
                 let named = self.jumps.named();
                 let gaps = [held.jump.gap(known, named), held.jump.known_missing(named)];
@@ -1094,8 +1189,13 @@ where
         self.state.no_memory_for = Some(sequence_number);
     }
 
-    /// The read ends behind what is ready. The receiver closes now, and not only once the program has heard of it.
     fn fails(&mut self, error: LiveReadError) {
+        self.fails_behind(error, self.state.last_sequence_number());
+    }
+
+    /// The read ends behind what is ready, with this error or with another one that it has in hand and that goes before it. The receiver closes now, and not only once the
+    /// program has heard of it. The number is that of the last event that came out.
+    fn fails_behind(&mut self, error: LiveReadError, last_sequence_number: Option<i64>) {
         self.link = Link::Over;
         let error = if matches!(
             error,
@@ -1106,15 +1206,23 @@ where
             self.tries.is_given_up();
             error
         } else {
-            // An answer of the hub's ends the try too. What the strategy panics with as it hears of that goes first.
-            (self.tries.has_answered()).map_or_else(LiveReadError::StrategyPanicked, |()| error)
+            // An answer of the hub's ends the try too, and the strategy can panic as it hears of that.
+            let told = self.tries.has_answered().err();
+            self.weighs(error, told.map(LiveReadError::StrategyPanicked))
         };
+        let error = match self.failed_question.take() {
+            Some(why) => self.weighs(not_told(why, last_sequence_number), Some(error)),
+            None => error,
+        };
+        if matches!(error.rank(), Rank::Strategy | Rank::Memory) && self.ready.is_empty() {
+            self.ready
+                .extend(self.known_to_be_missing().map(|gap| Ok(Item::Gap(gap))));
+        }
         self.kept = Kept::default();
         self.sought_offset = None;
-        self.number = None;
+        self.ended_start = self.number.take();
         self.first_event = None;
         self.question = None;
-        self.failed_question = None;
         self.sought = None;
         if let Some(forced) = &mut self.forced {
             forced.read_is_over();
@@ -1136,12 +1244,24 @@ where
             ..
         } = error
         {
+            self.ends_at = Some(FailedAt {
+                number: sequence_number,
+                position: sequence_number.zip(enqueued_time).map(
+                    |(sequence_number, enqueued_time)| EventPosition {
+                        sequence_number,
+                        enqueued_time,
+                    },
+                ),
+                is_whole: false,
+            });
             if self.number.is_some() {
                 return self.cannot_use_at_the_start(error);
             }
-            self.has_answered()?;
+            // A gap item that is due comes out also if the strategy panics.
+            let told = self.has_answered();
             let gap = self.steps.cannot_be_placed(sequence_number, enqueued_time);
             self.ready.extend(gap.map(|gap| Ok(Item::Gap(gap))));
+            return Err(first_of(error.into(), told.err()));
         }
         Err(error.into())
     }
@@ -1169,17 +1289,28 @@ where
         };
         let arrival = arrival_of(&reading, &batch)?;
         let position = arrival.position;
+        let can_be_the_first = (self.number.as_ref()).is_none_or(|it| it.can_begin_with(position));
+        self.ends_at = can_be_the_first.then(|| FailedAt::whole(position));
         if self.number.is_some() && !self.comes_to_the_start(arrival)? {
             return Ok(());
         }
         let is_the_first = !is_compared && !self.steps.has_met_an_event();
         self.first = is_the_first.then(|| whole(arrival)).transpose()?;
         let outcome = self.steps.comes(arrival, self.jumps.named());
+        let mut told = None;
         if outcome.then != Then::PassOver {
-            self.has_answered()?;
+            told = self.has_answered().err();
             self.silence.an_event_came();
         }
         self.ready.extend(outcome.gap.map(|gap| Ok(Item::Gap(gap))));
+        if matches!(outcome.then, Then::Give | Then::GiveInstead(_))
+            && let Some(panic) = told.take()
+        {
+            // The event itself comes after a restart.
+            let missing = outcome.known_missing;
+            self.ready.extend(missing.map(|gap| Ok(Item::Gap(gap))));
+            return Err(panic);
+        }
         let item = match outcome.then {
             Then::Give => {
                 if compares {
@@ -1212,26 +1343,31 @@ where
                 return Ok(());
             }
             Then::NotRising | Then::Mismatch(_) | Then::NotTheSame(_) => {
-                return Err(why_it_ends(outcome.then, arrival));
+                let error = why_it_ends(outcome.then, arrival);
+                return Err(self.weighs(error, told));
             }
         };
+        self.ready
+            .extend(outcome.known_missing.map(|gap| Ok(Item::Gap(gap))));
+        self.gives(item, position, outcome.jump, last_sequence_number);
+        Ok(())
+    }
+
+    /// At a start, or behind a jump, the item has to wait.
+    fn gives(
+        &mut self,
+        item: Item,
+        position: EventPosition,
+        jump: Option<Jump>,
+        last_sequence_number: Option<i64>,
+    ) {
         if self.number.is_some() {
             self.first_event = Some(FirstEvent {
                 number: position.sequence_number,
                 next_found: Some(position),
                 item: Ok(item),
             });
-        } else {
-            self.ready
-                .extend(outcome.known_missing.map(|gap| Ok(Item::Gap(gap))));
-            self.gives(item, outcome.jump, last_sequence_number);
-        }
-        Ok(())
-    }
-
-    /// Behind a jump, the item has to wait.
-    fn gives(&mut self, item: Item, jump: Option<Jump>, last_sequence_number: Option<i64>) {
-        if let Some(jump) = jump {
+        } else if let Some(jump) = jump {
             self.held = Some(Held {
                 jump,
                 item,

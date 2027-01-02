@@ -7,6 +7,7 @@
 use std::mem;
 use std::time::Duration;
 
+use super::from_a_checkpoint::are_of_two_histories;
 use super::in_a_search::Aim;
 use super::{Asked, JoinedItem, JoinedRead, JoinedReadError, Origin, Phase, written_down};
 use crate::event::batch::EventBatch;
@@ -15,7 +16,7 @@ use crate::live::hub::HubPartition;
 use crate::live::hub_question::{AfterNoRange, HubQuestion, NoRange};
 use crate::live::hub_start::{HubStart, SoughtHubStart};
 use crate::live::jump_check::{Heard, NotUseful, RepeatedQuestion, Useful};
-use crate::live::live_read::{LiveRead, LiveReadError};
+use crate::live::live_read::{FailedStart, LiveRead, LiveReadError};
 use crate::live::number_start::{Wanted, reference_of};
 use crate::live::time_start::MetInTheFiles;
 use crate::partition::fetched_files::FilesNext;
@@ -25,6 +26,7 @@ use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::Reference;
 use crate::partition::search::LastInTheFiles;
 use crate::partition::stored_files::StoredFiles;
+use crate::partition::which_error::{Rank, Ranked};
 use crate::partition::{Gap, GapReason, Item};
 use crate::question::PartitionRange;
 
@@ -312,6 +314,9 @@ where
             }
             return;
         }
+        if let Some(failed) = hub.take_failed_start() {
+            return self.fails_at_the_start(failed, first.event.position, &number, purpose);
+        }
         let of_the_files = first.event.position;
         let event = hub.take_first();
         let place =
@@ -377,6 +382,47 @@ where
         }
     }
 
+    /// The strategy has panicked at the hub's first event, or memory has run out. What both sources show still comes out, as far as nobody has to be asked for it (decision
+    /// 0200, point 5).
+    fn fails_at_the_start(
+        &mut self,
+        failed: FailedStart,
+        of_the_files: EventPosition,
+        number: &HubStart,
+        purpose: Purpose,
+    ) {
+        let first_number = of_the_files.sequence_number;
+        // What the hub has shown since it was opened counts too.
+        let number = failed.start.as_ref().unwrap_or(number);
+        let is_another_history = are_of_two_histories(of_the_files, &failed.at);
+        let hubs_number = match number {
+            // It is enough, also if the event's time can't be used.
+            HubStart::Number(_) => failed.at.number,
+            // Without its time, nobody can say on which side of the start the event lies.
+            HubStart::Time(_) => failed.at.position.map(|event| event.sequence_number),
+        };
+        let gap = match (hubs_number, purpose) {
+            (None, _) => None,
+            // The hub's event is the first one of the read, if it is one of this history.
+            (Some(hub), _) if hub < first_number => failed.gap.filter(|_| !is_another_history),
+            (Some(_), Purpose::ToCompare(gap)) => gap,
+            (Some(_), Purpose::ForEarlierOnes) if number.needs_the_hubs_word(first_number) => {
+                number.known_gap(first_number, Some(of_the_files))
+            }
+            (Some(_), Purpose::ForEarlierOnes) => number.gap(first_number, Some(of_the_files)),
+        };
+        let gap = gap.map(|gap| Gap {
+            // Behind another history, nothing tells which event comes next.
+            next_found: gap.next_found.filter(|_| !is_another_history),
+            ..gap
+        });
+        self.ready.extend(gap.map(|gap| Ok(JoinedItem::Gap(gap))));
+        if is_another_history {
+            self.ready.push_back(Ok(JoinedItem::Gap(ANOTHER_HISTORY)));
+        }
+        self.fails(failed.error);
+    }
+
     /// The hub has been asked again, since it gave no event before the files' first one.
     pub(super) fn is_told_what_has_gone(
         &mut self,
@@ -388,17 +434,37 @@ where
         let (start, found) = (question.start, place.sequence_number);
         let number = question.number;
         self.hears(&question.heard);
-        match question.outcome {
-            Ok(Ok(_)) => {
-                let gap = (number.as_ref()).and_then(|number| number.gap(found, Some(place)));
-                if let Some(number) = &number {
-                    (self.known).are_passed_over(number.passed_over_behind(place));
-                }
-                self.begins_with_the_files_event(first, gap, of_the_hub);
-            }
-            Ok(Err(why)) => self.fails(not_started(start, Some(found), why)),
-            Err(why) => self.fails(not_started(start, Some(found), NotUseful::Failed(why))),
+        let why = match question.outcome {
+            Ok(Ok(_)) => None,
+            Ok(Err(why)) => Some(why),
+            Err(why) => Some(NotUseful::Failed(why)),
+        };
+        let is_another_history = of_the_hub.place.is_some_and(|hub| is_another(hub, place));
+        let gap = number.as_ref().and_then(|number| match why {
+            None => number.gap(found, Some(place)),
+            // Without that answer, only what earlier ones have shown is settled (decision 0200, point 5).
+            Some(_) => number.known_gap(found, Some(place)),
+        });
+        let error = why.map(|why| not_started(start, Some(found), why));
+        // Another history ends the read by itself, and only these two take the place of its error.
+        let comes = |error: &LiveReadError| {
+            !is_another_history || matches!(error.rank(), Rank::Strategy | Rank::Memory)
+        };
+        if let Some(error) = error.filter(comes) {
+            // Behind another history, nothing tells which event comes next.
+            let gap = gap.map(|gap| Gap {
+                next_found: gap.next_found.filter(|_| !is_another_history),
+                ..gap
+            });
+            let other = is_another_history.then_some(ANOTHER_HISTORY);
+            let items = gap.into_iter().chain(other);
+            self.ready.extend(items.map(|gap| Ok(JoinedItem::Gap(gap))));
+            return self.fails(error);
         }
+        if let Some(number) = &number {
+            (self.known).are_passed_over(number.passed_over_behind(place));
+        }
+        self.begins_with_the_files_event(first, gap, of_the_hub);
     }
 
     /// The hub has given no event before this one of the files. So the read begins with it, unless what the hub has given speaks against that.
