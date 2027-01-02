@@ -520,12 +520,12 @@ impl<B: AsyncWrite + Unpin> AsyncWrite for Copied<B> {
 }
 
 /// One of the two reads.
-enum Read<'f, P: HubPartition> {
+enum Read<P: HubPartition> {
     OfTheHub(Box<LiveRead<P>>),
-    OfBoth(Box<JoinedRead<'f, P>>),
+    OfBoth(Box<JoinedRead<P>>),
 }
 
-impl<P: HubPartition + HubQuestion + Clone> Read<'_, P>
+impl<P: HubPartition + HubQuestion + Clone> Read<P>
 where
     P::Receiver: 'static,
 {

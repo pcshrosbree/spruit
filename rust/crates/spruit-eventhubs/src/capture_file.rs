@@ -8,7 +8,7 @@ mod file_in_parts;
 
 pub use blocks::{CaptureBlock, CaptureBlocks};
 pub(crate) use file_buffer::FileBuffer;
-pub(crate) use file_events::{BlockEvents, FileEvents, Stored, unusable};
+pub(crate) use file_events::{FileEvents, Stored, unusable};
 #[cfg(feature = "storage")]
 pub(crate) use file_in_parts::FileInParts;
 

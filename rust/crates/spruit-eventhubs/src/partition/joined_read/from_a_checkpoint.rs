@@ -5,7 +5,8 @@
 
 use std::time::Duration;
 
-use super::{FilesPart, JoinedItem, JoinedRead, JoinedReadError, Last, Phase, copy_of};
+use super::in_a_search::Aim;
+use super::{JoinedItem, JoinedRead, JoinedReadError, Last, Phase, copy_of};
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::{HubQuestion, NoRange};
@@ -19,13 +20,14 @@ use crate::partition::files_error::{FilesError, Mismatch};
 use crate::partition::join::{Beginning, beginning};
 use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::{AtTheCheckpoint, EventBehind, Hiding, Reference, Resume, Side};
-use crate::partition::{FilesRead, Gap, GapReason};
+use crate::partition::stored_files::{Looked, StoredFiles};
+use crate::partition::{Gap, GapReason};
 
 /// The checkpoint, and what the files have around its event.
-pub(super) struct Checkpoint<'f> {
-    files: Box<FilesRead<'f>>,
+pub(super) struct Checkpoint {
+    files: Box<StoredFiles>,
     resume: Resume,
-    behind: Option<Box<EventBehind<'f>>>,
+    behind: Option<Box<EventBehind<'static>>>,
     hidden_by: Option<Hiding>,
 }
 
@@ -87,20 +89,22 @@ impl Resume {
     }
 }
 
-impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
+impl<P: HubPartition + HubQuestion + Clone> JoinedRead<P>
 where
     P::Receiver: 'static,
 {
-    pub(super) fn begins_at_a_checkpoint(&mut self, mut files: Box<FilesRead<'f>>, resume: Resume) {
+    pub(super) fn begins_at_a_checkpoint(&mut self, mut files: Box<StoredFiles>, resume: Resume) {
         if resume.past_unreadable {
             return self.fails(JoinedReadError::PastUnreadable);
         }
         let number = resume.event.position.sequence_number;
         self.heard.goes_on_behind(number);
         self.last_known = resume.last_known();
-        let found = match files.looks_for_the_checkpoint(&resume) {
-            Ok(found) => found,
-            Err(error) => return self.fails(error),
+        let (source, list) = self.later.listed();
+        let found = match files.looks_for_the_checkpoint(&resume, source, list) {
+            Looked::Found(found) => found,
+            Looked::AfterAPart => return self.searches(files, Aim::Checkpoint(resume)),
+            Looked::Ends => return self.ends_in(files),
         };
         match found {
             AtTheCheckpoint::Settled => {
@@ -111,7 +115,7 @@ where
                         merge_time,
                     });
                 }
-                self.phase = Phase::InTheFiles(Box::new(FilesPart::FromAPlace(*files)));
+                self.phase = Phase::InTheFiles(files);
             }
             AtTheCheckpoint::WithoutIt { behind, hidden_by } => {
                 let event = match copy_of(&resume.event) {
@@ -136,7 +140,7 @@ where
     pub(super) fn has_looked_for_the_checkpoint(
         &mut self,
         has_answered: bool,
-        mut found: Checkpoint<'f>,
+        mut found: Checkpoint,
         hub: LiveRead<P>,
     ) {
         let next = if has_answered {
@@ -183,7 +187,7 @@ where
     }
 
     /// The hub has the event. The files' next one is still due.
-    fn is_live_at_it(&mut self, found: Checkpoint<'f>, mut hub: LiveRead<P>) {
+    fn is_live_at_it(&mut self, found: Checkpoint, mut hub: LiveRead<P>) {
         if let Some(behind) = found.behind.filter(|behind| !behind.is_old) {
             still_expects(&behind, &mut hub);
         }
@@ -194,7 +198,7 @@ where
     fn is_live_behind_it(
         &mut self,
         next: Option<NextOfTheHub>,
-        found: Checkpoint<'f>,
+        found: Checkpoint,
         mut hub: LiveRead<P>,
     ) {
         if let Some(behind) = found.behind {
@@ -217,12 +221,7 @@ where
     }
 
     /// The files' next event is much older than the checkpoint's, and the hub hasn't given that one.
-    fn is_from_another_history(
-        &mut self,
-        has_next: bool,
-        found: Checkpoint<'f>,
-        hub: &LiveRead<P>,
-    ) {
+    fn is_from_another_history(&mut self, has_next: bool, found: Checkpoint, hub: &LiveRead<P>) {
         if let Some(trouble) = hub.trouble().filter(|_| !has_next) {
             // Nobody could ask, so the hub can still have it.
             return self.fails(self.no_answer(Some(trouble)));
@@ -242,7 +241,7 @@ where
         &mut self,
         hiding: Hiding,
         next: Option<NextOfTheHub>,
-        mut found: Checkpoint<'f>,
+        mut found: Checkpoint,
         hub: LiveRead<P>,
     ) {
         if found.behind.as_ref().is_some_and(|behind| behind.follows) {
@@ -266,14 +265,14 @@ where
             return;
         }
         drop(hub);
-        self.fails(found.files.is_hidden(hiding));
+        self.ends_at(found.files, hiding);
     }
 
     /// The hub has named its newest event, or gives no useful answer.
     pub(super) fn is_told_the_newest(
         &mut self,
         question: AskedForTheNewest,
-        mut found: Checkpoint<'f>,
+        mut found: Checkpoint,
         mut hub: LiveRead<P>,
     ) {
         let newest = match question.says() {
@@ -307,7 +306,7 @@ where
             None => {
                 drop(hub);
                 match found.hidden_by.take() {
-                    Some(hiding) => self.fails(found.files.is_hidden(hiding)),
+                    Some(hiding) => self.ends_at(found.files, hiding),
                     None => self.fails(self.no_answer(None)),
                 }
             }
@@ -319,7 +318,7 @@ where
         &mut self,
         gap: Option<Gap>,
         next: Option<NextOfTheHub>,
-        found: Checkpoint<'f>,
+        found: Checkpoint,
         hub: LiveRead<P>,
     ) {
         let Checkpoint {
@@ -370,10 +369,8 @@ where
             self.known.goes_on_behind(behind.number.saturating_sub(1));
             self.ready.push_back(Ok(JoinedItem::Gap(gap)));
         }
-        match files.goes_on_with(*behind) {
-            Ok(()) => self.phase = Phase::InTheFiles(Box::new(FilesPart::FromAPlace(*files))),
-            Err(error) => self.fails(error),
-        }
+        files.goes_on_with(*behind);
+        self.phase = Phase::InTheFiles(files);
     }
 }
 

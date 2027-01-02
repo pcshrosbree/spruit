@@ -82,7 +82,7 @@ pub(super) async fn are_there_beside<P: HubPartition + HubQuestion>(
     files.are_there().await;
 }
 
-impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
+impl<P: HubPartition + HubQuestion + Clone> JoinedRead<P>
 where
     P::Receiver: 'static,
 {

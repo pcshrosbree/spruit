@@ -3,16 +3,20 @@
 //! The files either hold that event, or have not come as far, or have gone past it. A file that cannot be read can hide which
 //! of the three it is. And the files can hold another history of the partition, whose numbers begin again (decision 0097).
 
+pub(super) mod look_up;
+
 use std::fmt;
 
+use self::look_up::LookUp;
+use super::begun::Begun;
+use super::by_steps::Over;
 use super::files_error::{FilesError, Group, Mismatch, copied};
 #[cfg(feature = "storage")]
 use super::known_events::KnownEvent;
 use super::search::Place;
-use super::{FilesRead, Gap, GapReason, Ready};
-use crate::ReadError;
+use super::sought::Sought;
+use super::{FilesRead, Gap, GapReason};
 use crate::capture::batch::Event as StoredEvent;
-use crate::event::error::EventFault;
 use crate::event::position::{EventPosition, enqueued_time};
 
 /// The event that a checkpoint names, with the three fields that are compared (ITEM-18).
@@ -57,7 +61,7 @@ const ANOTHER_HISTORY: i64 = 10_000;
 
 /// What the search has met on its way to the checkpoint's event. If it comes to that event, none of it counts.
 #[derive(Default)]
-struct Met {
+pub(super) struct Met {
     /// The fault that decides, of those in files that can hold the event: the first one in the list of the first group (ITEM-19).
     fault: Option<(Group, usize, FilesError)>,
     /// A number inside a file did not rise. The search is over then, and the files behind it can only give the error.
@@ -67,17 +71,15 @@ struct Met {
 }
 
 /// What a file has for the event that is looked for.
-enum Found {
+pub(super) enum Found {
     /// An event with its number.
     Same,
     /// A later event, and whether it is the first of its file.
     Later { is_first: bool },
-    /// Neither.
-    Nothing,
 }
 
 /// Where the search for an event has ended.
-enum Ended<'f> {
+pub(super) enum Ended<'f> {
     /// At an event with its number.
     AtItsNumber(Place<'f>),
     /// At the first later one, and whether that is the first of its file.
@@ -141,6 +143,11 @@ impl<'f> EventBehind<'f> {
         (self.position).map_or(KnownEvent::Number(self.number), KnownEvent::Event)
     }
 
+    /// The read goes on with it.
+    pub(super) fn begins(self) -> Begun<'f> {
+        Begun::at(self.place)
+    }
+
     fn of(place: Place<'f>, is_first: bool, resume: &Resume) -> Result<Option<Self>, FilesError> {
         let Some(event) = place.event() else {
             return Ok(None);
@@ -191,6 +198,14 @@ impl Resume {
             last_known: self.last_known(),
             next_found: None,
         }
+    }
+
+    /// The read goes on by this event, which matches that of the checkpoint.
+    fn begins_at<'f>(&self, place: Place<'f>, matched: Match) -> Result<Begun<'f>, FilesError> {
+        Ok(Begun {
+            unproven: (matched == Match::Probable).then(|| self.unproven()),
+            ..Begun::on(self.side, place)?
+        })
     }
 
     /// Whether nothing can be missing between the checkpoint and an event with this number. If the checkpoint's event is still
@@ -249,9 +264,37 @@ impl Met {
 }
 
 impl<'f> FilesRead<'f> {
-    pub(super) fn resume(&mut self, resume: &Resume) -> Result<Ready, FilesError> {
-        self.takes_the_merge_time(resume.side);
-        let (ended, met) = self.look_up(&resume.event)?;
+    pub(super) fn resume(&mut self, resume: &Resume) -> Result<Begun<'f>, FilesError> {
+        self.sought.takes_the_merge_time(resume.side);
+        let found = self.looks_up(&resume.event)?;
+        self.sought.resumes(found, resume)
+    }
+
+    /// Goes to the first event with this one's number or a greater one.
+    fn looks_up(&mut self, event: &Reference) -> Result<(Ended<'f>, Met), FilesError> {
+        Ok(ended(
+            self.runs(LookUp::begins(event.clone(), self.files.len()))?,
+        ))
+    }
+}
+
+/// What follows from a search for the event of a checkpoint.
+impl Sought {
+    pub(super) fn takes_the_merge_time(&mut self, side: Side) {
+        if let Side::After {
+            merge_time: Some(time),
+        } = side
+        {
+            self.merge_time = Some(time);
+        }
+    }
+
+    /// For a read of files alone.
+    pub(super) fn resumes<'f>(
+        &mut self,
+        (ended, met): (Ended<'f>, Met),
+        resume: &Resume,
+    ) -> Result<Begun<'f>, FilesError> {
         match ended {
             Ended::AtItsNumber(place) => self.resume_at(place, resume, met),
             Ended::Behind { place, is_first } => {
@@ -261,93 +304,66 @@ impl<'f> FilesRead<'f> {
         }
     }
 
-    fn takes_the_merge_time(&mut self, side: Side) {
-        if let Side::After {
-            merge_time: Some(time),
-        } = side
-        {
-            self.read.start_at_merge_time(time);
-        }
+    /// The read ends with the error of a damaged file that can hold the event.
+    #[cfg(feature = "storage")]
+    pub(super) fn is_hidden_by<'f>(&mut self, Hiding((index, error)): Hiding) -> Begun<'f> {
+        self.next = index.saturating_add(1);
+        Begun::failed(error)
     }
 
-    /// Looks for the event of a checkpoint, for a read that can ask the hub for it too (decision 0177). If the files settle it by themselves, the next item is
-    /// what follows from that.
+    /// For a read that can ask the hub for the event too. If the files settle it by themselves, this says what follows from that.
     #[cfg(feature = "storage")]
-    pub(super) fn looks_for_the_checkpoint(
+    pub(super) fn settles_the_checkpoint<'f>(
         &mut self,
+        (ended, met): (Ended<'f>, Met),
         resume: &Resume,
-    ) -> Result<AtTheCheckpoint<'f>, FilesError> {
-        self.start = None;
-        self.takes_the_merge_time(resume.side);
-        let found = self.settles_the_checkpoint(resume);
-        found.map_err(|error| self.described(error))
-    }
-
-    #[cfg(feature = "storage")]
-    fn settles_the_checkpoint(
-        &mut self,
-        resume: &Resume,
-    ) -> Result<AtTheCheckpoint<'f>, FilesError> {
-        let (ended, met) = self.look_up(&resume.event)?;
+    ) -> Result<(AtTheCheckpoint<'f>, Option<Begun<'f>>), FilesError> {
         let place = match ended {
             Ended::AtItsNumber(place) => {
                 self.last_event_in = self.next.checked_sub(1);
-                self.ready = self.resume_at(place, resume, met)?;
-                return Ok(AtTheCheckpoint::Settled);
+                let begun = self.resume_at(place, resume, met)?;
+                return Ok((AtTheCheckpoint::Settled, Some(begun)));
             }
             Ended::Behind { place, is_first } => Some((place, is_first)),
             Ended::WithTheFiles => None,
         };
         let hidden_by = self.end_at_a_fault(met.fault)?.map(Hiding);
         if let Some(event) = met.another_history {
-            self.ready = disagreeing(resume, event)?;
-            return Ok(AtTheCheckpoint::Settled);
+            let begun = disagreeing(resume, event)?;
+            return Ok((AtTheCheckpoint::Settled, Some(begun)));
         }
         let behind = place.map(|(place, is_first)| EventBehind::of(place, is_first, resume));
-        Ok(AtTheCheckpoint::WithoutIt {
+        let found = AtTheCheckpoint::WithoutIt {
             behind: behind.transpose()?.flatten().map(Box::new),
             hidden_by,
-        })
-    }
-
-    /// Begins with an event that the hub has given, or right behind it, if the files hold it too (decision 0055, point 11). Then the next item is what comes from
-    /// there on. This read of the files is over otherwise.
-    #[cfg(feature = "storage")]
-    pub(super) fn begins_where_the_hub_does(
-        &mut self,
-        event: Reference,
-        side: Side,
-    ) -> Result<InTheFiles, FilesError> {
-        self.start = None;
-        let resume = Resume {
-            event,
-            side,
-            past_unreadable: false,
         };
-        let found = self.looks_for_the_hubs_event(&resume);
-        found.map_err(|error| self.described(error))
+        Ok((found, None))
     }
 
+    /// Whether the files hold an event that the hub has given. If they do, the read goes on there.
     #[cfg(feature = "storage")]
-    fn looks_for_the_hubs_event(&mut self, resume: &Resume) -> Result<InTheFiles, FilesError> {
-        let (ended, met) = self.look_up(&resume.event)?;
+    pub(super) fn has_the_hubs_event<'f>(
+        &mut self,
+        (ended, met): (Ended<'f>, Met),
+        resume: &Resume,
+    ) -> Result<(InTheFiles, Option<Begun<'f>>), FilesError> {
         let (place, is_first) = match ended {
             Ended::AtItsNumber(place) => {
                 let event = place.event();
                 let matched = event.and_then(|event| resume.event.matched_by(event));
                 if let Some(matched) = matched.filter(|_| !met.has_fallen) {
-                    self.unproven = (matched == Match::Probable).then(|| resume.unproven());
-                    self.ready = self.begin_on(place, resume.side)?;
-                    return Ok(InTheFiles::TheSame);
+                    let begun = resume.begins_at(place, matched)?;
+                    return Ok((InTheFiles::TheSame, Some(begun)));
                 }
                 let is_whole = event.is_some_and(|event| EventPosition::of(event).is_ok());
                 self.end_at_a_fault(met.fault)?;
                 // A mismatch needs all three fields of both (ITEM-18).
-                return Ok(if is_whole {
+                let found = if is_whole {
                     InTheFiles::AnotherOne
                 } else {
                     InTheFiles::Nothing
-                });
+                };
+                return Ok((found, None));
             }
             Ended::Behind { place, is_first } => (Some(place), is_first),
             Ended::WithTheFiles => (None, false),
@@ -356,94 +372,28 @@ impl<'f> FilesRead<'f> {
         self.end_at_a_fault(met.fault)?;
         let behind = place.map(|place| EventBehind::of(place, is_first, resume));
         let Some(behind) = behind.transpose()?.flatten() else {
-            return Ok(InTheFiles::Nothing);
+            return Ok((InTheFiles::Nothing, None));
         };
         // An event that is much older is none behind this one, whatever its number is (decision 0177, point 2).
         if behind.is_old || met.another_history.is_some() {
-            return Ok(InTheFiles::Nothing);
+            return Ok((InTheFiles::Nothing, None));
         }
-        Ok(InTheFiles::LaterOne(behind.known()))
-    }
-
-    /// The read goes on with this event. The next item is its block, or its own error.
-    #[cfg(feature = "storage")]
-    pub(super) fn goes_on_with(&mut self, behind: EventBehind<'f>) -> Result<(), FilesError> {
-        let begun = self.begin_at(behind.place);
-        self.ready = begun.map_err(|error| self.described(error))?;
-        Ok(())
-    }
-
-    /// The error of the file that can hold the checkpoint's event and can't be read. This read of the files is over.
-    #[cfg(feature = "storage")]
-    pub(super) fn is_hidden(&mut self, Hiding((index, error)): Hiding) -> FilesError {
-        self.next = index.saturating_add(1);
-        self.described(error)
-    }
-
-    /// Goes to the first event with this one's number or a greater one.
-    fn look_up(&mut self, event: &Reference) -> Result<(Ended<'f>, Met), FilesError> {
-        let number = event.position.sequence_number;
-        let is_lower = |first: StoredEvent<'_>| first.sequence_number() <= number;
-        let mut from = self.last_file_that_begins(self.files.len(), is_lower)?;
-        // By its number, this file is where the event should be. If it begins too late for that, it can still hold the event, but
-        // otherwise nothing in it counts yet, and neither does a probable match.
-        if let Some(mut place) =
-            from.take_if(|place| place.event().is_some_and(|first| !event.can_follow(first)))
-        {
-            let index = self.next.saturating_sub(1);
-            if place.holds(event)? {
-                return Ok((Ended::AtItsNumber(place), Met::default()));
-            }
-            from = self.last_file_that_begins(index, |first| event.can_follow(first))?;
-        }
-        let mut met = Met::default();
-        loop {
-            let opened = match from.take() {
-                Some(place) => Ok(Some(place)),
-                None => self.open_next(),
-            };
-            // The file that was opened last, or could not be.
-            let index = self.next.saturating_sub(1);
-            let mut place = match opened {
-                Ok(Some(place)) => place,
-                Ok(None) => return Ok((Ended::WithTheFiles, met)),
-                Err(error) => {
-                    met.fault(index, error.passed_over()?);
-                    continue;
-                }
-            };
-            match place.look_for(event, index, &mut met) {
-                Ok(Found::Same) => return Ok((Ended::AtItsNumber(place), met)),
-                Ok(Found::Later { is_first }) => {
-                    return Ok((Ended::Behind { place, is_first }, met));
-                }
-                Ok(Found::Nothing) => {}
-                Err(error) => met.fault(index, FilesError::from(error).passed_over()?),
-            }
-        }
-    }
-
-    pub(super) fn begin_on(&mut self, place: Place<'f>, side: Side) -> Result<Ready, FilesError> {
-        match side {
-            Side::After { .. } => self.begin_after(place),
-            Side::At => self.begin_at(place),
-        }
+        Ok((InTheFiles::LaterOne(behind.known()), None))
     }
 
     /// The files hold an event with the checkpoint's number.
-    fn resume_at(
+    fn resume_at<'f>(
         &mut self,
         place: Place<'f>,
         resume: &Resume,
         met: Met,
-    ) -> Result<Ready, FilesError> {
+    ) -> Result<Begun<'f>, FilesError> {
         let Some(event) = place.event() else {
-            return Ok(Ready::default());
+            return Ok(Begun::default());
         };
         let matched = resume.event.matched_by(event);
         if let Some(matched) = matched.filter(|_| !met.has_fallen) {
-            self.unproven = (matched == Match::Probable).then(|| resume.unproven());
-            return self.begin_on(place, resume.side);
+            return resume.begins_at(place, matched);
         }
         self.end_at_a_fault(met.fault)?;
         let position = EventPosition::of(event).map_err(|fault| place.unusable(event, fault))?;
@@ -456,13 +406,13 @@ impl<'f> FilesRead<'f> {
     }
 
     /// The files have gone past the checkpoint's event, and the one at `place` is the first later one.
-    fn resume_without_the_event(
+    fn resume_without_the_event<'f>(
         &mut self,
         place: Place<'f>,
         is_first: bool,
         resume: &Resume,
         met: Met,
-    ) -> Result<Ready, FilesError> {
+    ) -> Result<Begun<'f>, FilesError> {
         let fault = self.end_at_a_fault(met.fault)?;
         if let Some(event) = met.another_history {
             return disagreeing(resume, event);
@@ -478,34 +428,39 @@ impl<'f> FilesRead<'f> {
             Some(fault) => Some(self.go_past(fault, resume)?),
         };
         let next_found = place.position();
-        let mut ready = self.begin_at(place)?;
-        ready.gap = reason.map(|reason| Gap {
-            reason,
-            last_known: resume.last_known(),
-            next_found,
-        });
-        Ok(ready)
+        Ok(Begun {
+            gap: reason.map(|reason| Gap {
+                reason,
+                last_known: resume.last_known(),
+                next_found,
+            }),
+            ..Begun::at(place)
+        })
     }
 
     /// The files end without the checkpoint's event or a later one. If all of them can be read, and nothing shows another history,
     /// they only trail.
-    fn resume_behind_the_files(&mut self, resume: &Resume, met: Met) -> Result<Ready, FilesError> {
+    fn resume_behind_the_files<'f>(
+        &mut self,
+        resume: &Resume,
+        met: Met,
+    ) -> Result<Begun<'f>, FilesError> {
         let fault = self.end_at_a_fault(met.fault)?;
         if let Some(event) = met.another_history {
             return disagreeing(resume, event);
         }
         let Some(fault) = fault else {
-            return Ok(Ready::default());
+            return Ok(Begun::default());
         };
         let reason = self.go_past(fault, resume)?;
-        self.next = self.files.len();
-        Ok(Ready {
+        self.next = self.files;
+        Ok(Begun {
             gap: Some(Gap {
                 reason,
                 last_known: resume.last_known(),
                 next_found: None,
             }),
-            ..Ready::default()
+            ..Begun::default()
         })
     }
 
@@ -538,13 +493,23 @@ impl<'f> FilesRead<'f> {
     }
 }
 
+/// Where the search has ended, with what it has met.
+pub(super) fn ended<'f>(over: Over<'f, LookUp>) -> (Ended<'f>, Met) {
+    let ended = match (over.found, over.place) {
+        (Some(Found::Same), Some(place)) => Ended::AtItsNumber(place),
+        (Some(Found::Later { is_first }), Some(place)) => Ended::Behind { place, is_first },
+        (None, _) | (_, None) => Ended::WithTheFiles,
+    };
+    (ended, over.search.met)
+}
+
 /// What comes out if the files disagree with the checkpoint: another event under its event's number, or another history.
-fn disagreeing(resume: &Resume, found: Reference) -> Result<Ready, FilesError> {
+fn disagreeing<'f>(resume: &Resume, found: Reference) -> Result<Begun<'f>, FilesError> {
     let expected = Reference {
         position: resume.event.position,
         offset: copied(&resume.event.offset)?,
     };
-    Ok(Ready {
+    Ok(Begun {
         gap: Some(Gap {
             reason: GapReason::PositionMismatch,
             last_known: resume.last_known(),
@@ -554,70 +519,6 @@ fn disagreeing(resume: &Resume, found: Reference) -> Result<Ready, FilesError> {
             expected,
             found,
         }))),
-        ..Ready::default()
+        ..Begun::default()
     })
-}
-
-impl Place<'_> {
-    /// Whether this file has the event, by an exact match, looked for from the first one of this block on. Nothing else in the file
-    /// counts, and no fault. If the event is there, the place is at it.
-    fn holds(&mut self, event: &Reference) -> Result<bool, FilesError> {
-        let mut met = Met::default();
-        let found = match self.look_for(event, 0, &mut met) {
-            Ok(found) => found,
-            Err(error) => {
-                FilesError::from(error).passed_over()?;
-                return Ok(false);
-            }
-        };
-        let is_same = matches!(found, Found::Same) && !met.has_fallen;
-        Ok(is_same && self.event().and_then(|found| event.matched_by(found)) == Some(Match::Exact))
-    }
-
-    /// Goes to the first event with the number of the checkpoint's or a later one, from the first one of this block to the end of
-    /// the file. If a number does not rise before it, the search is over, but the file still says whether the files behind it count.
-    fn look_for(
-        &mut self,
-        checkpoint: &Reference,
-        index: usize,
-        met: &mut Met,
-    ) -> Result<Found, ReadError> {
-        let number = checkpoint.position.sequence_number;
-        let mut last = None;
-        loop {
-            let mut found = None;
-            for (place, event) in self.stored().events().enumerate() {
-                let next = event.sequence_number();
-                if !met.has_fallen && last.is_some_and(|last| next <= last) {
-                    met.has_fallen = true;
-                    let fault = EventFault::SequenceNumberNotRising;
-                    met.fault(index, self.unusable_at(place, event, fault).into());
-                }
-                if next >= number {
-                    found = Some((place, next, last.is_none()));
-                    break;
-                }
-                if met.another_history.is_none()
-                    && let Some(position) = checkpoint.is_followed_too_late_by(event)
-                {
-                    met.another_history = Some(Reference {
-                        position,
-                        offset: copied(event.offset())?,
-                    });
-                }
-                last = Some(next);
-            }
-            if let Some((place, next, is_first)) = found {
-                self.go_to_event(place);
-                return Ok(if next == number {
-                    Found::Same
-                } else {
-                    Found::Later { is_first }
-                });
-            }
-            if !self.read_block()? {
-                return Ok(Found::Nothing);
-            }
-        }
-    }
 }

@@ -31,12 +31,14 @@ struct World {
 struct State {
     files: Vec<OnTheShelf>,
     listings: usize,
-    /// The names of the files that were fetched, in their order.
-    fetched: Vec<String>,
-    /// No request gets an answer.
+    /// The requests for parts of files, in their order.
+    fetched: Vec<Request>,
+    /// No listing gets an answer, and no request for a file that has come since the first one.
     is_silent: bool,
     /// Only so many fetches get one, counted from the first. `None` for all.
     answered_fetches: Option<usize>,
+    /// The same for the files that have come since the first list, however many requests each needs.
+    answered_later_files: Option<usize>,
     /// Every request fails for good.
     fails: bool,
     /// How many bytes one request asks for at most. `None` for whole files.
@@ -45,6 +47,15 @@ struct State {
     breaks: Option<(u64, usize, Break)>,
     /// By what the list says of the file of this second, it can't be asked for.
     ruled_out: Option<(u64, fn() -> NoMoreBytes)>,
+}
+
+#[derive(Clone)]
+struct Request {
+    name: String,
+    etag: Option<Box<str>>,
+    part: Range<usize>,
+    /// Its file has come since the first list.
+    is_later: bool,
 }
 
 /// What a request meets at the place where a file breaks off.
@@ -61,6 +72,8 @@ struct OnTheShelf {
     second: u64,
     version: u64,
     content: Fetched,
+    /// It has come since the first list.
+    is_later: bool,
 }
 
 impl Shelf {
@@ -77,6 +90,9 @@ impl Shelf {
                 },
             );
         }
+        for file in &mut shelf.state().files {
+            file.is_later = false;
+        }
         shelf
     }
 
@@ -92,6 +108,7 @@ impl Shelf {
             second,
             version,
             content,
+            is_later: true,
         });
         state.files.sort_by_key(|file| file.second);
     }
@@ -107,7 +124,31 @@ impl Shelf {
     }
 
     pub(crate) fn fetched(&self) -> Vec<String> {
-        self.state().fetched.clone()
+        let state = self.state();
+        let names = state.fetched.iter().map(|one| one.name.clone());
+        names.collect()
+    }
+
+    /// The files that have come since the first list and were fetched, each once for as long as no other one came between.
+    pub(crate) fn fetched_later(&self) -> Vec<String> {
+        let state = self.state();
+        let later = state.fetched.iter().filter(|one| one.is_later);
+        let mut names: Vec<_> = later.map(|one| one.name.clone()).collect();
+        names.dedup();
+        names
+    }
+
+    /// Whether no byte of a version of a file that has come since the first list was asked for twice.
+    pub(crate) fn asked_once_for_later_ones(&self) -> bool {
+        let state = self.state();
+        let later: Vec<_> = state.fetched.iter().filter(|one| one.is_later).collect();
+        later.iter().enumerate().all(|(place, one)| {
+            later[..place].iter().all(|before| {
+                (&before.name, &before.etag) != (&one.name, &one.etag)
+                    || before.part.end <= one.part.start
+                    || one.part.end <= before.part.start
+            })
+        })
     }
 
     pub(crate) fn is_silent(&self, is_silent: bool) {
@@ -118,6 +159,12 @@ impl Shelf {
     /// From the first one on. The others wait.
     pub(crate) fn answers_so_many_fetches(&self, count: usize) {
         self.state().answered_fetches = Some(count);
+        self.0.changes.notify_waiters();
+    }
+
+    /// So many of the files that have come since the first list, from the first one on. Requests for the others wait.
+    pub(crate) fn answers_for_so_many_later_files(&self, count: usize) {
+        self.state().answered_later_files = Some(count);
         self.0.changes.notify_waiters();
     }
 
@@ -138,6 +185,12 @@ impl Shelf {
     /// The list says so much of this file that nobody has to ask for it.
     pub(crate) fn rules_out(&self, second: u64, why: fn() -> NoMoreBytes) {
         self.state().ruled_out = Some((second, why));
+    }
+
+    /// How many bytes the file of this second has. One that can't be read has none.
+    pub(crate) fn length(&self, second: u64) -> usize {
+        self.content(&format!("{second}.avro"))
+            .map_or(0, |bytes| bytes.len())
     }
 
     /// The content of the file of this name.
@@ -210,7 +263,7 @@ impl Shelf {
             }
             let is_held = {
                 let state = self.state();
-                state.is_silent || is_held(&state)
+                is_held(&state)
             };
             if !is_held {
                 break;
@@ -225,7 +278,7 @@ impl FileSource for Shelf {
     fn lists(&self) -> Asked<FileList> {
         self.state().listings += 1;
         let shelf = self.clone();
-        Box::pin(async move { Ok(shelf.answers(|_| false).await?.list()) })
+        Box::pin(async move { Ok(shelf.answers(|state| state.is_silent).await?.list()) })
     }
 
     fn name_of(&self, file: &FileOrder) -> String {
@@ -250,10 +303,26 @@ impl FileSource for Shelf {
     fn fetches(&self, file: FileInTheList<ListedEntry>, part: Range<usize>) -> AskedPart {
         let name = self.name_of(&file.order);
         let before = self.state().fetched.len();
-        self.state().fetched.push(name.clone());
+        let is_later = {
+            let state = self.state();
+            let mut files = state.files.iter();
+            files.any(|one| one.second == file.order.second() && one.is_later)
+        };
+        self.state().fetched.push(Request {
+            name: name.clone(),
+            etag: file.version.etag,
+            part: part.clone(),
+            is_later,
+        });
+        let which = self.fetched_later().len();
         let shelf = self.clone();
         Box::pin(async move {
-            let is_held = |state: &State| state.answered_fetches.is_some_and(|all| before >= all);
+            let is_held = |state: &State| {
+                state.answered_fetches.is_some_and(|all| before >= all)
+                    || is_later
+                        && (state.is_silent
+                            || state.answered_later_files.is_some_and(|all| which > all))
+            };
             match shelf.answers(is_held).await {
                 Ok(shelf) => shelf.part_of(&name, part),
                 Err(error) => ArrivedPart {

@@ -221,7 +221,7 @@ fn without_memory_for_events_a_gap_between_two_files_still_comes_in_the_other_re
         let files = Files::with_states([&first, &second].map(|file| maker.make(file)));
         let listed = files.listed();
         let mut read = FilesRead::new(&listed, Start::Earliest, Limits::default());
-        read.read.no_memory_for = Some(no_memory_for);
+        read.no_memory_for = Some(no_memory_for);
         assert!(matches!(read.next(), Some(Ok(Item::Events(_)))));
         if has_gap {
             assert_eq!(next_gap(&mut read), BETWEEN_1_AND_4, "{blocks}");
@@ -250,7 +250,7 @@ fn without_memory_for_events_both_gap_items_of_a_resume_still_come() {
         past_unreadable: false,
     });
     let mut read = FilesRead::new(&listed, start, Limits::default());
-    read.read.no_memory_for = Some(4);
+    read.no_memory_for = Some(4);
 
     let unproven = (GapReason::PositionUnproven, [Some((1, 10)), None]);
     assert_eq!(next_gap(&mut read), unproven);

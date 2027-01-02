@@ -29,10 +29,8 @@ const LEFT_OUT: [&str; 3] = [
 pub(crate) struct ReadState {
     /// The greatest enqueued time so far (MERGE-2).
     merge_time: Option<i64>,
-    /// The event with which the next one is compared.
+    /// The last event that was added to a batch. The next one is compared with it.
     last: Option<EventPosition>,
-    /// Whether `last` has been added to a batch. Otherwise the read only starts after it.
-    given: bool,
     /// The entries of one map, in the order of their keys. Used again for each map. It is here and not in the batch, so that
     /// a program that keeps a batch does not keep it too.
     order: Vec<usize>,
@@ -42,40 +40,21 @@ pub(crate) struct ReadState {
 }
 
 impl ReadState {
-    /// Where the event is with which the next one is compared: the last one that was added to a batch, or the one after which
-    /// the read starts.
-    pub(crate) fn last(&self) -> Option<EventPosition> {
-        self.last
-    }
-
     /// The number of the last event that was added to a batch. The program may not have had it yet.
     pub(crate) fn last_sequence_number(&self) -> Option<i64> {
-        self.last
-            .filter(|_| self.given)
-            .map(|last| last.sequence_number)
-    }
-
-    /// Starts the read after this event, which does not come out and gives no merge time (MERGE-3).
-    pub(crate) fn go_on_after(&mut self, event: EventPosition) {
-        self.last = Some(event);
-        self.given = false;
+        self.last.map(|last| last.sequence_number)
     }
 
     /// Starts with the merge time of a checkpoint, in milliseconds since 1970 (MERGE-3).
+    #[cfg(feature = "storage")]
     pub(crate) fn start_at_merge_time(&mut self, merge_time: i64) {
         self.merge_time = Some(merge_time);
-    }
-
-    /// Lets go of an event that the read has only started after.
-    pub(crate) fn forget_what_was_not_given(&mut self) {
-        self.last = self.last.filter(|_| self.given);
     }
 
     /// Starts with this merge time and after no event.
     pub(crate) fn begin_anew(&mut self, merge_time: Option<i64>) {
         self.merge_time = merge_time;
         self.last = None;
-        self.given = false;
     }
 
     /// The merge time that an event with this enqueued time gets.
@@ -88,7 +67,6 @@ impl ReadState {
     fn admit(&mut self, event: EventPosition, merge_time: i64) {
         self.merge_time = Some(merge_time);
         self.last = Some(event);
-        self.given = true;
     }
 }
 

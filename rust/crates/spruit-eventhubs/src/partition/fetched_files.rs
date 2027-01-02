@@ -1,10 +1,12 @@
 //! Files of a list that are read one after the other, with the request for the next part of the one whose turn it is.
 
 use super::Item;
+use super::begun::Begun;
 use super::file_source::{ArrivedPart, AskedPart, FileSource, NoMoreBytes};
 use super::files_error::FilesError;
 use super::listed_read::{Behind, ListedRead, ListedStep};
 use super::new_files::FileInTheList;
+use super::sought::Sought;
 use crate::capture::limits::Limits;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -48,6 +50,19 @@ impl FetchedFiles {
     /// Over the files at these places of a list, behind this event.
     pub(super) fn behind(behind: Behind, files: Vec<usize>, limits: Limits) -> Self {
         Self::of(ListedRead::behind(behind, files, limits))
+    }
+
+    /// Behind a search for the start. `no_more` says why no further bytes of the open file come, if none do.
+    pub(super) fn begun(
+        sought: &Sought,
+        begun: Begun<'static>,
+        no_more: Option<NoMoreBytes>,
+        limits: Limits,
+    ) -> Self {
+        Self {
+            no_more,
+            ..Self::of(ListedRead::begun(sought, begun, limits))
+        }
     }
 
     fn of(read: ListedRead) -> Self {

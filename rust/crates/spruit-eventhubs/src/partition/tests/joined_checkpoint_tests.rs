@@ -8,7 +8,6 @@ use super::joined_number_tests::{
     ANSWER_TIME, SECOND, Stage, TIMES, another_without_an_offset, event, without_a_time,
 };
 use crate::Timestamp;
-use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Place, Step};
 use crate::live::hub_question::NoRange;
@@ -18,10 +17,8 @@ use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::stand_in::questions::{range, range_at};
 use crate::live::tests::strategies::{Call, silence};
-use crate::partition::FilesRead;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError};
 use crate::partition::resume::{Reference, Resume, Side};
-use crate::partition::search::Start;
 use crate::question::PartitionRange;
 
 const TIME: Option<i64> = None;
@@ -77,9 +74,8 @@ fn names(number: i64, side: Side) -> Resume {
 
 /// The hub has had the events up to `newest`, and still holds those from `oldest` on.
 fn from(resume: Resume, files: impl IntoIterator<Item = Value>, hub: [i64; 2]) -> Stage {
-    Stage::reads(files, hub, |files, later, hub, access| {
-        let files = FilesRead::new(files, Start::Earliest, Limits::default());
-        JoinedRead::from_a_checkpoint(files, later, resume, hub, 10, TIMES, access)
+    Stage::reads(files, hub, |later, hub, access| {
+        JoinedRead::from_a_checkpoint(later, resume, hub, 10, TIMES, access)
     })
 }
 
@@ -611,13 +607,12 @@ async fn if_the_hub_gives_nothing_in_the_answer_time_the_files_go_on() {
 async fn a_hub_whose_newest_event_is_the_checkpoints_confirms_it() {
     for (side, expected) in [(AFTER, "6l "), (AT, "live-position-missing[-..-] 6l ")] {
         let files = [numbers(&[4])];
-        let mut stage = Stage::reads(files, [6, 5], |files, later, hub, access| {
-            let files = FilesRead::new(files, Start::Earliest, Limits::default());
+        let mut stage = Stage::reads(files, [6, 5], |later, hub, access| {
             let access = HubAccess {
                 silence: silence(ANSWER_TIME * 3),
                 ..access
             };
-            JoinedRead::from_a_checkpoint(files, later, checkpoint(side), hub, 10, TIMES, access)
+            JoinedRead::from_a_checkpoint(later, checkpoint(side), hub, 10, TIMES, access)
         });
         let mut words = stage.waits(ANSWER_TIME * 5).await;
         assert_eq!(stage.hub.questions(), 1);
@@ -731,7 +726,7 @@ async fn behind_a_file_that_cannot_be_read_only_the_next_number_goes_on() {
     let mut stage = reads(AFTER, [hidden(), numbers(&[7])], [6, 5]);
     assert_eq!(stage.waits(ANSWER_TIME).await, "files");
     assert_eq!(stage.hub.questions(), 0);
-    assert!(stage.error().contains("00.avro"), "{}", stage.error());
+    assert!(stage.error().contains("10.avro"), "{}", stage.error());
 
     // Two events under the next number are still two.
     let mut stage = reads(AFTER, [hidden(), numbers(&[6])], [6, 8]);

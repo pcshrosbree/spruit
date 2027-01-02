@@ -7,11 +7,14 @@ use std::borrow::Cow;
 #[cfg(feature = "storage")]
 use std::ops::Range;
 
-use super::Item;
+use super::begun::Begun;
 use super::files_error::FilesError;
 #[cfg(feature = "storage")]
 use super::listed_read::Behind;
+use super::open_file::Open;
+use super::sought::Sought;
 use super::steps::{Cause, Failure, FilesStep, FilesSteps, Given, NewStart, Span};
+use super::{Gap, Item};
 use crate::ReadError;
 #[cfg(feature = "storage")]
 use crate::capture::limits::Limits;
@@ -21,6 +24,7 @@ use crate::capture_file::{FileEvents, Stored, unusable};
 use crate::event::batch::{EventBatch, ReadState};
 use crate::event::error::ResolveError;
 use crate::event::judge::Head;
+use crate::event::position::EventPosition;
 
 /// Goes over the files of a list, in its order. After an error it is at its end.
 pub(crate) struct Walk<'f> {
@@ -32,38 +36,16 @@ pub(crate) struct Walk<'f> {
     block_offset: usize,
     /// What was given last. The machine says where the merge time of a block begins, and whether its events are good.
     pub(super) given: ReadState,
+    /// The gap item for a probable match. It names the first event that comes out, so it waits until that is there or none is, and then goes first.
+    unproven: Option<Gap>,
+    /// The events that come next, if that item had to know them.
+    filled: Option<Result<Item, FilesError>>,
+    /// What the machine gives has gone to the program.
+    is_out: bool,
     /// There was no memory for events that were due. The machine does not hear of it, since it asks for nothing then.
     has_failed_to_fill: bool,
     /// The number of the last event that the program had before this walk.
     had_before: Option<i64>,
-}
-
-/// The file that is being read.
-enum Open<'f> {
-    Whole(FileEvents<'f>),
-    #[cfg(feature = "storage")]
-    InParts(FileInParts),
-}
-
-impl Open<'_> {
-    fn read_stored(&mut self, events: &mut EventBatch) -> Result<Stored, ReadError> {
-        match self {
-            Self::Whole(file) => {
-                let has_one = file.read_stored(events)?;
-                Ok(if has_one { Stored::Block } else { Stored::End })
-            }
-            #[cfg(feature = "storage")]
-            Self::InParts(file) => file.read_stored(events),
-        }
-    }
-
-    fn block_offset(&self) -> usize {
-        match self {
-            Self::Whole(file) => file.block_offset(),
-            #[cfg(feature = "storage")]
-            Self::InParts(file) => file.block_offset(),
-        }
-    }
 }
 
 /// What is to be done now.
@@ -88,6 +70,9 @@ impl<'f> Walk<'f> {
             block: EventBatch::new(),
             block_offset: 0,
             given: ReadState::default(),
+            unproven: None,
+            filled: None,
+            is_out: false,
             has_failed_to_fill: false,
             had_before: None,
         }
@@ -108,11 +93,40 @@ impl<'f> Walk<'f> {
         }
     }
 
+    /// Behind a search.
+    pub(super) fn begun(sought: &Sought, begun: Begun<'f>) -> Self {
+        let Begun {
+            unproven,
+            gap,
+            reference,
+            place,
+            error,
+        } = begun;
+        let (files, merge_time) = (sought.files, sought.merge_time);
+        let open = sought.next.saturating_sub(1);
+        let mut walk = Self {
+            steps: FilesSteps::inside(files, open, reference, merge_time, gap),
+            unproven,
+            ..Self::from_the_earliest(files)
+        };
+        if let Some(error) = error {
+            walk.file_fails(error);
+        } else if let Some(place) = place {
+            let (file, block, from) = place.into_parts();
+            walk.block = block;
+            walk.block_offset = file.block_offset();
+            walk.open = Some(file);
+            let events = walk.block.stored().events().map(Head::of);
+            walk.steps.block_from(from, events);
+        } else {
+            walk.steps.goes_on_with_file(sought.next);
+        }
+        walk
+    }
+
     /// The program asks for the next item. So it has had what was given last. If it gives up that wait and asks again, this changes nothing.
     pub(crate) fn is_asked(&mut self) {
-        if !self.has_failed_to_fill
-            && let FilesStep::Give(_) = self.steps.step()
-        {
+        if std::mem::take(&mut self.is_out) {
             self.steps.goes_on();
         }
     }
@@ -122,6 +136,9 @@ impl<'f> Walk<'f> {
         if self.has_failed_to_fill {
             return Next::End;
         }
+        if let Some(unproven) = self.gives_the_unproven() {
+            return Next::Give(Item::Gap(unproven));
+        }
         match self.steps.step() {
             FilesStep::OpenFile(file) => {
                 // The one before can hold a large buffer. The next one needs neither that nor the last block, and can take long to come.
@@ -129,11 +146,24 @@ impl<'f> Walk<'f> {
                 Next::Open(file)
             }
             FilesStep::NextBlock => Next::Block,
-            FilesStep::Give(Given::Gap(gap)) => Next::Give(Item::Gap(gap)),
-            FilesStep::Give(Given::Events(span)) => match self.events(span) {
-                Ok(events) => Next::Give(events),
-                Err(error) => Next::Fail(error),
-            },
+            FilesStep::Give(Given::Gap(gap)) => {
+                self.is_out = true;
+                Next::Give(Item::Gap(gap))
+            }
+            FilesStep::Give(Given::Events(span)) => {
+                let filled = self.filled.take();
+                match filled.unwrap_or_else(|| self.events(span)) {
+                    Ok(events) => {
+                        self.is_out = true;
+                        Next::Give(events)
+                    }
+                    Err(error) => {
+                        self.has_failed_to_fill = true;
+                        self.lets_go();
+                        Next::Fail(error)
+                    }
+                }
+            }
             FilesStep::End => {
                 self.lets_go();
                 Next::End
@@ -244,6 +274,31 @@ impl<'f> Walk<'f> {
         self.open.is_some() || self.block.stored().events().next().is_some()
     }
 
+    /// The gap item for a probable match, once it is known which event comes next. If the stream ends there, also for lack of memory, it names none (ITEM-18).
+    fn gives_the_unproven(&mut self) -> Option<Gap> {
+        // A new start that is still looked for doesn't hold it up.
+        let is_due = self.steps.has_failed()
+            || match self.steps.step() {
+                FilesStep::Give(_) | FilesStep::End | FilesStep::Failed => true,
+                FilesStep::OpenFile(_) | FilesStep::NextBlock => false,
+            };
+        let unproven = self.unproven.take_if(|_| is_due)?;
+        if let Some(span) = self.steps.events_that_wait() {
+            self.filled = Some(self.events(span));
+        }
+        let next_found = match &self.filled {
+            Some(Ok(Item::Events(events))) => events.events().next(),
+            Some(Ok(Item::Gap(_)) | Err(_)) | None => None,
+        };
+        Some(Gap {
+            next_found: next_found.map(|event| EventPosition {
+                sequence_number: event.sequence_number(),
+                enqueued_time: event.enqueued_time(),
+            }),
+            ..unproven
+        })
+    }
+
     /// Fills in the values of these events and hands them over.
     fn events(&mut self, span: Span) -> Result<Item, FilesError> {
         let mut events = std::mem::replace(&mut self.block, EventBatch::new());
@@ -251,8 +306,6 @@ impl<'f> Walk<'f> {
         let Err(error) = events.resolve_range(span.first..span.end, &mut self.given) else {
             return Ok(Item::Events(events));
         };
-        self.has_failed_to_fill = true;
-        self.lets_go();
         Err(match error {
             ResolveError::Memory(_) => ReadError::OutOfMemory.into(),
             ResolveError::Event(error) => {
