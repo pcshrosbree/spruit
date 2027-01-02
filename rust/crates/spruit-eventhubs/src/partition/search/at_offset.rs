@@ -47,7 +47,6 @@ impl AtOffset {
         (search, wants)
     }
 
-    #[cfg(feature = "storage")]
     pub(in crate::partition) fn into_offset(self) -> String {
         self.offset
     }

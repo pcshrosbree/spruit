@@ -15,6 +15,8 @@ use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
 use crate::live::reader::{LiveError, event_of, number_and_offset_of};
 use crate::live::steps::{LiveStart, LiveSteps};
+use crate::partition::Start;
+use crate::partition::first_checkpoint::FirstCheckpoint;
 use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::{Reference, Side};
 use crate::retry::clock::passes;
@@ -48,14 +50,21 @@ impl OffsetStart {
         }
     }
 
-    /// The offset, the number if there is one, and the side of the event, for whoever has files too.
-    pub(crate) fn named(&self) -> (&str, Option<i64>, Side) {
-        let side = if self.is_behind {
-            Side::After { merge_time: None }
+    /// The same start, as one that a read of files has too.
+    pub(crate) fn start(&self) -> Start {
+        // clone: whoever asks keeps it, and the hub is asked for it too.
+        let (offset, sequence_number) = (self.offset.clone(), self.sequence_number);
+        if self.is_behind {
+            Start::AfterOffset {
+                offset,
+                sequence_number,
+            }
         } else {
-            Side::At
-        };
-        (&self.offset, self.sequence_number, side)
+            Start::AtOffset {
+                offset,
+                sequence_number,
+            }
+        }
     }
 }
 
@@ -148,6 +157,7 @@ where
     ) -> Self {
         let from = LiveStart::Earliest;
         let mut read = Self::new(partition, from, max_map_entries, answer_time, access);
+        read.first_checkpoint = FirstCheckpoint::of(start.start());
         if let Some(offset) = HubOffset::of(&start.offset) {
             read.place = Place::AtOffset(offset);
             read.sought_offset = Some(start);
@@ -220,6 +230,7 @@ where
         // If a field can't be used, nobody can tell whether it is the one, or compare it later. Its own error says so.
         let event = event_of(message)?;
         let side = if start.is_behind {
+            (self.first_checkpoint.is_behind_a_copy_of(&event)).map_err(LiveError::from)?;
             // The program hasn't had it.
             Side::After { merge_time: None }
         } else {

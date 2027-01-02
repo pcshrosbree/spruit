@@ -12,6 +12,7 @@ mod behind_the_files_random_tests;
 pub(crate) mod checkpoint_tests;
 #[cfg(feature = "storage")]
 mod fetched_files_tests;
+pub(crate) mod first_checkpoint_tests;
 #[cfg(feature = "storage")]
 mod join_tests;
 #[cfg(feature = "storage")]
@@ -31,7 +32,6 @@ mod listed_read_tests;
 mod look_up_tests;
 mod made_files;
 mod memory_read_tests;
-#[cfg(feature = "storage")]
 mod random_lists;
 #[cfg(feature = "storage")]
 pub(crate) mod shelf;
@@ -46,6 +46,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
+use self::first_checkpoint_tests::{first_checkpoint_of, what_the_step_gives};
 use super::begun::Begun;
 use super::files_error::{FilesError, Mismatch};
 use super::listed_file::{Content, ListedFile, Unavailable};
@@ -238,7 +239,7 @@ fn start_of(asked: &Value) -> Start {
             let next = value.as_i64().unwrap().checked_add(1);
             Start::AtNumber(next.unwrap())
         }
-        "at_time" => Start::AtTime(moment(&text())),
+        "at_time" => Start::AtTime(time::rounded_up(moment(&text()))),
         "at_offset" | "after_offset" => {
             // The offset alone, or an object that has the number too.
             let offset = value.get("offset").unwrap_or(value);
@@ -422,7 +423,6 @@ fn every_case_gives_its_expected_stream() {
     let mut count = 0;
     for case in cases("partition") {
         let asked = json_of(&case.join("case.json"));
-        let start = start_of(&asked);
         count += 1;
         let name = case.display();
         assert_eq!(asked["read"], "files-only", "{name}");
@@ -430,7 +430,10 @@ fn every_case_gives_its_expected_stream() {
         assert_eq!(asked["asks_hub"], false, "{name}");
         let files = Files::of_case(&case, &asked);
         let include_offset = asked["include_offset"].as_bool().unwrap();
-        let seen = read_from(start, &files.listed(), Limits::default(), include_offset);
+        let listed = files.listed();
+        let begins = || FilesRead::new(&listed, start_of(&asked), Limits::default());
+        let mut read = begins();
+        let seen = seen_of(&mut read, include_offset);
 
         let expected = fs::read_to_string(case.join("expected.jsonl")).unwrap();
         let expected: Vec<Value> = expected
@@ -438,6 +441,31 @@ fn every_case_gives_its_expected_stream() {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         assert_eq!(seen.lines, expected, "{name}");
+        let first_checkpoint = first_checkpoint_of(&asked);
+        assert!(
+            read.first_checkpoint() == first_checkpoint.as_ref(),
+            "{name}: the first checkpoint"
+        );
+        let mut read = begins();
+        match read.finds_the_first_checkpoint() {
+            Ok(given) => {
+                assert!(
+                    given == what_the_step_gives(&asked).as_ref(),
+                    "{name}: the step"
+                );
+                let rest = seen_of(&mut read, include_offset).lines;
+                assert_eq!(rest, expected, "{name}: behind the step");
+            }
+            Err(error) => {
+                let end = json!({ "end": { "error": written_error(&error) } });
+                assert_eq!(expected, [end], "{name}: the step");
+                assert!(read.next().is_none(), "{name}: the error comes once");
+            }
+        }
+        assert!(
+            read.first_checkpoint() == first_checkpoint.as_ref(),
+            "{name}: the first checkpoint behind the step"
+        );
         let events = json_of(&case.join("events.json"));
         check_events(&seen, &asked, &files, &events);
         let stopped_at = seen
@@ -995,7 +1023,7 @@ fn an_empty_list_has_no_offset_and_every_other_start_ends_at_once() {
         Start::Earliest,
         Start::Newest,
         Start::AtNumber(1),
-        Start::AtTime(SystemTime::UNIX_EPOCH),
+        Start::AtTime(0),
     ] {
         assert_eq!(ends(start).lines, [json!({ "end": { "error": null } })]);
     }

@@ -112,6 +112,8 @@ internal sealed class HubReader
     /// </summary>
     private readonly NamedInbox _inbox;
 
+    private readonly FirstCheckpoint _firstCheckpoint;
+
     /// <summary>What comes next, behind the events in hand: gap items, and then the end.</summary>
     private readonly Queue<Gap> _gaps = new();
     private LiveFailure? _due;
@@ -130,6 +132,7 @@ internal sealed class HubReader
     public HubReader(HubAccess access, ReceiverRequest request, Start start, int maxMapEntries, TimeSpan answerTime)
     {
         _start = start;
+        _firstCheckpoint = new FirstCheckpoint(start);
         _answerTime = answerTime;
         _clock = access.Clock;
         _maxMapEntries = maxMapEntries;
@@ -510,6 +513,7 @@ internal sealed class HubReader
         {
             return Settle(Failed(LiveFailure.Of(reply)));
         }
+        NoteNewest(answer.Range);
         if (_time is not null)
         {
             _receiver.Place = _time.Begin(answer.Range);
@@ -544,6 +548,23 @@ internal sealed class HubReader
         Oldest = Range is null ? null : _shown.Oldest;
         _knowsPlace = true;
         return new PlaceCheck(PlaceOutcome.Passed);
+    }
+
+    /// <summary>At a start at the newest event, the answer says behind which event the read begins. That holds also if no event can come behind it, and the read ends for that.</summary>
+    private void NoteNewest(PartitionRange? range)
+    {
+        if (_start is not Start.Newest)
+        {
+            return;
+        }
+        if (range is null)
+        {
+            _firstCheckpoint.HasNoEventYet();
+        }
+        else
+        {
+            _firstCheckpoint.BeginsBehind(new EventFields(range.NewestNumber, range.NewestTime, range.NewestOffset));
+        }
     }
 
     /// <summary>An answer has come. It counts for the start of the read and for each later jump.</summary>
@@ -894,6 +915,12 @@ internal sealed class HubReader
     /// <summary>Notes what follows from the look.</summary>
     private PlaceCheck Settle(PlaceCheck check)
     {
+        if (_start is Start.AfterOffset && check is { Outcome: PlaceOutcome.Passed, Found: { } its })
+        {
+            _firstCheckpoint.BeginsBehind(
+                new EventFields(its.Position.SequenceNumber, its.Position.EnqueuedTime, its.Offset)
+            );
+        }
         if (check.Failure is { } why)
         {
             check = check with { Failure = First(why) };
@@ -972,6 +999,51 @@ internal sealed class HubReader
                 }
             });
 
+    /// <summary>
+    /// The checkpoint in front of the first event, as it stands now (ITEM-19). Null at the newest event until the hub has named that. It may be asked for while a call waits.
+    /// </summary>
+    public Start? FirstCheckpoint => _firstCheckpoint.Place;
+
+    /// <inheritdoc cref="Reading.FirstCheckpoint.Above"/>
+    public FirstCheckpoint? Above
+    {
+        init => _firstCheckpoint.Above = value;
+    }
+
+    /// <summary>
+    /// The step in front of the first item: afterwards, <see cref="FirstCheckpoint"/> is known. Only at the newest event does it have to ask the hub for that, and the read then begins by the same answer. It gives no
+    /// item and opens no receiver: an error or a gap item that is due behind the place comes with <see cref="ReadAsync"/>, which does all this if nobody has called it.
+    /// </summary>
+    /// <param name="stop">Fires when the program gives the wait up. That loses nothing: the next call goes on with the same question.</param>
+    /// <returns>False if the read has ended on the way: see <see cref="Failure"/>.</returns>
+    /// <exception cref="OperationCanceledException">The program gave the wait up.</exception>
+    /// <exception cref="OutOfMemoryException">There was not enough memory.</exception>
+    public async ValueTask<bool> FindFirstCheckpointAsync(CancellationToken stop)
+    {
+        if (FirstCheckpoint is not null || _ended || _question is null)
+        {
+            return true;
+        }
+        PlaceOutcome outcome;
+        try
+        {
+            outcome = (await AskFirstAsync(_question, stop).ConfigureAwait(false)).Outcome;
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            Close();
+            throw;
+        }
+        if (outcome is PlaceOutcome.NoAnswer)
+        {
+            throw new OperationCanceledException(stop);
+        }
+        // Without a place, what has failed is the next thing that the reader has to say.
+        return FirstCheckpoint is not null
+            || outcome is not PlaceOutcome.Failed
+            || await ReadAsync(stop).ConfigureAwait(false) is not PartitionItem.Failed;
+    }
+
     /// <summary>Goes on to the next item. After <see cref="PartitionItem.Failed"/> or an exception other than the first one here, the read is at its end.</summary>
     /// <param name="stop">Fires when the program gives the wait up. That loses nothing: the next call goes on.</param>
     /// <exception cref="OperationCanceledException">The program gave the wait up.</exception>
@@ -985,6 +1057,7 @@ internal sealed class HubReader
         try
         {
             PartitionItem item = await ReadOnAsync(stop).ConfigureAwait(false);
+            _firstCheckpoint.Comes(item, Events);
             if (item is PartitionItem.Failed)
             {
                 Close();

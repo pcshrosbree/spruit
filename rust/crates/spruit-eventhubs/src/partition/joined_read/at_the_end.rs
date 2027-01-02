@@ -13,7 +13,6 @@ use super::{
     Asked, JoinedItem, JoinedRead, JoinedReadError, Last, ModeChange, Origin, Phase, WhyLive,
     copy_of,
 };
-use crate::Timestamp;
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, HubPartition};
 use crate::live::hub_question::HubQuestion;
@@ -61,11 +60,6 @@ impl LaterFiles {
     /// A read of the files of the first list from this start.
     pub(super) fn read_from(&self, start: Start) -> Box<StoredFiles> {
         Box::new(StoredFiles::new(self.file_count(), start, self.limits))
-    }
-
-    pub(super) fn read_from_a_time(&self, time: Timestamp) -> Box<StoredFiles> {
-        let files = self.file_count();
-        Box::new(StoredFiles::at_a_time(files, time, self.limits))
     }
 
     /// One that still has to be searched for an event.

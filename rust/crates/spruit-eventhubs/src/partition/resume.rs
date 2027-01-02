@@ -47,7 +47,7 @@ pub(crate) enum Side {
 }
 
 /// A checkpoint that names an event, and what the program has chosen for it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Resume {
     pub(crate) event: Reference,
     pub(crate) side: Side,

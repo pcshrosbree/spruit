@@ -60,9 +60,9 @@ A checkpoint says where a new read goes on ([decision 0066](../../docs/decisions
   If the read ends before its first event, with an error or without one, it is the checkpoint at that end.
 - **After each event,** it is after that event: an `after_event` with the event's `seq`, `offset`, `enqueued` and `merge_time`. The offset is in `events.json`, also if the case does not ask for offsets, and the others are in the event's line. The cases have no key for this, since nothing in it is new. A gap item does not change the checkpoint.
 
-These are places in the stream and not moments in time. The cases do not say when a program can ask for a checkpoint.
+These are places in the stream and not moments in time. [ITEM-19](../../spec/stream-items.md#starts-and-resumes) says when a reader tells the one before the first event.
 
-**The tests of both libraries compare the checkpoint after each event,** and begin the case again from there. Normally, the rest of the stream follows. In a few cases whose numbers don't rise, something else does, and the tests name what. **No library compares `first_checkpoint` yet:** their readers don't tell the checkpoint before the first event so far.
+**The tests of both libraries compare the checkpoint before the first event and the one after each event.** They also begin each case here again after each of its events. Normally, the rest of the stream follows. In a few cases whose numbers don't rise, something else does, and the tests name what.
 
 ### Files that change or go away
 

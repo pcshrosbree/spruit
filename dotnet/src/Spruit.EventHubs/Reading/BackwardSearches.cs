@@ -99,8 +99,11 @@ internal sealed class NumberSearch(long number)
 internal sealed class NewestSearch<TError>
     where TError : class
 {
+    /// <summary>The last event that the search has met. Null if there is none yet.</summary>
+    public EventFields? Last { get; private set; }
+
     /// <summary>The file that is open has an event. No file before it is needed.</summary>
-    public bool HasEvent { get; private set; }
+    public bool HasEvent => Last is not null;
 
     /// <summary>
     /// Of all files that could not be read to their end, the one that decides: one that has changed or gone goes before one that can be sound, and
@@ -111,7 +114,9 @@ internal sealed class NewestSearch<TError>
     /// <summary>The fault that decides is of the last group. The read can end without an error then, but the end of the files is not known.</summary>
     public bool IsPastUnreadable => Fault is { } fault && FaultGroups.Of(fault.Kind) is FaultGroup.CannotBeRead;
 
-    public void MeetEvent() => HasEvent = true;
+    /// <summary>A block of the open file has events.</summary>
+    /// <param name="last">Its last one. What is wrong with its fields doesn't matter here.</param>
+    public void MeetEvents(EventFields last) => Last = last;
 
     public void MeetFault(FilesFault<TError> fault)
     {

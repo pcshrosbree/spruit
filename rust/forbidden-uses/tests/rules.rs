@@ -70,7 +70,7 @@ const NOT_RULES: [&str; 50] = [
 
 /// These hold rules, and name just these words: they are told the time in the types of the clocks, or an answer in those of a library, or the word means something else
 /// there. They may not look at a clock.
-const MAY_NAME: [(&str, &[&str]); 19] = [
+const MAY_NAME: [(&str, &[&str]); 18] = [
     ("live/amqp/read.rs", &["Sender"]),
     ("live/amqp/write.rs", &["Sender"]),
     ("live/hub_receiver/renewal.rs", &["Instant", "since_1970"]),
@@ -92,7 +92,6 @@ const MAY_NAME: [(&str, &[&str]); 19] = [
     // A program can give this type for a time, and get one.
     ("event/time.rs", &["SystemTime"]),
     ("live/time_start.rs", &["SystemTime"]),
-    ("partition/search.rs", &["SystemTime"]),
     ("timestamp.rs", &["SystemTime", "io"]),
 ];
 

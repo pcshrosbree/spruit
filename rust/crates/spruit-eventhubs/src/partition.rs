@@ -17,6 +17,7 @@ mod fetched_search;
 #[cfg(feature = "storage")]
 pub(crate) mod file_source;
 pub(crate) mod files_error;
+pub(crate) mod first_checkpoint;
 #[cfg(feature = "storage")]
 mod join;
 #[cfg(feature = "storage")]
@@ -39,14 +40,16 @@ mod walk;
 
 use std::iter::FusedIterator;
 
+use crate::ReadError;
 use crate::capture::limits::Limits;
 use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
 use begun::Begun;
 use files_error::FilesError;
+use first_checkpoint::FirstCheckpoint;
 use listed_file::ListedFile;
 use memory_read::MemoryRead;
-use search::Start;
+pub(crate) use search::Start;
 use sought::Sought;
 
 /// What a read gives.
@@ -55,6 +58,16 @@ pub(crate) enum Item {
     /// Events of one block, at least one.
     Events(EventBatch),
     Gap(Gap),
+}
+
+impl Item {
+    /// `None` if it has none.
+    pub(crate) fn events(&self) -> Option<&EventBatch> {
+        match self {
+            Self::Events(events) => Some(events),
+            Self::Gap(_) => None,
+        }
+    }
 }
 
 /// Events may be missing (ITEM-16).
@@ -132,9 +145,12 @@ pub(crate) struct FilesRead<'f> {
 impl<'f> FilesRead<'f> {
     /// The files are in the order of their windows.
     pub(crate) fn new(files: &'f [ListedFile<'f>], start: Start, limits: Limits) -> Self {
+        let mut sought = Sought::among(files.len());
+        // clone: the search takes what it looks for, and the checkpoint keeps the start as it was given.
+        sought.first_checkpoint = FirstCheckpoint::of(start.clone());
         Self {
             files,
-            sought: Sought::among(files.len()),
+            sought,
             start: Some(start),
             limits,
             onwards: MemoryRead::from_the_earliest(files, limits),
@@ -147,6 +163,44 @@ impl<'f> FilesRead<'f> {
     #[cfg(feature = "storage")]
     fn last_event_in(&self) -> Option<usize> {
         self.sought.last_event_in
+    }
+
+    /// The step in front of the first item: the checkpoint that stands there (ITEM-19, decision 0197). At a start at the newest event, this looks for the end of the files. At
+    /// every other one, it does nothing. Without this step, the first request for an item does the same.
+    ///
+    /// # Errors
+    ///
+    /// The search for the end has failed. The read is over, and its next item is `None`.
+    pub(crate) fn finds_the_first_checkpoint(&mut self) -> Result<Option<&Start>, FilesError> {
+        if self.sought.first_checkpoint.is_unknown() {
+            self.begins();
+        }
+        // Then the search has failed, and its error is all that comes.
+        if self.sought.first_checkpoint.is_unknown()
+            && let Some(Err(error)) = self.next()
+        {
+            return Err(error);
+        }
+        Ok(self.first_checkpoint())
+    }
+
+    /// The same as it is now. Once the first event has come out, it is the one right in front of that. `None` if there is none, or none yet.
+    pub(crate) fn first_checkpoint(&self) -> Option<&Start> {
+        self.sought.first_checkpoint.start()
+    }
+
+    /// As if there were none for the copy of an offset that the first checkpoint needs.
+    #[cfg(test)]
+    pub(crate) fn has_no_memory_for_the_first_checkpoint(&mut self) {
+        self.sought.first_checkpoint.lacks_memory = true;
+    }
+
+    /// Looks for the start, if that hasn't been done.
+    fn begins(&mut self) {
+        if let Some(start) = self.start.take() {
+            let begun = self.begin(start).unwrap_or_else(Begun::failed);
+            self.goes_on_from(begun);
+        }
     }
 
     /// A search is over, and the next item is what comes from there on.
@@ -166,11 +220,14 @@ impl Iterator for FilesRead<'_> {
     type Item = Result<Item, FilesError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if let Some(start) = self.start.take() {
-            let begun = self.begin(start).unwrap_or_else(Begun::failed);
-            self.goes_on_from(begun);
-        }
+        self.begins();
         let item = self.onwards.next();
+        if let Some(Ok(item)) = &item
+            && self.sought.first_checkpoint.sees(item.events()).is_err()
+        {
+            self.goes_on_from(Begun::failed(ReadError::OutOfMemory.into()));
+            return self.onwards.next();
+        }
         #[cfg(feature = "storage")]
         if let Some(Ok(Item::Events(_))) = &item {
             self.sought.last_event_in = self.onwards.last_event_in();

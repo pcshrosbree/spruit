@@ -3,15 +3,13 @@
 //! The search goes by the events as they are stored, since a fault in one before the start does no harm, unless it is one that
 //! the search has to judge. The event that is due is then judged in full, like every one behind it.
 
-#[cfg(feature = "storage")]
 use std::fmt;
-use std::time::SystemTime;
 
 pub(super) use self::at_number::AtNumber;
 use self::at_number::Due;
 pub(super) use self::at_offset::AtOffset;
-use self::at_the_end::Deciding;
 pub(super) use self::at_the_end::FaultsAtTheEnd;
+use self::at_the_end::TheEnd;
 pub(super) use self::at_time::AtTime;
 use super::begun::Begun;
 use super::by_steps::Over;
@@ -20,13 +18,9 @@ use super::files_error::copied;
 use super::files_error::{FilesError, Group};
 use super::listed_file::{Content, ListedFile};
 use super::open_file::Open;
-use super::resume::Resume;
-#[cfg(feature = "storage")]
-use super::resume::{Reference, Side};
+use super::resume::{Reference, Resume, Side};
 use super::sought::Sought;
 use super::{FilesRead, Gap, GapReason};
-#[cfg(feature = "storage")]
-use crate::Timestamp;
 use crate::capture::batch::{Batch, Event as StoredEvent};
 use crate::capture::limits::Limits;
 #[cfg(feature = "storage")]
@@ -35,16 +29,15 @@ use crate::capture_file::{FileEvents, Stored};
 use crate::event::batch::EventBatch;
 use crate::event::error::{EventError, EventFault};
 use crate::event::position::{EventPosition, enqueued_time};
-use crate::event::time::rounded_up;
-use crate::{CaptureFile, ReadError};
+use crate::{CaptureFile, ReadError, Timestamp};
 
 mod at_number;
 mod at_offset;
 mod at_the_end;
 mod at_time;
 
-/// Where a read starts.
-#[derive(Debug, Clone)]
+/// Where a read starts. A checkpoint is one of these too, but never the newest event (ITEM-19).
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Start {
     /// At the first event of the first file that holds one.
     Earliest,
@@ -52,9 +45,8 @@ pub(crate) enum Start {
     Newest,
     /// At the first event with this sequence number or a greater one. A start after a number is one at the next number.
     AtNumber(i64),
-    /// At the first event, in the order of the files, that was enqueued at this time or later. The time is rounded up to a
-    /// whole millisecond.
-    AtTime(SystemTime),
+    /// At the first event, in the order of the files, that was enqueued at this time or later, in milliseconds since 1970. A program's time is rounded up to that.
+    AtTime(i64),
     /// At the event with exactly this offset. Offsets can come again. With a number, only an event that has both counts
     /// (decision 0119).
     AtOffset {
@@ -70,8 +62,31 @@ pub(crate) enum Start {
     Resume(Resume),
 }
 
+/// Without the offset: a program can give any text.
+impl fmt::Debug for Start {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut at_an_offset = |name, number: &Option<i64>| {
+            f.debug_struct(name)
+                .field("sequence_number", number)
+                .finish_non_exhaustive()
+        };
+        match self {
+            Self::AtOffset {
+                sequence_number, ..
+            } => at_an_offset("AtOffset", sequence_number),
+            Self::AfterOffset {
+                sequence_number, ..
+            } => at_an_offset("AfterOffset", sequence_number),
+            Self::Earliest => f.write_str("Earliest"),
+            Self::Newest => f.write_str("Newest"),
+            Self::AtNumber(number) => f.debug_tuple("AtNumber").field(number).finish(),
+            Self::AtTime(time) => f.debug_tuple("AtTime").field(time).finish(),
+            Self::Resume(resume) => f.debug_tuple("Resume").field(resume).finish(),
+        }
+    }
+}
+
 /// The last event of the files, or of what is in hand of them. The hub has had it too, if the two have one history.
-#[cfg(feature = "storage")]
 pub(crate) struct LastInTheFiles {
     pub(crate) sequence_number: i64,
     /// `None` if it can't be used. The number still counts.
@@ -90,7 +105,6 @@ impl fmt::Debug for LastInTheFiles {
     }
 }
 
-#[cfg(feature = "storage")]
 impl LastInTheFiles {
     /// Takes this event in place of the one before, and uses the memory of that one.
     pub(super) fn replaces(
@@ -116,6 +130,7 @@ impl LastInTheFiles {
         })
     }
 
+    #[cfg(feature = "storage")]
     fn copy(&self) -> Result<Self, FilesError> {
         Ok(Self {
             sequence_number: self.sequence_number,
@@ -163,20 +178,17 @@ impl<'f> FilesRead<'f> {
             Start::Earliest => Ok(Begun::default()),
             Start::Newest => self.begin_at_the_end(),
             Start::AtNumber(number) => self.begin_at_number(number),
-            Start::AtTime(time) => self.begin_at_time(rounded_up(time)),
+            Start::AtTime(time) => self.begin_at_time(time),
             Start::AtOffset {
                 offset,
                 sequence_number,
-            } => {
-                let place = self.finds_offset(&offset, sequence_number)?;
-                Ok(Begun::at(place))
-            }
+            } => self.begin_at_offset(offset, sequence_number, Side::At),
             Start::AfterOffset {
                 offset,
                 sequence_number,
             } => {
-                let place = self.finds_offset(&offset, sequence_number)?;
-                Begun::after(place)
+                let side = Side::After { merge_time: None };
+                self.begin_at_offset(offset, sequence_number, side)
             }
             Start::Resume(resume) => self.resume(&resume),
         }
@@ -194,26 +206,23 @@ impl<'f> FilesRead<'f> {
 
     /// Looks for the last event that can be read, and for faults behind it.
     fn begin_at_the_end(&mut self) -> Result<Begun<'f>, FilesError> {
-        let deciding = self.finds_faults_at_the_end()?;
-        self.sought.begins_at_the_end(deciding)
+        let over = self.runs(FaultsAtTheEnd::begins(self.files.len()))?;
+        self.sought.begins_at_the_end(over)
     }
 
-    fn finds_faults_at_the_end(&mut self) -> Result<Deciding, FilesError> {
-        Ok(self.runs(FaultsAtTheEnd::begins(self.files.len()))?.found)
-    }
-
-    fn finds_offset(&mut self, offset: &str, number: Option<i64>) -> Result<Place<'f>, FilesError> {
+    fn begin_at_offset(
+        &mut self,
+        offset: String,
+        number: Option<i64>,
+        side: Side,
+    ) -> Result<Begun<'f>, FilesError> {
         let Over {
             search,
             found,
             place,
-        } = self.runs(AtOffset::begins(
-            offset.to_owned(),
-            number,
-            self.files.len(),
-        ))?;
+        } = self.runs(AtOffset::begins(offset, number, self.files.len()))?;
         if let Some(place) = place.filter(|_| found) {
-            return Ok(place);
+            return self.sought.begins_on(side, place, search.into_offset());
         }
         let files = self.files;
         Err(search.not_found(|index| files.get(index).map(|file| file.name.into()))?)
@@ -275,25 +284,50 @@ impl Sought {
     /// For a start behind the newest event of the files.
     pub(super) fn begins_at_the_end<'f>(
         &mut self,
-        deciding: Deciding,
+        over: Over<'f, FaultsAtTheEnd>,
     ) -> Result<Begun<'f>, FilesError> {
         self.next = self.files;
-        match deciding {
-            None => Ok(Begun::default()),
+        match over.found {
+            None => {
+                match over.search.end() {
+                    TheEnd::Behind(event) => self.first_checkpoint.is_behind(event),
+                    TheEnd::NoEvent => self.first_checkpoint.is_at_the_earliest(),
+                    TheEnd::Unusable => self.first_checkpoint.is_nowhere(),
+                }
+                Ok(Begun::default())
+            }
             // The end of the files is unknown, and so is every event before the next one.
-            Some((Group::CannotBeRead, ..)) => Ok(Begun {
-                gap: Some(Gap {
-                    reason: GapReason::FileUnreadable,
-                    last_known: None,
-                    next_found: None,
-                }),
-                ..Begun::default()
-            }),
+            Some((Group::CannotBeRead, ..)) => {
+                self.first_checkpoint.is_nowhere();
+                Ok(Begun {
+                    gap: Some(Gap {
+                        reason: GapReason::FileUnreadable,
+                        last_known: None,
+                        next_found: None,
+                    }),
+                    ..Begun::default()
+                })
+            }
             Some((_, index, error)) => {
                 self.next = index.saturating_add(1);
                 Err(error)
             }
         }
+    }
+
+    /// For a start at an event, or right behind it. The event has this offset.
+    pub(super) fn begins_on<'f>(
+        &mut self,
+        side: Side,
+        place: Place<'f>,
+        offset: String,
+    ) -> Result<Begun<'f>, FilesError> {
+        let begun = Begun::on(side, place)?;
+        if let (Side::After { .. }, Some(position)) = (side, begun.reference) {
+            self.first_checkpoint
+                .is_behind(Reference { position, offset });
+        }
+        Ok(begun)
     }
 
     /// Notes what the search for a time has passed over: the last event of that, in the order of the files, and the one with the greatest number.

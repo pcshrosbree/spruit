@@ -20,9 +20,7 @@ use super::search::{
     AtNumber, AtOffset, AtTime, FaultsAtTheEnd, HOLDS_NONE, LastInTheFiles, Start,
 };
 use super::sought::Sought;
-use crate::Timestamp;
 use crate::capture::limits::Limits;
-use crate::event::time::rounded_up;
 use crate::live::time_start::MetInTheFiles;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -74,7 +72,7 @@ impl StoredFiles {
             Start::AtNumber(number) => {
                 Stage::AtNumber(number, FetchedSearch::new(AtNumber::begins(number, files)))
             }
-            Start::AtTime(time) => at_a_millisecond(rounded_up(time), files),
+            Start::AtTime(time) => Stage::AtTime(FetchedSearch::new(AtTime::begins(time, files))),
             Start::AtOffset {
                 offset,
                 sequence_number,
@@ -97,14 +95,6 @@ impl StoredFiles {
             }
         });
         read
-    }
-
-    /// The same at the first event of this time or later.
-    pub(super) fn at_a_time(files: usize, time: Timestamp, limits: Limits) -> Self {
-        Self {
-            stage: Some(at_a_millisecond(time.unix_milliseconds(), files)),
-            ..Self::not_begun(files, limits)
-        }
     }
 
     /// For [`Self::looks_for_the_checkpoint`].
@@ -167,15 +157,15 @@ impl StoredFiles {
             }
             Some(Stage::AtTheEnd(search)) => {
                 self.goes_on_with_the_search(search, from, Stage::AtTheEnd, |sought, over| {
-                    begins(sought.begins_at_the_end(over.found))
+                    begins(sought.begins_at_the_end(over))
                 })
             }
             Some(Stage::AtOffset(side, search)) => self.goes_on_with_the_search(
                 search,
                 from,
                 |search| Stage::AtOffset(side, search),
-                |_, over| match over.place.filter(|_| over.found) {
-                    Some(place) => begins(Begun::on(side, place)),
+                |sought, over| match over.place.filter(|_| over.found) {
+                    Some(place) => begins(sought.begins_on(side, place, over.search.into_offset())),
                     None => Err(over.search.not_found(names_of(from))?),
                 },
             ),
@@ -329,10 +319,6 @@ impl StoredFiles {
 
 /// Where the files come from, and the list of them.
 type From<'l> = (&'l dyn FileSource, &'l [FileInTheList<ListedEntry>]);
-
-fn at_a_millisecond(time: i64, files: usize) -> Stage {
-    Stage::AtTime(FetchedSearch::new(AtTime::begins(time, files)))
-}
 
 fn begins(begun: Result<Begun<'static>, FilesError>) -> Found<()> {
     Ok(((), Some(begun?)))

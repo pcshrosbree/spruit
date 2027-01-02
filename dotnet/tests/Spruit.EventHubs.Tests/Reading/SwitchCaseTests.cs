@@ -122,7 +122,17 @@ public sealed class SwitchCaseTests
         }
     }
 
-    public static TheoryData<string> CasesThatStayInTheHub() => [.. s_staysInTheHub];
+    /// <summary>Each of them once without the step in front of the first item, and once with it.</summary>
+    public static TheoryData<string, bool> CasesThatStayInTheHub()
+    {
+        TheoryData<string, bool> rows = [];
+        foreach (string name in s_staysInTheHub)
+        {
+            rows.Add(name, false);
+            rows.Add(name, true);
+        }
+        return rows;
+    }
 
     /// <summary>
     /// At a start at an offset that the hub has, the read goes on in the hub, also if the files hold that event too. So it gives the events of the case, but all of them live, and no mode change. Once the reader looks
@@ -130,7 +140,7 @@ public sealed class SwitchCaseTests
     /// </summary>
     [Theory]
     [MemberData(nameof(CasesThatStayInTheHub))]
-    public async Task Read_AStartAtAnOffsetThatTheHubHas_GoesOnInTheHub(string name)
+    public async Task Read_AStartAtAnOffsetThatTheHubHas_GoesOnInTheHub(string name, bool hasStep)
     {
         string folder = Path.Combine(LiveCaseTests.s_root, name);
         JsonElement question = LiveCaseTests.JsonOf(folder, "case.json");
@@ -162,12 +172,7 @@ public sealed class SwitchCaseTests
         };
         await StoredPartition.JoinAsync(FilesOf(folder), how, hub, most: 100, new SetClock(), async (found, _) =>
         {
-            Task reading = ReadAllAsync(
-                found.ShouldNotBeNull(),
-                lines,
-                question.GetProperty("include_offset").GetBoolean(),
-                static () => { }
-            );
+            Task reading = ReadWithCheckpointAsync(found.ShouldNotBeNull(), lines, folder, hub, hasStep);
             await SignInStage.UntilAsync(() =>
                 (LiveCaseTests.CountOf(lines) >= expected.Count && hub.OpenCalls == 1) || reading.IsCompleted
             );
@@ -362,11 +367,12 @@ public sealed class SwitchCaseTests
         await StoredPartition.JoinAsync(files, how, hub, most, clock, async (found, _) =>
         {
             PartitionReader reader = found.ShouldNotBeNull();
-            Task<CaptureFormatException?> reading = ReadAllAsync(
+            Task<CaptureFormatException?> reading = ReadWithCheckpointAsync(
                 reader,
                 lines,
-                question.GetProperty("include_offset").GetBoolean(),
-                () => EndStart(hub, folder)
+                folder,
+                hub,
+                hasStep: most == 1
             );
             Queue<JsonElement> steps = new(LiveCaseTests.ItemsOf(question.GetProperty("steps")));
             // The files have stalled, and the hub has nothing for the read. It goes on listing them.
@@ -461,18 +467,83 @@ public sealed class SwitchCaseTests
                     }
                 }
             }
-            if (EndsByItself(folder))
-            {
-                CheckEnd(await SignInStage.SoonAsync(reading), reader, hub, folder, question);
-                return;
-            }
-            reading.IsCompleted.ShouldBeFalse();
-            await stop.CancelAsync();
-            await Should.ThrowAsync<OperationCanceledException>(() => SignInStage.SoonAsync(reading));
+            await EndAsync(reading, reader, hub, folder, stop);
         });
 
         hub.OpenReceivers.ShouldBe(0);
         ShouldBe(lines, folder, asHere);
+    }
+
+    /// <summary>The steps of the case are over. Its read ends by itself, or waits and is given up.</summary>
+    private static async Task EndAsync(
+        Task<CaptureFormatException?> reading,
+        PartitionReader reader,
+        HubStandIn hub,
+        string folder,
+        CancellationTokenSource stop
+    )
+    {
+        if (EndsByItself(folder))
+        {
+            CheckEnd(
+                await SignInStage.SoonAsync(reading),
+                reader,
+                hub,
+                folder,
+                LiveCaseTests.JsonOf(folder, "case.json")
+            );
+            return;
+        }
+        reading.IsCompleted.ShouldBeFalse();
+        await stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => SignInStage.SoonAsync(reading));
+    }
+
+    /// <summary>Reads to the end, and compares the checkpoint in front of the first event there.</summary>
+    /// <param name="reader">The reader.</param>
+    /// <param name="lines">Get what comes.</param>
+    /// <param name="folder">The case.</param>
+    /// <param name="hub">Its hub.</param>
+    /// <param name="hasStep">The step goes in front of the first item. Otherwise nobody asks for it.</param>
+    /// <returns>The error of a damaged event in the files, if that ends the read. Otherwise null.</returns>
+    private static async Task<CaptureFormatException?> ReadWithCheckpointAsync(
+        PartitionReader reader,
+        List<JsonNode> lines,
+        string folder,
+        HubStandIn hub,
+        bool hasStep
+    )
+    {
+        JsonElement question = LiveCaseTests.JsonOf(folder, "case.json");
+        Start start = LiveCaseTests.StartOf(question);
+        Start? first = FirstCheckpoints.Of(question, LiveCaseTests.StartOf);
+        try
+        {
+            if (hasStep)
+            {
+                ValueTask<bool> step = reader.FindFirstCheckpointAsync();
+                // Before the wait: an error of the step would look like one of the first item.
+                (step.IsCompletedSuccessfully || start is Start.Newest).ShouldBeTrue(
+                    "only the newest event has to be asked for"
+                );
+                bool hasSaidYes = await step;
+                (hasSaidYes || start is Start.Newest).ShouldBeTrue("the place is the start");
+                hasSaidYes.ShouldBe(reader.Failure is null, "only the end of the read is a no");
+                // After a step that ends the read, the next request for an item brings the same error.
+                if (hasSaidYes)
+                {
+                    (hub.Openings.Count, hub.Questions > 0).ShouldBe((0, start is Start.Newest));
+                    FirstCheckpoints.ShouldBeKnown(reader.FirstCheckpoint, start, first);
+                }
+            }
+            return await ReadAllAsync(reader, lines, question.GetProperty("include_offset").GetBoolean(), () =>
+                EndStart(hub, folder)
+            );
+        }
+        finally
+        {
+            FirstCheckpoints.ShouldBe(reader.FirstCheckpoint, start, first);
+        }
     }
 
     /// <summary>Lets one of the times of a case run out.</summary>
