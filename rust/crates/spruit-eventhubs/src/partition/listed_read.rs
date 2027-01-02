@@ -5,13 +5,13 @@
 
 use std::ops::Range;
 
-use super::Item;
 use super::begun::Begun;
 use super::files_error::FilesError;
 use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
 use super::sought::Sought;
 use super::walk::{Next, Walk};
+use super::{Gap, Item};
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::names::partition_names::FileOrder;
@@ -165,6 +165,11 @@ impl ListedRead {
             self.cannot_be_had(Unavailable::Gone);
         }
         has_failed
+    }
+
+    /// As [`Walk::take_the_unproven`].
+    pub(crate) fn take_the_unproven(&mut self) -> Option<Gap> {
+        self.walk.take_the_unproven()
     }
 
     #[cfg(test)]

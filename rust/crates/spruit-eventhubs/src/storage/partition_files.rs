@@ -26,6 +26,7 @@ use crate::partition::listed_file::Unavailable;
 use crate::partition::new_files::{FileInTheList, FileVersion};
 use crate::retry::programs_own::Shared;
 use crate::retry::run::{NoRuntime, Request, RequestError, Sender, next_request_number, start};
+use crate::retry::steps::{EndReason, WhyNoToken};
 use crate::retry::strategy::RetryStrategy;
 use crate::retry::{RequestKind, StorageMemory};
 
@@ -117,6 +118,59 @@ pub(crate) enum NotFetched {
     NoMemory(#[from] TryReserveError),
 }
 
+impl NotFetched {
+    /// Whether a search for a start goes on without what the request was to bring (decision 0130, point 8). If not, somebody has to act.
+    pub(crate) fn another_try_could_help(&self) -> bool {
+        match self {
+            Self::Request(RequestError::Ended { end, .. }) => end.reason.another_try_could_help(),
+            Self::Request(
+                RequestError::StrategyPanicked(_)
+                | RequestError::TaskIsGone
+                | RequestError::SpruitIsAtFault,
+            )
+            | Self::Format(_)
+            | Self::Circle
+            | Self::TooManyFiles { .. }
+            | Self::TooManyDigits { .. }
+            | Self::TooManyEtagCharacters { .. }
+            | Self::NotAsked(_)
+            | Self::Answer(_)
+            | Self::Runtime(_)
+            | Self::NoMemory(_) => false,
+        }
+    }
+}
+
+impl NotFetched {
+    /// Whether the program has to hear of this one, whatever else has failed or run out before: its strategy has panicked, there is no memory, or Spruit has made a mistake (decision
+    /// 0104, point 1). Storage isn't at fault then, and a later request need not show it again.
+    pub(crate) fn must_be_heard(&self) -> bool {
+        match self {
+            Self::Request(RequestError::Ended { end, .. }) => matches!(
+                end.reason,
+                EndReason::StrategyPanicked
+                    | EndReason::NoToken(
+                        WhyNoToken::StrategyPanicked | WhyNoToken::SpruitIsAtFault
+                    )
+            ),
+            Self::Request(
+                RequestError::StrategyPanicked(_)
+                | RequestError::TaskIsGone
+                | RequestError::SpruitIsAtFault,
+            )
+            | Self::NoMemory(_) => true,
+            Self::Answer(error) => error.why == Unusable::NoMemory,
+            Self::Format(_)
+            | Self::Circle
+            | Self::TooManyFiles { .. }
+            | Self::TooManyDigits { .. }
+            | Self::TooManyEtagCharacters { .. }
+            | Self::NotAsked(_)
+            | Self::Runtime(_) => false,
+        }
+    }
+}
+
 /// The entries with the name of a file of the partition.
 struct Listed {
     files: Listing<Kept>,
@@ -184,6 +238,9 @@ impl FileSource for FilesInStorage {
         if file.file.is_archived {
             return Err(NoMoreBytes::Unavailable(Unavailable::InArchiveTier));
         }
+        if file.version.etag.is_none() {
+            return Err(NoMoreBytes::Unavailable(Unavailable::WithoutEtag));
+        }
         let length = listed_length(file.version.length)
             .and_then(|length| usize::try_from(length).map_err(|_| NotAsked::TooLong { length }));
         length.map_err(|why| NoMoreBytes::Failed(why.into()))
@@ -193,11 +250,20 @@ impl FileSource for FilesInStorage {
         self.storage.most_of_a_part
     }
 
-    fn fetches(&self, file: FileInTheList<ListedEntry>, part: Range<usize>) -> AskedPart {
+    fn limit_of_a_request(&self) -> Option<Duration> {
+        self.storage.limit
+    }
+
+    fn fetches(
+        &self,
+        file: FileInTheList<ListedEntry>,
+        part: Range<usize>,
+        limit: Option<Duration>,
+    ) -> AskedPart {
         let (storage, names) = (Arc::clone(&self.storage), Arc::clone(&self.names));
         Box::pin(async move {
             match part_of(file, &names, &part) {
-                Ok(part) => storage.fetches(part).await,
+                Ok(part) => storage.fetches(part, limit).await,
                 Err(why) => ArrivedPart {
                     bytes: Vec::new(),
                     no_more: Some(NoMoreBytes::Failed(why)),
@@ -310,10 +376,11 @@ impl Storage {
         Ok(files.collect())
     }
 
-    async fn fetches(&self, part: FilePart) -> ArrivedPart {
+    async fn fetches(&self, part: FilePart, limit: Option<Duration>) -> ArrivedPart {
         let sender = PartSender::asking(self.container.clone(), part);
         let arrived = sender.arrived();
-        let no_more = match self.asks(RequestKind::ReadFile, sender).await {
+        let limit = limit.or(self.limit);
+        let no_more = match self.asks_within(limit, RequestKind::ReadFile, sender).await {
             Ok(Ok(bytes)) => {
                 return ArrivedPart {
                     bytes,
@@ -333,10 +400,19 @@ impl Storage {
     }
 
     async fn asks<S: Sender>(&self, kind: RequestKind, sender: S) -> Result<S::Answer, NotFetched> {
+        self.asks_within(self.limit, kind, sender).await
+    }
+
+    async fn asks_within<S: Sender>(
+        &self,
+        limit: Option<Duration>,
+        kind: RequestKind,
+        sender: S,
+    ) -> Result<S::Answer, NotFetched> {
         let request = Request {
             number: next_request_number(),
             kind,
-            limit: self.limit,
+            limit,
         };
         let mut running = start(
             request,

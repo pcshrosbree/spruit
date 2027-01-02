@@ -11,6 +11,8 @@ mod behind_the_files_random_tests;
 #[cfg(feature = "storage")]
 pub(crate) mod checkpoint_tests;
 #[cfg(feature = "storage")]
+mod failed_list_tests;
+#[cfg(feature = "storage")]
 mod fetched_files_tests;
 pub(crate) mod first_checkpoint_tests;
 #[cfg(feature = "storage")]
@@ -34,14 +36,18 @@ mod made_files;
 mod memory_read_tests;
 mod random_lists;
 #[cfg(feature = "storage")]
+mod shared_time_tests;
+#[cfg(feature = "storage")]
 pub(crate) mod shelf;
 mod small_list_tests;
 mod steps_tests;
 #[cfg(feature = "storage")]
 mod stored_files_tests;
+#[cfg(feature = "storage")]
+mod stored_read;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
@@ -52,6 +58,7 @@ use super::files_error::{FilesError, Mismatch};
 use super::listed_file::{Content, ListedFile, Unavailable};
 use super::resume::{Reference, Resume, Side};
 use super::search::Start;
+use super::steps::FailureKind;
 use super::{FilesRead, Item};
 use crate::canonical_form::{
     cases, error_name, json_of, milliseconds, place_after, reason_of, reference, stored, written,
@@ -68,6 +75,25 @@ use crate::{
 
 /// So that cases cannot get lost. There can be more, and each is read.
 const AT_LEAST: usize = 274;
+
+/// A read of a list of files, from memory or from storage.
+trait ReadOfFiles: Iterator<Item = Result<Item, FilesError>> {
+    /// The step in front of the first item, and what it gives.
+    fn finds_the_first_checkpoint(&mut self) -> Result<Option<Start>, FilesError>;
+
+    fn first_checkpoint(&self) -> Option<Start>;
+}
+
+impl ReadOfFiles for FilesRead<'_> {
+    fn finds_the_first_checkpoint(&mut self) -> Result<Option<Start>, FilesError> {
+        self.finds_the_first_checkpoint()
+            .map(Option::<&Start>::cloned)
+    }
+
+    fn first_checkpoint(&self) -> Option<Start> {
+        self.first_checkpoint().cloned()
+    }
+}
 
 /// What a read of a list gave.
 struct Seen {
@@ -90,6 +116,7 @@ fn written_error(error: &FilesError) -> String {
             Unavailable::Changed => "file-changed",
             Unavailable::Gone => "file-gone",
             Unavailable::InArchiveTier => "file-in-archive-tier",
+            Unavailable::WithoutEtag => "file-without-etag",
         }
         .to_owned(),
         FilesError::OffsetNotFound { .. } => "offset-not-found".to_owned(),
@@ -160,7 +187,7 @@ impl Files {
         let named = contents
             .into_iter()
             .enumerate()
-            .map(|(index, content)| (format!("namespace/hub/0/{index:02}.avro"), content));
+            .map(|(index, content)| (format!("{}.avro", (index + 1) * 10), content));
         Self(named.collect())
     }
 
@@ -420,71 +447,107 @@ fn check_other_error(error: &FilesError, asked: &Value, files: &Files) {
 
 #[test]
 fn every_case_gives_its_expected_stream() {
+    every_case(|case| {
+        let listed = case.files.listed();
+        plays(case, || {
+            FilesRead::new(&listed, start_of(&case.asked), Limits::default())
+        });
+    });
+}
+
+#[cfg(feature = "storage")]
+#[test]
+fn every_case_gives_it_from_storage_too() {
+    every_case(|case| {
+        for part in stored_read::PARTS {
+            let start = || start_of(&case.asked);
+            plays(case, || {
+                stored_read::StoredRead::new(&case.files, part, start(), Limits::default())
+            });
+        }
+    });
+}
+
+/// A shared case for a read of files.
+struct FilesCase {
+    folder: PathBuf,
+    asked: Value,
+    files: Files,
+    expected: Vec<Value>,
+}
+
+fn every_case(plays: impl Fn(&FilesCase)) {
     let mut count = 0;
-    for case in cases("partition") {
-        let asked = json_of(&case.join("case.json"));
+    for folder in cases("partition") {
+        let asked = json_of(&folder.join("case.json"));
         count += 1;
-        let name = case.display();
+        let name = folder.display();
         assert_eq!(asked["read"], "files-only", "{name}");
         assert_eq!(asked["until"], "caught-up", "{name}");
         assert_eq!(asked["asks_hub"], false, "{name}");
-        let files = Files::of_case(&case, &asked);
-        let include_offset = asked["include_offset"].as_bool().unwrap();
-        let listed = files.listed();
-        let begins = || FilesRead::new(&listed, start_of(&asked), Limits::default());
-        let mut read = begins();
-        let seen = seen_of(&mut read, include_offset);
-
-        let expected = fs::read_to_string(case.join("expected.jsonl")).unwrap();
-        let expected: Vec<Value> = expected
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(seen.lines, expected, "{name}");
-        let first_checkpoint = first_checkpoint_of(&asked);
-        assert!(
-            read.first_checkpoint() == first_checkpoint.as_ref(),
-            "{name}: the first checkpoint"
-        );
-        let mut read = begins();
-        match read.finds_the_first_checkpoint() {
-            Ok(given) => {
-                assert!(
-                    given == what_the_step_gives(&asked).as_ref(),
-                    "{name}: the step"
-                );
-                let rest = seen_of(&mut read, include_offset).lines;
-                assert_eq!(rest, expected, "{name}: behind the step");
-            }
-            Err(error) => {
-                let end = json!({ "end": { "error": written_error(&error) } });
-                assert_eq!(expected, [end], "{name}: the step");
-                assert!(read.next().is_none(), "{name}: the error comes once");
-            }
-        }
-        assert!(
-            read.first_checkpoint() == first_checkpoint.as_ref(),
-            "{name}: the first checkpoint behind the step"
-        );
-        let events = json_of(&case.join("events.json"));
-        check_events(&seen, &asked, &files, &events);
-        let stopped_at = seen
-            .error
-            .as_ref()
-            .and_then(CaptureFormatError::sequence_number);
-        assert_eq!(
-            stopped_at,
-            asked.get("stopped_at").map(|at| at.as_i64().unwrap()),
-            "{name}"
-        );
-        if let Some(error) = &seen.error {
-            check_error(error, &asked, &files, &events, seen.events.len());
-        }
-        if let Some(error) = &seen.other_error {
-            check_other_error(error, &asked, &files);
-        }
+        let expected = fs::read_to_string(folder.join("expected.jsonl")).unwrap();
+        let expected = expected.lines();
+        plays(&FilesCase {
+            files: Files::of_case(&folder, &asked),
+            expected: expected
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect(),
+            asked,
+            folder,
+        });
     }
     assert!(count >= AT_LEAST, "{count} cases");
+}
+
+/// Without the step in front of the first item, and with it.
+fn plays<R: ReadOfFiles>(case: &FilesCase, begins: impl Fn() -> R) {
+    let FilesCase {
+        folder,
+        asked,
+        files,
+        expected,
+    } = case;
+    let name = folder.display();
+    let include_offset = asked["include_offset"].as_bool().unwrap();
+    let mut read = begins();
+    let seen = seen_of(&mut read, include_offset);
+    assert_eq!(seen.lines, *expected, "{name}");
+    let first_checkpoint = first_checkpoint_of(asked);
+    assert!(
+        read.first_checkpoint() == first_checkpoint,
+        "{name}: the first checkpoint"
+    );
+    let mut read = begins();
+    match read.finds_the_first_checkpoint() {
+        Ok(given) => {
+            assert!(given == what_the_step_gives(asked), "{name}: the step");
+            let rest = seen_of(&mut read, include_offset).lines;
+            assert_eq!(rest, *expected, "{name}: behind the step");
+        }
+        Err(error) => {
+            let end = json!({ "end": { "error": written_error(&error) } });
+            assert_eq!(*expected, [end], "{name}: the step");
+            assert!(read.next().is_none(), "{name}: the error comes once");
+        }
+    }
+    assert!(
+        read.first_checkpoint() == first_checkpoint,
+        "{name}: the first checkpoint behind the step"
+    );
+    let events = json_of(&folder.join("events.json"));
+    check_events(&seen, asked, files, &events);
+    let error = seen.error.as_ref();
+    assert_eq!(
+        error.and_then(CaptureFormatError::sequence_number),
+        asked.get("stopped_at").map(|at| at.as_i64().unwrap()),
+        "{name}"
+    );
+    if let Some(error) = error {
+        check_error(error, asked, files, &events, seen.events.len());
+    }
+    if let Some(error) = &seen.other_error {
+        check_other_error(error, asked, files);
+    }
 }
 
 /// Each event has its offset, also if the case does not ask for it, and a batch has the events of one block.
@@ -797,7 +860,7 @@ fn a_lack_of_memory_ends_a_search_and_the_fault_of_a_file_does_not() {
 fn an_io_error_ends_a_search() {
     let failed = FilesError::from(ReadError::Io(std::io::Error::other("the disk fails")));
 
-    assert!(!failed.makes_the_file_useless());
+    assert_eq!(failed.kind(), FailureKind::CannotGoOn);
     assert!(failed.passed_over().is_err());
 }
 
@@ -817,7 +880,7 @@ fn a_file_over_a_limit_ends_a_start_at_the_newest_event() {
         error.as_ref().and_then(CaptureFormatError::limit),
         Some((CaptureLimitName::BlockRecords, 1))
     );
-    assert_eq!(error.unwrap().file_name(), Some("namespace/hub/0/01.avro"));
+    assert_eq!(error.unwrap().file_name(), Some("20.avro"));
     // A file that has gone decides before it.
     let error = seen(Err(Unavailable::Gone), one_record()).other_error;
     let Some(FilesError::Unavailable(gone)) = error else {
@@ -825,7 +888,7 @@ fn a_file_over_a_limit_ends_a_start_at_the_newest_event() {
     };
     assert_eq!(
         gone.file.as_ref().and_then(ErrorName::field),
-        Some("namespace/hub/0/02.avro")
+        Some("30.avro")
     );
     // With the usual limits, the archived file alone counts, and it can be passed over.
     let passed = seen(Err(Unavailable::InArchiveTier), Limits::default());
@@ -841,7 +904,7 @@ fn the_first_of_two_files_over_a_limit_gives_the_error_at_the_newest_event() {
 
     let error = read_from(Start::Newest, &files.listed(), one_record(), false).error;
 
-    assert_eq!(error.unwrap().file_name(), Some("namespace/hub/0/00.avro"));
+    assert_eq!(error.unwrap().file_name(), Some("10.avro"));
 }
 
 /// The search for a number meets the limit only in the file that can hold it.
@@ -1322,7 +1385,7 @@ fn the_kind_of_fault_decides_before_the_order_of_the_files_at_a_resume() {
         assert_eq!(seen.lines.len(), 1, "the error alone");
         let error = seen.error.unwrap();
         assert_eq!(error.limit(), Some((CaptureLimitName::BlockRecords, 1)));
-        assert_eq!(error.file_name(), Some("namespace/hub/0/01.avro"));
+        assert_eq!(error.file_name(), Some("20.avro"));
         assert_eq!(error.new_start(), None);
 
         let files = Files::with_states([over(), Err(Unavailable::Gone), next()]);

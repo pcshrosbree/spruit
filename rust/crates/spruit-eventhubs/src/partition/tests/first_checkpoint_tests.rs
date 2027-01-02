@@ -5,8 +5,12 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+#[cfg(feature = "storage")]
+use super::ReadOfFiles;
 use super::made_files::FileMaker;
 use super::random_lists::{a_file, a_start, made};
+#[cfg(feature = "storage")]
+use super::stored_read::{PARTS, StoredRead};
 use super::{Files, start_of};
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
@@ -55,7 +59,7 @@ pub(crate) fn from(side: Side, number: i64, time: i64, offset: &str) -> Start {
 pub(crate) const BEHIND: Side = Side::After { merge_time: None };
 
 /// What the program gets to see of each item, and the error.
-fn stream(read: &mut FilesRead<'_>) -> Vec<String> {
+fn stream(read: &mut impl Iterator<Item = Result<Item, FilesError>>) -> Vec<String> {
     read.map(|item| match item {
         Ok(Item::Events(events)) => {
             let events = events.events();
@@ -103,8 +107,9 @@ proptest! {
         let whole = stream(&mut without);
         let mut read = begins();
         let step = read.finds_the_first_checkpoint().map(Option::<&Start>::cloned);
+        let step = step.map_err(|error| format!("{error:?}"));
         let rest = stream(&mut read);
-        match step {
+        match &step {
             Ok(given) => {
                 prop_assert_eq!(&rest, &whole);
                 let expected = (start != Start::Newest).then_some(&start);
@@ -114,12 +119,22 @@ proptest! {
             Err(error) => {
                 prop_assert_eq!(&start, &Start::Newest);
                 prop_assert!(rest.is_empty());
-                prop_assert_eq!(vec![format!("{error:?}")], whole);
+                prop_assert_eq!(&[error.clone()][..], &whole);
                 prop_assert_eq!(read.first_checkpoint(), None);
                 prop_assert!(matches!(read.finds_the_first_checkpoint(), Ok(None)));
             }
         }
         prop_assert_eq!(read.first_checkpoint(), without.first_checkpoint());
+        #[cfg(feature = "storage")]
+        for part in PARTS {
+            let mut read = StoredRead::new(&files, part, start.clone(), Limits::default());
+            match read.finds_the_first_checkpoint() {
+                Ok(given) => prop_assert!(given == step.clone().unwrap()),
+                Err(error) => prop_assert_eq!(&format!("{error:?}"), step.as_ref().unwrap_err()),
+            }
+            prop_assert_eq!(stream(&mut read), rest.clone());
+            prop_assert!(read.first_checkpoint().as_ref() == without.first_checkpoint());
+        }
     }
 
     #[test]

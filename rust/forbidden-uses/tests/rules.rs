@@ -70,7 +70,7 @@ const NOT_RULES: [&str; 50] = [
 
 /// These hold rules, and name just these words: they are told the time in the types of the clocks, or an answer in those of a library, or the word means something else
 /// there. They may not look at a clock.
-const MAY_NAME: [(&str, &[&str]); 18] = [
+const MAY_NAME: [(&str, &[&str]); 19] = [
     ("live/amqp/read.rs", &["Sender"]),
     ("live/amqp/write.rs", &["Sender"]),
     ("live/hub_receiver/renewal.rs", &["Instant", "since_1970"]),
@@ -79,6 +79,7 @@ const MAY_NAME: [(&str, &[&str]); 18] = [
     ("live/talk/event_link.rs", &["Instant", "Sender"]),
     ("live/talk/token_exchange.rs", &["Sender", "azure_core"]),
     ("partition/behind_the_files.rs", &["Instant"]),
+    ("partition/shared_time.rs", &["Instant"]),
     ("read_error.rs", &["io"]),
     (
         "storage/answer_head.rs",

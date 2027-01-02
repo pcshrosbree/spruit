@@ -135,6 +135,7 @@ impl FilesError {
             Self::Unavailable(file) => match file.why {
                 Unavailable::Changed | Unavailable::Gone => FailureKind::ChangedOrGone,
                 Unavailable::InArchiveTier => FailureKind::InArchiveTier,
+                Unavailable::WithoutEtag => FailureKind::Damaged,
             },
             Self::Read(ReadError::Capture(error)) => {
                 if error.kind() == CaptureErrorKind::LimitExceeded {
@@ -149,20 +150,6 @@ impl FilesError {
             Self::Read(ReadError::OutOfMemory | ReadError::Io(_))
             | Self::OffsetNotFound { .. }
             | Self::PositionMismatch(_) => FailureKind::CannotGoOn,
-        }
-    }
-
-    /// Whether the file cannot be used, so that a new read has to start behind it. Otherwise somebody has to act, and the
-    /// file is not to be left out.
-    pub(super) fn makes_the_file_useless(&self) -> bool {
-        match self {
-            Self::Read(ReadError::Capture(error)) => {
-                error.kind() != CaptureErrorKind::LimitExceeded
-            }
-            Self::Unavailable(file) => file.why != Unavailable::InArchiveTier,
-            Self::Read(ReadError::OutOfMemory | ReadError::Io(_))
-            | Self::OffsetNotFound { .. }
-            | Self::PositionMismatch(_) => false,
         }
     }
 
@@ -181,7 +168,7 @@ impl FilesError {
         match self {
             Self::Unavailable(file) => match file.why {
                 Unavailable::Changed | Unavailable::Gone => Group::ChangedOrGone,
-                Unavailable::InArchiveTier => Group::CannotBeRead,
+                Unavailable::InArchiveTier | Unavailable::WithoutEtag => Group::CannotBeRead,
             },
             Self::Read(ReadError::Capture(error)) => match error.kind() {
                 CaptureErrorKind::UnexpectedSchema
