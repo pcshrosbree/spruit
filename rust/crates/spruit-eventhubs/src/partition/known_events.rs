@@ -1,7 +1,7 @@
 //! The events that a read knows of and hasn't given (ITEM-18, "The remembered event", decisions 0187, point 6, and 0191). If the stream goes past one of them, a gap
 //! item says so.
 //!
-//! There are six at most: one from the start, one that a check has found, and two each of those that switches have brought and that the hub has only named. Each way
+//! There are eight at most: three from the start, one that a check has found, and two each of those that switches have brought and that the hub has only named. Each way
 //! stands for itself, so none pushes one of another out.
 //!
 //! What the hub names before the stream's first event isn't here yet: `live/names.rs` keeps it until then.
@@ -85,11 +85,20 @@ impl LowestAndHighest {
     }
 }
 
+/// At a start at a time, the events from before that time that the reader has passed over and that lie behind the first event of the read. There is one of each source, and each
+/// counts by itself (decision 0193). What the files have shown says nothing of the hub, and stays if the hub disagrees.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PassedOver {
+    pub(crate) in_the_hub: Option<KnownEvent>,
+    pub(crate) in_the_files: Option<KnownEvent>,
+}
+
 /// See the module.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct KnownEvents {
-    /// The first event of the source in which the read did not begin. At a start at a time in the hub alone, it is the newest event from before that time.
+    /// The first event of the source in which the read did not begin.
     from_the_start: Option<KnownEvent>,
+    passed_over: PassedOver,
     /// From the hub, by a check at the end of the files.
     found: Option<KnownEvent>,
     /// From the hub, at switches after a stall that the read gave up.
@@ -113,6 +122,23 @@ impl KnownEvents {
     }
 
     #[cfg(feature = "storage")]
+    pub(crate) fn are_passed_over(&mut self, events: PassedOver) {
+        self.passed_over = events;
+    }
+
+    /// The hub disagrees with the files that the read is in. So nothing that it has shown counts.
+    #[cfg(feature = "storage")]
+    pub(super) fn forgets_the_hub(&mut self) {
+        *self = Self {
+            passed_over: PassedOver {
+                in_the_hub: None,
+                ..self.passed_over
+            },
+            ..Self::default()
+        };
+    }
+
+    #[cfg(feature = "storage")]
     pub(super) fn is_found(&mut self, event: KnownEvent) {
         self.found = Some(event);
     }
@@ -131,7 +157,12 @@ impl KnownEvents {
     /// The stream goes on behind this number, and what is up to it needs no item, or has one.
     #[cfg(feature = "storage")]
     pub(super) fn goes_on_behind(&mut self, number: i64) {
-        for place in [&mut self.from_the_start, &mut self.found] {
+        for place in [
+            &mut self.from_the_start,
+            &mut self.passed_over.in_the_hub,
+            &mut self.passed_over.in_the_files,
+            &mut self.found,
+        ] {
             place.take_if(|event| event.number() <= number);
         }
         self.brought.goes_on_behind(number);
@@ -145,16 +176,21 @@ impl KnownEvents {
         self.found.is_some() || self.brought.lowest.is_some()
     }
 
+    /// Whether the hub has shown a later event, in a read that is in the files.
     #[cfg(feature = "storage")]
-    pub(super) fn has_any(&self) -> bool {
-        self.has_found_one() || self.from_the_start.is_some() || self.named.lowest.is_some()
+    pub(super) fn has_one_of_the_hub(&self) -> bool {
+        self.has_found_one()
+            || self.from_the_start.is_some()
+            || self.passed_over.in_the_hub.is_some()
+            || self.named.lowest.is_some()
     }
 
     /// The highest number of them all.
     #[cfg(feature = "storage")]
     pub(super) fn highest(&self) -> Option<i64> {
         let several = self.brought.events().chain(self.named.events());
-        [self.from_the_start, self.found]
+        // What the files have shown says nothing of the hub.
+        [self.from_the_start, self.passed_over.in_the_hub, self.found]
             .into_iter()
             .flatten()
             .chain(several)
@@ -166,7 +202,11 @@ impl KnownEvents {
     #[cfg(feature = "storage")]
     pub(super) fn has_one_before(&self, number: i64) -> bool {
         let several = self.brought.events().chain(self.named.events());
-        [self.from_the_start, self.found]
+        let PassedOver {
+            in_the_hub,
+            in_the_files,
+        } = self.passed_over;
+        [self.from_the_start, in_the_hub, in_the_files, self.found]
             .into_iter()
             .flatten()
             .chain(several)
@@ -178,6 +218,8 @@ impl KnownEvents {
         let mut passed = Passed::default();
         for place in [
             &mut self.from_the_start,
+            &mut self.passed_over.in_the_hub,
+            &mut self.passed_over.in_the_files,
             &mut self.found,
             &mut self.brought.lowest,
             &mut self.brought.highest,

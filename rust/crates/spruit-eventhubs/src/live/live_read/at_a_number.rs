@@ -15,11 +15,10 @@ use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::hub_tries::HubAccess;
-use crate::live::number_start::{Comes, NumberStart, SoughtStart, Unusable, Wanted};
+use crate::live::number_start::{Comes, SoughtStart, Unusable, Wanted};
 use crate::live::reader::{LiveError, LiveFault};
 use crate::live::silence::{LastEvent, Newest, newest_of};
 use crate::live::steps::{Arrival, LiveStart, Then};
-use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::Reference;
 use crate::partition::{Gap, GapReason, Item};
 use crate::question::PartitionRange;
@@ -77,19 +76,43 @@ where
         }
     }
 
-    /// The same, if whoever has this read opened knows already how far the partition goes. The hub is opened at once.
-    pub(crate) fn at_a_found_number(
+    /// Either of the two.
+    pub(crate) fn at_a_sought_start(
         partition: P,
-        number: NumberStart,
+        start: SoughtHubStart,
+        max_map_entries: u64,
+        answer_time: Duration,
+        access: HubAccess,
+    ) -> Self {
+        let limit = max_map_entries;
+        match start {
+            SoughtHubStart::Number(start) => {
+                Self::at_a_number(partition, start, limit, answer_time, access)
+            }
+            SoughtHubStart::Time(time) => {
+                Self::at_a_time(partition, time, limit, answer_time, access)
+            }
+        }
+    }
+
+    /// The same, if whoever has this read opened knows already how far the partition goes. The hub is opened at once.
+    pub(crate) fn at_a_found_start(
+        partition: P,
+        start: HubStart,
         max_map_entries: u64,
         answer_time: Duration,
         access: HubAccess,
     ) -> Self {
         let from = LiveStart::Earliest;
         Self {
-            number: Some(HubStart::Number(number)),
+            number: Some(start),
             ..Self::new(partition, from, max_map_entries, answer_time, access)
         }
+    }
+
+    /// At a start at a time, takes what this read knows of it while its first event waits. Whoever has this read opened goes on with that, and this read is over.
+    pub(crate) fn gives_back_the_time(&mut self) -> Option<HubStart> {
+        (self.number.take()).filter(|start| matches!(start, HubStart::Time(_)))
     }
 
     /// Asks how far the partition goes. The hub is opened only after that.
@@ -171,9 +194,7 @@ where
     fn start_is_over(&mut self, number: &HubStart, first: EventPosition) {
         let heard = self.jumps.heard();
         *heard = number.heard(heard);
-        if let Some(event) = number.passed_over_behind(first) {
-            self.steps.remembers(KnownEvent::Event(event));
-        }
+        self.steps.are_passed_over(number.passed_over_behind(first));
     }
 
     /// The hub hasn't said what the start needs. Nothing comes out.

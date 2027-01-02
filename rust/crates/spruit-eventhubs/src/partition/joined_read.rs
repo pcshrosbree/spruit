@@ -3,7 +3,7 @@
 //! The rules on where events are stand in `join.rs`, and those for the hub's events in `live/steps.rs`. This drives the two readers. One
 //! receiver is open at most. Whatever does not fit ends the read with an error. Once it is live, it never goes back to the files.
 //!
-//! What is different at a start at a sequence number stands in `joined_read/at_a_number.rs`, at an offset in `joined_read/at_an_offset.rs`, and at a checkpoint in
+//! What is different at a start at a sequence number or at a time stands in `joined_read/at_a_number.rs`, at an offset in `joined_read/at_an_offset.rs`, and at a checkpoint in
 //! `joined_read/from_a_checkpoint.rs`. What the read does once the files have run out stands in `joined_read/at_the_end.rs`, and once Capture has stalled, in
 //! `joined_read/at_a_stall.rs`.
 
@@ -27,22 +27,23 @@ use super::known_events::{KnownEvent, KnownEvents};
 use super::resume::{Reference, Resume};
 use super::search::LastInTheFiles;
 use super::{FilesRead, Gap, GapReason, Item};
-use crate::ReadError;
 use crate::event::EventHubsEvent;
 use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
+use crate::live::hub_start::{HubStart, SoughtHubStart};
 use crate::live::hub_tries::HubAccess;
 use crate::live::jump_check::Heard;
 use crate::live::live_read::{
     HubMismatch, HubsWord, LiveRead, LiveReadError, OffsetStart, Trouble,
 };
-use crate::live::number_start::{NumberStart, SoughtStart};
+use crate::live::number_start::SoughtStart;
 use crate::live::reader::LiveError;
 use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
 use crate::storage::partition_files::NotFetched;
+use crate::{ReadError, Timestamp};
 use at_a_number::{FirstOfTheFiles, FirstOfTheHub, FoundInTheFiles, HowFar, Purpose};
 use at_a_stall::are_there_beside;
 use at_the_end::{LaterFiles, Listing, NewFiles, Waiting};
@@ -235,21 +236,21 @@ impl FilesPart<'_> {
 /// How far the read is.
 enum Phase<'f, P: HubPartition> {
     NotBegun(Box<FilesPart<'f>>),
-    /// The read starts at a number.
+    /// The read starts at a number or at a time.
     NotBegunAtANumber {
         files: Box<FilesRead<'f>>,
-        start: SoughtStart,
+        start: SoughtHubStart,
     },
-    /// The files don't hold the number. The hub is asked whether it has come as far as they have.
+    /// The files alone don't show where the read begins. The hub is asked whether it has come as far as they have.
     AsksHowFar {
         question: Box<HowFar>,
         found: Box<FoundInTheFiles<'f>>,
     },
-    /// The files begin behind the number, and the hub is opened there.
+    /// The hub can hold events in front of the files' first one, and is opened there.
     LooksForTheStart {
         first: Box<FirstOfTheFiles<'f>>,
-        start: SoughtStart,
-        number: Box<NumberStart>,
+        start: SoughtHubStart,
+        number: Box<HubStart>,
         purpose: Purpose,
         hub: Box<Asked<P>>,
     },
@@ -348,7 +349,7 @@ pub(crate) struct JoinedRead<'f, P: HubPartition> {
     named_as_it_disagreed: Option<i64>,
     later: LaterFiles,
     rules: BehindTheFiles,
-    /// What the hub has said at a start at a number. Every read of it goes by that too.
+    /// What the hub has said at a start at a number or at a time. Every read of it goes by that too.
     heard: Heard,
     /// `None` until the files have given an event, and again once the hub is asked for it.
     last_of_the_files: Option<Last>,
@@ -423,7 +424,34 @@ where
         let file_count = files.file_count();
         let phase = Phase::NotBegunAtANumber {
             files: Box::new(files),
-            start,
+            start: SoughtHubStart::Number(start),
+        };
+        Self::begins_with(
+            phase,
+            file_count,
+            later,
+            partition,
+            max_map_entries,
+            times,
+            access,
+        )
+    }
+
+    /// The read starts with the first event of this time or later (ITEM-19, decision 0165). `files` begins at the same time. The rest is as at
+    /// [`Self::at_a_number`].
+    pub(crate) fn at_a_time(
+        files: FilesRead<'f>,
+        later: LaterFiles,
+        time: Timestamp,
+        partition: P,
+        max_map_entries: u64,
+        times: JoinedTimes,
+        access: HubAccess,
+    ) -> Self {
+        let file_count = files.file_count();
+        let phase = Phase::NotBegunAtANumber {
+            files: Box::new(files),
+            start: SoughtHubStart::Time(time),
         };
         Self::begins_with(
             phase,

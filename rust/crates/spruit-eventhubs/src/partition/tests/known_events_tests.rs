@@ -1,7 +1,9 @@
 //! The events that a read knows of and hasn't given.
 
 use super::join_tests::at;
-use crate::partition::known_events::{KnownEvent, KnownEvents, LowestAndHighest, Passed};
+use crate::partition::known_events::{
+    KnownEvent, KnownEvents, LowestAndHighest, Passed, PassedOver,
+};
 
 const NONE: Passed = Passed {
     lower: false,
@@ -37,15 +39,16 @@ fn the_stream_leaves_behind_what_has_a_lower_number() {
     }
     assert!(!known.has_found_one());
     assert_eq!(known.passes(at(9, 90)), LOWER);
-    assert!(!known.has_any());
+    assert!(!known.has_one_of_the_hub());
     assert_eq!(known.passes(at(10, 100)), NONE);
 }
 
 /// In each place by itself. Another event under the number of a known one isn't that one, unless its time isn't known.
 #[test]
 fn an_event_has_come_if_its_number_and_its_time_have() {
-    let places: [fn(&mut KnownEvents, KnownEvent); 4] = [
+    let places: [fn(&mut KnownEvents, KnownEvent); 5] = [
         KnownEvents::is_from_the_start,
+        |known, event| known.are_passed_over(in_the_hub(event)),
         KnownEvents::is_found,
         KnownEvents::is_brought,
         KnownEvents::is_named,
@@ -63,7 +66,7 @@ fn an_event_has_come_if_its_number_and_its_time_have() {
             goes_in(&mut known, event);
             assert_eq!(known.has_one_before(next.sequence_number), expected.lower);
             assert_eq!(known.passes(next), expected, "{event:?}, {next:?}");
-            assert_eq!(known.has_any(), next.sequence_number == 4);
+            assert_eq!(known.has_one_of_the_hub(), next.sequence_number == 4);
         }
     }
 }
@@ -71,8 +74,9 @@ fn an_event_has_come_if_its_number_and_its_time_have() {
 /// In each place by itself: what the stream is behind is told of by nobody, and what is still to come stays.
 #[test]
 fn what_an_item_covers_is_forgotten_in_each_place() {
-    let places: [fn(&mut KnownEvents, KnownEvent); 4] = [
+    let places: [fn(&mut KnownEvents, KnownEvent); 5] = [
         KnownEvents::is_from_the_start,
+        |known, event| known.are_passed_over(in_the_hub(event)),
         KnownEvents::is_found,
         KnownEvents::is_brought,
         KnownEvents::is_named,
@@ -81,10 +85,96 @@ fn what_an_item_covers_is_forgotten_in_each_place() {
         let mut known = KnownEvents::default();
         goes_in(&mut known, KnownEvent::Number(5));
         known.goes_on_behind(4);
-        assert!(known.has_any());
+        assert!(known.has_one_of_the_hub());
         known.goes_on_behind(5);
-        assert!(!known.has_any());
+        assert!(!known.has_one_of_the_hub());
         assert_eq!(known.passes(at(6, 60)), NONE);
+    }
+}
+
+fn in_the_hub(event: KnownEvent) -> PassedOver {
+    PassedOver {
+        in_the_hub: Some(event),
+        in_the_files: None,
+    }
+}
+
+fn in_the_files(event: KnownEvent) -> PassedOver {
+    PassedOver {
+        in_the_hub: None,
+        in_the_files: Some(event),
+    }
+}
+
+/// The files have shown 5, and the hub 6. Each counts by itself, but that of the hub goes if the hub disagrees.
+#[test]
+fn of_the_events_that_were_passed_over_each_source_has_its_own() {
+    let both = PassedOver {
+        in_the_hub: Some(KnownEvent::Event(at(6, 60))),
+        in_the_files: Some(KnownEvent::Event(at(5, 50))),
+    };
+    for (disagrees, next, expected, later) in [
+        (false, at(5, 50), NONE, LOWER),
+        (false, at(5, 51), ANOTHER, LOWER),
+        (false, at(6, 60), LOWER, NONE),
+        (false, at(7, 70), LOWER, NONE),
+        (true, at(6, 60), LOWER, NONE),
+        (true, at(5, 50), NONE, NONE),
+    ] {
+        let mut known = KnownEvents::default();
+        known.are_passed_over(both);
+        if disagrees {
+            known.forgets_the_hub();
+        }
+        assert_eq!(known.has_one_before(next.sequence_number), expected.lower);
+        assert_eq!(known.passes(next), expected, "{disagrees}, {next:?}");
+        assert_eq!(known.passes(at(8, 80)), later, "{disagrees}, {next:?}");
+    }
+}
+
+/// The highest number is the sign that the hub has been ahead. So an event of the files doesn't count there.
+#[test]
+fn the_highest_number_is_one_of_the_hubs() {
+    let [five, six] = [(5, 50), (6, 60)].map(|(number, time)| KnownEvent::Event(at(number, time)));
+    for (of_the_hub, of_the_files, highest) in [
+        (Some(five), Some(six), Some(5)),
+        (None, Some(six), None),
+        (Some(six), Some(five), Some(6)),
+    ] {
+        let mut known = KnownEvents::default();
+        known.are_passed_over(PassedOver {
+            in_the_hub: of_the_hub,
+            in_the_files: of_the_files,
+        });
+        assert_eq!(known.highest(), highest);
+    }
+}
+
+/// It is due like any other. But it is no sign that the hub is ahead, and the hub's disagreement says nothing of it.
+#[test]
+fn an_event_that_the_files_have_shown_says_nothing_of_the_hub() {
+    let event = KnownEvent::Event(at(5, 50));
+    for (events, is_the_hubs) in [(in_the_hub(event), true), (in_the_files(event), false)] {
+        let mut known = KnownEvents::default();
+        known.are_passed_over(events);
+        known.is_named(KnownEvent::Event(at(4, 40)));
+        assert!(known.has_one_of_the_hub());
+        known.goes_on_behind(4);
+        assert_eq!(known.has_one_of_the_hub(), is_the_hubs);
+        assert!(known.has_one_before(6));
+        known.forgets_the_hub();
+        let expected = if is_the_hubs { NONE } else { LOWER };
+        assert_eq!(known.passes(at(6, 60)), expected);
+    }
+    let both = PassedOver {
+        in_the_hub: Some(KnownEvent::Event(at(6, 60))),
+        ..in_the_files(event)
+    };
+    for (events, number) in [(in_the_hub(event), 5), (in_the_files(event), 5), (both, 6)] {
+        let mut known = KnownEvents::default();
+        known.are_passed_over(events);
+        known.goes_on_behind(number);
+        assert!(!known.has_one_of_the_hub() && !known.has_one_before(7));
     }
 }
 
@@ -105,7 +195,7 @@ fn a_named_event_holds_back_no_check() {
     let mut known = KnownEvents::default();
     known.is_from_the_start(KnownEvent::Event(at(9, 90)));
     known.is_named(KnownEvent::Event(at(8, 80)));
-    assert!(known.has_any() && !known.has_found_one());
+    assert!(known.has_one_of_the_hub() && !known.has_found_one());
     // At a switch, the hub was opened at the last event too, and gave a later one.
     let mut brought = known;
     brought.is_brought(KnownEvent::Event(at(6, 60)));
@@ -133,7 +223,7 @@ fn of_several_the_lowest_and_the_highest_stay() {
             // Nothing tells of the one between them.
             assert_eq!(known.passes(at(8, 0)), NONE, "{numbers:?}");
             assert_eq!(known.passes(at(10, 0)), LOWER, "{numbers:?}");
-            assert!(!known.has_any());
+            assert!(!known.has_one_of_the_hub());
 
             // One step can leave both behind, and nothing tells of them again.
             let mut known = with_all();

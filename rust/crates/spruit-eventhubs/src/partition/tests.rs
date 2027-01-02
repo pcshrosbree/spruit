@@ -19,6 +19,8 @@ mod joined_number_tests;
 #[cfg(feature = "storage")]
 mod joined_offset_tests;
 #[cfg(feature = "storage")]
+mod joined_time_tests;
+#[cfg(feature = "storage")]
 mod known_events_tests;
 #[cfg(feature = "storage")]
 mod listed_read_tests;

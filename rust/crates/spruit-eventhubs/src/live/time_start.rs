@@ -1,8 +1,13 @@
 //! The rules for a read of the hub that starts at a time (ITEM-19, decision 0165), as a machine: it is told what the hub says of itself and which events
 //! come, and says what follows. It asks nobody, and knows nothing of clocks.
 //!
-//! The program names a time and no event. So the place of the start is a number that the read works out: the one behind the event with the greatest number
-//! among those before the time that it has met. It moves on with each of them, until the first event at the time or later has come.
+//! The program names a time and no event. So the place of the start is a number that the read works out: the one behind an event from before the time. That is the
+//! files' last one, or if they have a first event of the read, the one right in front of that. Or it is one that the hub has named or given, and that has a lower number than
+//! the files' first event. The greater number of the two counts. The place moves on with each of them, until the first
+//! event at the time or later has come.
+//!
+//! The files' first event can have no higher number than the one in front of it. Then the numbers in front of it are from an older history, and say nothing of where the new
+//! one begins. So none of theirs counts, and without one of the hub's, the place is 0 (decision 0193).
 //!
 //! If that event has a higher number than the place, only the hub can say whether something is missing. As long as it still holds an event in front of the first
 //! one, that is from before the time, or the receiver would have given it. So everything in front of it was from before the time too, unless the hub's clock has gone
@@ -18,7 +23,7 @@ use super::silence::{Newest, newest_of};
 use crate::Timestamp;
 use crate::event::position::EventPosition;
 use crate::event::time::{FIRST, in_range, rounded_up};
-use crate::partition::known_events::KnownEvent;
+use crate::partition::known_events::{KnownEvent, PassedOver};
 use crate::partition::resume::Reference;
 use crate::partition::{Gap, GapReason};
 use crate::question::PartitionRange;
@@ -27,22 +32,53 @@ use crate::question::PartitionRange;
 /// (decision 0165, point 4). Otherwise the hub's clock may have gone back.
 const ANOTHER_HISTORY: i64 = 10_000;
 
+/// What the search in the files has met, if the read uses them too. The numbers can go back from one file to the next. Then the greatest number can be that of an old event, which
+/// says nothing of what is missing in front of the read (decision 0193).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct MetInTheFiles {
+    /// The last event that it has passed over, in the order of the files. So it is right in front of their first one. `None` if that one doesn't have a higher number.
+    pub(crate) last: Option<Reference>,
+    /// Their first event doesn't have a higher number than the one in front of it.
+    pub(crate) begins_with_a_step_back: bool,
+    /// Of all that it has passed over, the event with the greatest number.
+    pub(crate) greatest: Option<EventPosition>,
+    /// The number of their first event at the time or later.
+    pub(crate) first: Option<i64>,
+}
+
+impl MetInTheFiles {
+    /// The newest event from before the time that the search has passed over, if it lies behind the first event of the read and still belongs to it.
+    pub(crate) fn passed_over_behind(&self, first: EventPosition) -> PassedOver {
+        PassedOver {
+            in_the_hub: None,
+            in_the_files: (self.greatest)
+                .filter(|event| belongs_to_a_read_from(first, *event))
+                .map(KnownEvent::Event),
+        }
+    }
+}
+
 /// See the module. It ends with the first event at the time or later.
-#[derive(Debug)]
+///
+/// In a read that uses the files too, their first event can turn out to be the first one of the read. Whoever has this read opened decides that. So an event of
+/// the hub that isn't in front of that one waits.
+#[derive(Debug, Clone)]
 pub(crate) struct TimeStart {
     /// An event of exactly this time is part of the read.
     time: Timestamp,
-    /// Where the hub is opened, also after each break. The hub's first answer decides that.
+    /// Where the hub is opened, also after each break, unless it is opened at the newest known event for a look. The last answer from before the first receiver decides that.
     opens_at: Place,
-    /// The newest event that the hub named in its first answer, if it is from before the time. The hub is opened there, so its number shows whether it is still the
+    /// The newest event that the hub named in the answer that decides where it is opened, if that event is from before the time. The hub is opened there, so its number shows whether it is still the
     /// same hub.
     ahead: Option<Reference>,
-    /// The number of the place as long as `before` is `None`: the oldest number of the first answer, or 0 if the partition never had an event.
+    /// The number of the place as long as nothing is in front of it: the oldest number of the first answer, or 0 if the partition never had an event, or if the files begin
+    /// with a step back.
     without_one_before: i64,
-    /// The event with the greatest number among those before the time that the hub has named, or that were passed over. Its offset is empty if it can't be
-    /// used.
+    /// The event with the greatest number among those before the time that the hub has named, or that were passed over. One that isn't in front of the files' first
+    /// event doesn't count: it says nothing of what is missing there. Its offset is empty if it can't be used.
     before: Option<Reference>,
-    /// The event with the greatest number among those that were passed over.
+    files: MetInTheFiles,
+    /// The event with the greatest number among those that the hub has given and that were passed over.
     passed_over: Option<EventPosition>,
     /// The newest event that the hub has named or given, if that isn't `before`.
     beyond: Option<Reference>,
@@ -50,6 +86,8 @@ pub(crate) struct TimeStart {
     heard: Heard,
     /// The greatest oldest number of the answers from before the open receiver was opened. The hub had removed everything in front of it by then.
     removed: Option<i64>,
+    /// The least oldest number of all answers that count. The hub still had something from there on.
+    had: Option<i64>,
     /// The least number among the events at the time or later that an answer has named as the newest one, or that a look has let go. The hub had that event.
     shown: Option<i64>,
     /// The hub has named less than it had before. So it is opened at the newest event that is known, which shows whether it is still the same hub. This
@@ -70,19 +108,27 @@ pub(crate) struct TimeStart {
 impl TimeStart {
     /// By the first answer that counts.
     pub(super) fn found(time: Timestamp, range: &PartitionRange) -> Self {
+        Self::beside(MetInTheFiles::default(), time, range)
+    }
+
+    /// The same for a read that has looked into the files.
+    pub(crate) fn beside(files: MetInTheFiles, time: Timestamp, range: &PartitionRange) -> Self {
         let mut start = Self {
             time,
             opens_at: Place::Beginning,
             ahead: None,
             without_one_before: match *range {
                 PartitionRange::NeverHadAnEvent => 0,
+                PartitionRange::HadEvents { .. } if files.begins_with_a_step_back => 0,
                 PartitionRange::HadEvents { oldest, .. } => oldest,
             },
             before: None,
+            files,
             passed_over: None,
             beyond: None,
             heard: Heard::default(),
             removed: None,
+            had: None,
             shown: None,
             doubt: None,
             disputed: None,
@@ -91,13 +137,46 @@ impl TimeStart {
             is_covered: false,
         };
         start.hears(range);
-        start.ahead.clone_from(&start.before);
-        start.opens_at = match (&start.ahead, start.known()) {
-            (Some(ahead), _) => Place::AtNumber(ahead.position.sequence_number),
-            (None, Some(_)) => behind_the_millisecond_before(time),
-            (None, None) => Place::Beginning,
-        };
+        start.goes_by(range);
         start
+    }
+
+    /// This answer says where the hub is opened. One before it can have been too old for that.
+    ///
+    /// If the files have a first event, the hub is opened at the time, also if its newest event is from before that: it can hold some in front of theirs.
+    pub(super) fn goes_by(&mut self, range: &PartitionRange) {
+        // clone: an error may have to name this event.
+        let newest = reference_of(range.clone());
+        self.opens_at = if newest.is_some() {
+            behind_the_millisecond_before(self.time)
+        } else {
+            Place::Beginning
+        };
+        self.ahead =
+            newest.filter(|newest| self.files.first.is_none() && !self.has(newest.position));
+        if let Some(ahead) = &self.ahead {
+            self.opens_at = at(ahead);
+        }
+    }
+
+    /// An answer from before the hub is opened for the first time. No look can refute it, whatever event it names.
+    pub(super) fn hears_unopened(&mut self, range: &PartitionRange) {
+        self.hears(range);
+        self.is_not_refuted();
+    }
+
+    /// The greatest oldest number that the hub has named.
+    pub(super) fn oldest(&self) -> Option<i64> {
+        self.heard.oldest()
+    }
+
+    /// The gap item before this first event of the files, if the hub's oldest number is that or a greater one. Then nobody opens the hub. What it has removed counts
+    /// only if an answer shows that it was still there.
+    pub(super) fn gap_by_the_files(&self, first: EventPosition) -> Option<Gap> {
+        let number = first.sequence_number;
+        let was_there = self.shown.is_some_and(|shown| shown < number);
+        let has_removed = self.had.is_some_and(|had| had < number) && number > self.number();
+        (was_there || has_removed).then(|| self.unavailable(Some(first)))
     }
 
     pub(crate) fn time(&self) -> Timestamp {
@@ -124,6 +203,7 @@ impl TimeStart {
     fn takes(&mut self, oldest: i64, newest: Reference) {
         let position = newest.position;
         self.heard.has_named(oldest, KnownEvent::Event(position));
+        self.had = self.had.into_iter().chain([oldest]).min();
         self.has_been_shown(position.sequence_number, Some(position.enqueued_time));
         if !self.is_found {
             self.meets(newest);
@@ -186,7 +266,7 @@ impl TimeStart {
             return Ok(Comes::PassOver);
         }
         self.is_found = true;
-        Ok(if self.needs_the_hubs_word(number) {
+        Ok(if self.waits(number) {
             Comes::FirstOnceTheHubIsAsked
         } else {
             Comes::First(self.gap(event))
@@ -231,7 +311,7 @@ impl TimeStart {
             return Unusable::PassOver;
         }
         self.is_found = true;
-        if self.needs_the_hubs_word(number) {
+        if self.waits(number) {
             Unusable::EndsOnceTheHubIsAsked
         } else {
             Unusable::Ends(self.gap(event))
@@ -332,12 +412,32 @@ impl TimeStart {
 
     /// The number of the place.
     fn number(&self) -> i64 {
-        (self.before.as_ref()).map_or(self.without_one_before, |before| {
+        self.in_front().map_or(self.without_one_before, |before| {
             before.position.sequence_number.saturating_add(1)
         })
     }
 
-    fn needs_the_hubs_word(&self, number: i64) -> bool {
+    /// The event behind which the place is: the last one of the files, or one that the hub has named or given from before the time and in front of the files' first event, if that has
+    /// a greater number.
+    fn in_front(&self) -> Option<&Reference> {
+        let number = |event: &Reference| event.position.sequence_number;
+        let of_the_hub = self.before.as_ref();
+        (self.files.last.as_ref())
+            .filter(|event| of_the_hub.is_none_or(|before| number(event) > number(before)))
+            .or(of_the_hub)
+    }
+
+    fn is_in_front_of_the_files(&self, number: i64) -> bool {
+        self.files.first.is_none_or(|first| number < first)
+    }
+
+    /// Whether the first event of the hub comes out only later, if at all.
+    fn waits(&self, number: i64) -> bool {
+        self.needs_the_hubs_word(number) || !self.is_in_front_of_the_files(number)
+    }
+
+    /// Whether something can be missing in front of a first event with this number.
+    pub(super) fn needs_the_hubs_word(&self, number: i64) -> bool {
         number > self.number() && !self.is_covered
     }
 
@@ -429,16 +529,14 @@ impl TimeStart {
         }
     }
 
-    /// The newest event from before the time that the hub has given, if it has a higher number than the first event of the read. It belongs to the read then, as every later
-    /// event does, unless it is so old that it is from another history (decision 0191, point 2). What the hub has only named counts by itself, and pushes this one out of
-    /// no place.
-    pub(super) fn passed_over_behind(&self, first: EventPosition) -> Option<EventPosition> {
-        (self.passed_over).filter(|event| {
-            let [passed, first_at] =
-                [*event, first].map(|event| event.enqueued_time.unix_milliseconds());
-            event.sequence_number > first.sequence_number
-                && first_at.saturating_sub(passed) <= ANOTHER_HISTORY
-        })
+    /// The same as [`MetInTheFiles::passed_over_behind`], with what the hub has given. What it has only named counts by itself, and pushes none of these out of its place.
+    pub(super) fn passed_over_behind(&self, first: EventPosition) -> PassedOver {
+        PassedOver {
+            in_the_hub: (self.passed_over)
+                .filter(|event| belongs_to_a_read_from(first, *event))
+                .map(KnownEvent::Event),
+            ..self.files.passed_over_behind(first)
+        }
     }
 
     /// The hub has named this event, or it is being passed over.
@@ -447,7 +545,9 @@ impl TimeStart {
             known
                 .is_none_or(|known| event.position.sequence_number > known.position.sequence_number)
         };
-        if !self.has(event.position) {
+        if !self.has(event.position)
+            && self.is_in_front_of_the_files(event.position.sequence_number)
+        {
             if is_above(self.before.as_ref()) {
                 self.before = Some(event);
             }
@@ -469,9 +569,9 @@ impl TimeStart {
         }
         if (self.removed).is_some_and(|removed| event.sequence_number < removed) {
             // The hub had no event with that number any more.
-            return self.before.as_ref().or_else(|| self.known());
+            return self.in_front().or_else(|| self.known());
         }
-        self.before.as_ref().filter(|Reference { position, .. }| {
+        self.in_front().filter(|Reference { position, .. }| {
             let [before, now] =
                 [*position, event].map(|event| event.enqueued_time.unix_milliseconds());
             event.sequence_number == position.sequence_number
@@ -486,6 +586,14 @@ impl TimeStart {
 pub(crate) fn first_millisecond(time: SystemTime) -> Option<Timestamp> {
     let milliseconds = rounded_up(time).max(FIRST);
     in_range(milliseconds).then(|| Timestamp::new(milliseconds))
+}
+
+/// Whether an event from before the time belongs to a read that begins with `first`: it lies behind that, as every later event of the read does. But one that is much older is
+/// from another history (decision 0191, point 2).
+fn belongs_to_a_read_from(first: EventPosition, event: EventPosition) -> bool {
+    let [passed, first_at] = [event, first].map(|event| event.enqueued_time.unix_milliseconds());
+    event.sequence_number > first.sequence_number
+        && first_at.saturating_sub(passed) <= ANOTHER_HISTORY
 }
 
 /// The hub is opened at this event.

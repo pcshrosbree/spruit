@@ -6,6 +6,8 @@ use std::cmp::Ordering;
 use super::hub::Place;
 use crate::Timestamp;
 use crate::event::position::EventPosition;
+#[cfg(feature = "storage")]
+use crate::partition::known_events::PassedOver;
 use crate::partition::known_events::{KnownEvent, KnownEvents, LowestAndHighest};
 use crate::partition::resume::{Reference, Side};
 use crate::partition::{Gap, GapReason};
@@ -230,6 +232,12 @@ impl LiveSteps {
     #[cfg(any(test, feature = "storage"))]
     pub(crate) fn remembers(&mut self, event: KnownEvent) {
         self.known.is_from_the_start(event);
+    }
+
+    /// The same at a start at a time, for events from before that time.
+    #[cfg(feature = "storage")]
+    pub(crate) fn are_passed_over(&mut self, events: PassedOver) {
+        self.known.are_passed_over(events);
     }
 
     /// Whoever has this read opened knows of these.
