@@ -169,11 +169,15 @@ impl<'m> Cursor<'m> {
             u32::from_be_bytes(self.array(start)?)
         };
         let rest = self.rest();
-        Ok(Items::new(Compound {
-            bytes: rest.get(..size).unwrap_or(rest),
+        let of = |bytes| Compound {
+            bytes,
             position: self.position(),
             count,
-        }))
+        };
+        Ok(match rest.get(..size) {
+            Some(whole) => Items::new(of(whole)),
+            None => Items::cut_off(of(rest)),
+        })
     }
 
     /// The next value, if no descriptor announces itself.

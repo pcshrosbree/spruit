@@ -73,7 +73,7 @@ pub(crate) struct BehindTheFiles {
     listed: Option<Instant>,
     /// When the last check ended. `None` if one is due at once.
     checked: Option<Instant>,
-    /// The event that a check has found, or a switch after a stall has brought, is still ahead of the files. No check comes until they have reached it.
+    /// The event that a check has found, a switch after a stall has brought, or the hub has gone on with as the read left it, is still ahead of the files. No check comes until they have reached it.
     has_found_an_event: bool,
     counts: Option<Reason>,
     /// So long the program has waited in this silence, all waits together, while nothing was under way.
@@ -85,8 +85,8 @@ pub(crate) struct BehindTheFiles {
 }
 
 impl BehindTheFiles {
-    /// `is_ahead` says whether the read knows of a later event of the hub from its start.
-    pub(crate) fn new(times: WaitTimes, is_ahead: bool) -> Self {
+    /// `ahead` is how the hub stands to the last event of the files by then.
+    pub(crate) fn new(times: WaitTimes, ahead: Ahead) -> Self {
         debug_assert!(
             ![times.listing_interval, times.check_interval, times.silence]
                 .contains(&Duration::ZERO),
@@ -96,8 +96,8 @@ impl BehindTheFiles {
             times,
             listed: None,
             checked: None,
-            has_found_an_event: false,
-            counts: is_ahead.then_some(Reason::HubIsAhead),
+            has_found_an_event: ahead == Ahead::HasLostTheLast,
+            counts: (ahead != Ahead::No).then_some(Reason::HubIsAhead),
             waited: Duration::ZERO,
             is_the_last_look: false,
             has_looked_again: false,
@@ -231,7 +231,7 @@ mod tests {
     impl Stage {
         fn new() -> Self {
             Self {
-                rules: BehindTheFiles::new(TIMES, false),
+                rules: BehindTheFiles::new(TIMES, Ahead::No),
                 now: Instant::now(),
             }
         }
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn a_read_that_knows_of_a_later_event_from_its_start_counts_at_once() {
         let mut stage = Stage::new();
-        stage.rules = BehindTheFiles::new(TIMES, true);
+        stage.rules = BehindTheFiles::new(TIMES, Ahead::Known);
         stage.lists_in_vain();
         for _ in 0..3 {
             stage.checks(Checked::OutOfReach);

@@ -31,6 +31,7 @@ use crate::storage::file_part::FilePart;
 use crate::storage::list_page::{ListPage, WhichPage};
 use crate::storage::lookup::Lookup;
 use crate::storage::marker::Marker;
+use crate::storage::progress::Progress;
 
 /// In no answer of the server, so that it can only come from the request.
 const TOKEN: &str = "made-up-token-4712";
@@ -246,7 +247,7 @@ async fn round(asks: Asks, is_refused: bool) -> (Collector, String) {
         Asks::Part => {
             let part = FilePart::whole(&listed(Some(4))).unwrap();
             end_of(
-                PartSender::asking(container, part),
+                PartSender::asking(container, part, Progress::default()),
                 RequestKind::ReadFile,
                 drop,
             )
@@ -314,7 +315,7 @@ async fn a_part_that_has_not_come_whole_is_a_failure_in_the_library_too() {
     let cut = whole[..whole.len() - 2].to_vec();
     let server = Server::with(move |_| vec![Step::Send(cut.clone()), Step::Close]).await;
     let part = FilePart::whole(&listed(Some(4))).unwrap();
-    let sender = PartSender::asking(container_at(&server), part);
+    let sender = PartSender::asking(container_at(&server), part, Progress::default());
     let arrived = sender.arrived();
     let caught = Collector::default();
     let catching = subscriber::set_default(caught.clone());

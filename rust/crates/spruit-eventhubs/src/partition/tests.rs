@@ -32,6 +32,8 @@ mod known_events_tests;
 #[cfg(feature = "storage")]
 mod listed_read_tests;
 mod look_up_tests;
+#[cfg(feature = "storage")]
+mod lost_place_look_tests;
 mod made_files;
 mod memory_read_tests;
 mod random_lists;
@@ -45,6 +47,10 @@ mod steps_tests;
 mod stored_files_tests;
 #[cfg(feature = "storage")]
 mod stored_read;
+#[cfg(feature = "storage")]
+mod way_back_read_tests;
+#[cfg(feature = "storage")]
+mod way_back_tests;
 #[cfg(feature = "storage")]
 mod which_error_tests;
 #[cfg(feature = "storage")]

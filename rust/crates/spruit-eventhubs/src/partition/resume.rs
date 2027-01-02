@@ -255,7 +255,7 @@ impl Reference {
 }
 
 /// Within one history, an event with a lower number isn't so much later.
-fn is_much_later(one: EventPosition, other: EventPosition) -> bool {
+pub(super) fn is_much_later(one: EventPosition, other: EventPosition) -> bool {
     let [one, other] = [one, other].map(|at| at.enqueued_time.unix_milliseconds());
     one.saturating_sub(other) > ANOTHER_HISTORY
 }

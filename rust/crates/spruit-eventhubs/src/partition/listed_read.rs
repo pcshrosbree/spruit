@@ -13,6 +13,7 @@ use super::sought::Sought;
 use super::walk::{Next, Walk};
 use super::which_error::Rank;
 use super::{Gap, Item};
+use crate::Timestamp;
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::names::partition_names::FileOrder;
@@ -171,6 +172,11 @@ impl ListedRead {
     /// As [`Walk::take_the_unproven`].
     pub(crate) fn take_the_unproven(&mut self) -> Option<Gap> {
         self.walk.take_the_unproven()
+    }
+
+    /// As [`Walk::unusable_event`].
+    pub(crate) fn unusable_event(&self) -> Option<(i64, Option<Timestamp>)> {
+        self.walk.unusable_event()
     }
 
     /// As [`Walk::failed_as`].

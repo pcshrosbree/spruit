@@ -34,6 +34,7 @@ use crate::storage::file_part::FilePart;
 use crate::storage::held_place::HeldPlace;
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
+use crate::storage::progress::Progress;
 use crate::storage::shared_desk::Way as WayBack;
 use crate::storage::token::{Mark, Token};
 use crate::storage::token_desk::{
@@ -289,7 +290,7 @@ async fn a_request_for_a_file_has_its_one_more_chance_too() {
     let (keeper, _) = keeper(&[Way::Gives("x", 600), Way::Gives("y", 7_200)]);
     ask(&keeper, 60).await.unwrap();
     let part = FilePart::whole(&listed(Some(4))).unwrap();
-    let sender = PartSender::asking(container(&server, &keeper), part);
+    let sender = PartSender::asking(container(&server, &keeper), part, Progress::default());
     let meanwhile = [Meanwhile::RunsOut, Meanwhile::Nothing];
     let (outcome, heard) = decided(&keeper, RequestKind::ReadFile, sender, &meanwhile).await;
     assert_eq!(outcome.unwrap(), Ok(b"file".to_vec()));

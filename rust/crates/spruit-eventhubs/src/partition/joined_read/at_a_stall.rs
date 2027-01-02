@@ -7,7 +7,7 @@
 use tokio::time::Instant;
 
 use super::at_the_end::{Listing, NewFiles};
-use super::{Asked, JoinedItem, JoinedRead, Last, ModeChange, Phase, WhyLive, passes};
+use super::{Asked, JoinedItem, JoinedRead, Last, ModeChange, Phase, WhyElsewhere, passes};
 use crate::live::hub::HubPartition;
 use crate::live::hub_question::HubQuestion;
 use crate::live::live_read::{HubAtTheCheckpoint, LiveRead, LiveReadError};
@@ -149,7 +149,8 @@ where
                 if let Some(events) = self.disagrees.take() {
                     // A check has given the item already.
                     let error = LiveReadError::PositionMismatch(events);
-                    return self.fails(first_of(error, hub.read.take_failed_question()));
+                    let error = first_of(error, hub.read.take_failed_question());
+                    return self.fails_at_the_hub(&mut hub.read, error);
                 }
             }
             Shown::Nothing => {}
@@ -185,12 +186,15 @@ where
 
     /// The gap item, if one is due, comes out of the hub's read by itself.
     fn goes_live(&mut self, last: &Last, mut hub: LiveRead<P>) {
+        if self.ends_at_the_return(&mut hub) {
+            return;
+        }
         hub.has_switched();
         self.agrees_again(&mut hub);
         // Before the first event, the stream has not gone anywhere yet (ITEM-13).
         if self.last_sequence_number.is_some() {
             self.ready.push_back(Ok(JoinedItem::ModeChange(ModeChange {
-                reason: WhyLive::FilesStalled,
+                reason: WhyElsewhere::FilesStalled,
                 reference: last.event.position.sequence_number,
             })));
         }
@@ -199,6 +203,9 @@ where
 
     /// There is no mode change then.
     fn ends_at_the_hub(&mut self, mut hub: LiveRead<P>) {
+        if self.ends_at_the_return(&mut hub) {
+            return;
+        }
         let has_said_so = self.disagrees.is_some();
         loop {
             match hub.take_ready() {

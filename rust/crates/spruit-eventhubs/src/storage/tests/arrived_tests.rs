@@ -27,10 +27,13 @@ use crate::storage::arrived::Arrived;
 use crate::storage::container::PartSender;
 use crate::storage::file_part::FilePart;
 use crate::storage::lookup::Lookup;
+use crate::storage::progress::Progress;
 use crate::storage::token::Token;
 use crate::storage::wire::{Watch, Wire};
 
 const FILE: &[u8] = b"0123456789";
+
+const SECOND: Duration = Duration::from_secs(1);
 
 fn whole_file() -> FilePart {
     FilePart::whole(&listed(Some(10))).unwrap()
@@ -38,7 +41,7 @@ fn whole_file() -> FilePart {
 
 fn asking(server: &Server) -> (PartSender, Arrived) {
     let container = container_of(server.container(), Arc::default());
-    let sender = PartSender::asking(container, whole_file());
+    let sender = PartSender::asking(container, whole_file(), Progress::default());
     let arrived = sender.arrived();
     (sender, arrived)
 }
@@ -267,7 +270,7 @@ async fn bytes_that_come_after_thirty_silent_seconds_change_nothing() {
         }
         steps.push(Step::Close);
         let server = server_with(vec![steps]).await;
-        let arrived = Arrived::none_of(10);
+        let arrived = Arrived::none_of(10, Progress::default());
         let hearing = Silence::of(ReadFile).hearing();
         let (watch, asked) = one_try(&server, &arrived, &hearing);
         for gate in &gates[..2] {
@@ -308,7 +311,7 @@ fn one_try(server: &Server, arrived: &Arrived, hearing: &Hearing) -> (Watch, Joi
 
 #[test]
 fn a_try_adds_nothing_once_the_next_one_has_begun() {
-    let (part, arrived) = (whole_file(), Arrived::none_of(10));
+    let (part, arrived) = (whole_file(), Arrived::none_of(10, Progress::default()));
     let earlier = arrived.missing_of(&part);
     earlier.add(b"0123").unwrap();
     let present = arrived.missing_of(&part);
@@ -323,7 +326,7 @@ fn a_try_adds_nothing_once_the_next_one_has_begun() {
 /// The first pieces of an answer look right. Once it is wrong, they go too.
 #[test]
 fn a_byte_too_many_takes_all_bytes_of_its_own_answer_with_it() {
-    let (part, arrived) = (whole_file(), Arrived::none_of(10));
+    let (part, arrived) = (whole_file(), Arrived::none_of(10, Progress::default()));
     arrived.missing_of(&part).add(b"0123").unwrap();
     let wrong = arrived.missing_of(&part);
     wrong.add(b"xx").unwrap();
@@ -337,7 +340,7 @@ fn the_length_of_a_part_takes_no_room_before_its_bytes_come() {
     let length = 10 * 1024 * 1024;
     let part = FilePart::whole(&listed(Some(length))).unwrap();
     for (bytes, most) in [(&b""[..], 0), (b"0", 64 * 1024)] {
-        let arrived = Arrived::none_of(length);
+        let arrived = Arrived::none_of(length, Progress::default());
         let missing = arrived.missing_of(&part);
         assert_eq!(missing.part.length, length);
         missing.add(bytes).unwrap();
@@ -347,7 +350,7 @@ fn the_length_of_a_part_takes_no_room_before_its_bytes_come() {
 
 #[test]
 fn nothing_shows_the_bytes_that_have_come() {
-    let arrived = Arrived::none_of(10);
+    let arrived = Arrived::none_of(10, Progress::default());
     arrived.missing_of(&whole_file()).add(b"01").unwrap();
     assert_eq!(
         format!("{arrived:?}{arrived:#?}"),
@@ -371,7 +374,7 @@ proptest! {
         let file: Vec<u8> = (1_u8..=255).take(length).collect();
         let most = u64::try_from(length).unwrap();
         let part = FilePart { first, length: most, file_length: first + most, ..whole_file() };
-        let arrived = Arrived::none_of(most);
+        let arrived = Arrived::none_of(most, Progress::default());
         let mut counts = 0;
         for (pieces, is_over) in tries {
             let missing = arrived.missing_of(&part);
@@ -404,5 +407,43 @@ proptest! {
             counts = end.min(length - 1);
         }
         assert_eq!(arrived.takes_what_counts(), file[..counts]);
+    }
+}
+
+/// One request, whose tries bring the same last byte again and again, as its answer never ends. Only bytes that come for the first time are progress.
+#[tokio::test(start_paused = true)]
+async fn bytes_that_a_later_try_brings_again_are_no_progress() {
+    let progress = Progress::default();
+    let arrived = Arrived::none_of(4, progress.clone());
+    let part = FilePart {
+        length: 4,
+        ..whole_file()
+    };
+    assert_eq!(progress.last(), None);
+    let first = arrived.missing_of(&part);
+    first.add(b"01").unwrap();
+    let begun = Instant::now();
+    assert_eq!(progress.last(), Some(begun));
+
+    time::advance(SECOND).await;
+    first.add(b"").unwrap();
+    assert_eq!(progress.last(), Some(begun), "nothing has come");
+    let second = arrived.missing_of(&part);
+    assert!(first.add(b"2").is_err());
+    assert_eq!(progress.last(), Some(begun), "an older try counts no more");
+    second.add(b"23").unwrap();
+    let later = begun + SECOND;
+    assert_eq!(progress.last(), Some(later));
+
+    for _ in 0..3 {
+        time::advance(SECOND).await;
+        let again = arrived.missing_of(&part);
+        assert_eq!(
+            again.part.length, 1,
+            "the last byte counts once its answer has ended"
+        );
+        again.add(b"3").unwrap();
+        assert!(again.add(b"4").is_err());
+        assert_eq!(progress.last(), Some(later));
     }
 }

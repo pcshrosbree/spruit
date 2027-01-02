@@ -266,6 +266,7 @@ pub(crate) fn error_name(error: &LiveReadError) -> &'static str {
         | LiveReadError::StrategyPanicked(_)
         | LiveReadError::PlaceRefused { .. }
         | LiveReadError::NotTheSame { .. }
+        | LiveReadError::AnotherEpoch { .. }
         | LiveReadError::NotAsked { .. }
         | LiveReadError::Ended { .. } => panic!("no case has this: {error}"),
     }

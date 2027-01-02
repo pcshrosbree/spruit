@@ -27,6 +27,7 @@ use crate::storage::container::PartSender;
 use crate::storage::file_part::{FilePart, MOST_OF_A_PART, NotAsked, room};
 use crate::storage::list_page::Entry;
 use crate::storage::lookup::Lookup;
+use crate::storage::progress::Progress;
 use crate::storage::token::Token;
 use crate::storage::wire::{Watch, Wire};
 
@@ -52,7 +53,11 @@ pub(super) fn answer_with(file: &[u8], etag: &str) -> Vec<u8> {
 }
 
 fn asking(server: &Server, part: FilePart) -> PartSender {
-    PartSender::asking(container_of(server.container(), Arc::default()), part)
+    PartSender::asking(
+        container_of(server.container(), Arc::default()),
+        part,
+        Progress::default(),
+    )
 }
 
 /// Asks once for a file with so many bytes.
@@ -242,7 +247,7 @@ async fn a_try_sends_one_request_even_if_the_library_sends_two() {
     let until = OffsetDateTime::UNIX_EPOCH + Duration::from_secs(1);
     let token = Token::of(&AccessToken::new("text", until)).unwrap();
     let part = FilePart::whole(&listed(Some(4))).unwrap();
-    let arrived = Arrived::none_of(4);
+    let arrived = Arrived::none_of(4, Progress::default());
     let context = Context::new()
         .with_value(watch.clone())
         .with_value(token)

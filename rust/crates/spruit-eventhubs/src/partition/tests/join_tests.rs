@@ -38,7 +38,7 @@ use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, beginning};
 use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::joined_read::{
-    JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
+    JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyElsewhere,
 };
 use crate::partition::resume::Reference;
 use crate::partition::search::Start;
@@ -137,7 +137,7 @@ async fn the_item_behind_a_silence_covers_the_remembered_event() {
 }
 
 /// The cases with files that no run plays yet, each with what the read lacks for it.
-const LEFT_OUT: [(&str, &str); 17] = [
+const LEFT_OUT: [(&str, &str); 10] = [
     (
         "events-go-behind-the-files-and-a-file-holds-them",
         LIVE_FIRST,
@@ -160,37 +160,16 @@ const LEFT_OUT: [(&str, &str); 17] = [
         "the-hub-has-another-event-under-the-files-first-number",
         WAY_BACK,
     ),
-    (
-        "the-link-breaks-and-the-files-are-of-an-older-hub",
-        WAY_BACK,
-    ),
     ("the-link-breaks-and-the-files-go-on-first", WAY_BACK),
-    (
-        "the-link-breaks-and-the-files-have-another-offset",
-        WAY_BACK,
-    ),
     ("the-link-breaks-and-the-files-have-begun-again", WAY_BACK),
-    (
-        "the-link-breaks-and-the-files-hold-the-last-event",
-        WAY_BACK,
-    ),
-    (
-        "the-link-breaks-and-the-files-lack-the-hubs-next-event",
-        WAY_BACK,
-    ),
-    (
-        "the-link-breaks-and-the-files-lack-the-hubs-next-event-and-have-another-behind-it",
-        WAY_BACK,
-    ),
-    ("the-link-breaks-and-the-hub-goes-on-first", WAY_BACK),
     (
         "the-link-breaks-and-the-hub-goes-on-lower-and-later",
         WAY_BACK,
     ),
-    ("the-link-breaks-and-the-hub-was-made-again", WAY_BACK),
 ];
 const LIVE_FIRST: &str = "it knows no read that is live first";
-const WAY_BACK: &str = "a live read doesn't go back to the files";
+const WAY_BACK: &str =
+    "what the files show ends no live read, and takes none back unless they hold its last event";
 
 type Read = JoinedRead<StandIn>;
 
@@ -314,12 +293,19 @@ fn goes_on_with(
         match come {
             None => return false,
             Some(Ok(JoinedItem::Gap(gap))) => lines.push(written_gap(&gap)),
-            Some(Ok(JoinedItem::ModeChange(change))) => lines.push(json!({ "mode_change": {
-                "from": "files",
-                "to": "live",
-                "reason": change.reason.word(),
-                "reference": change.reference,
-            }})),
+            Some(Ok(JoinedItem::ModeChange(change))) => {
+                let (from, to) = if change.reason.is_to_the_hub() {
+                    ("files", "live")
+                } else {
+                    ("live", "files")
+                };
+                lines.push(json!({ "mode_change": {
+                    "from": from,
+                    "to": to,
+                    "reason": change.reason.word(),
+                    "reference": change.reference,
+                }}));
+            }
             Some(Ok(JoinedItem::Events { origin, events })) => {
                 assert!(events.events().next().is_some(), "a batch is empty");
                 for event in events.events() {
@@ -587,7 +573,7 @@ async fn the_cases_with_files_from_any_start_but_those_left_out_give_their_strea
     }
     assert!(not_met.is_empty(), "there are no such cases: {not_met:?}");
     // So that cases cannot get lost.
-    assert!(played >= 123, "{played}");
+    assert!(played >= 125, "{played}");
 }
 
 /// Files with one block each. The events have the times and the offsets of [`message`].
@@ -989,7 +975,7 @@ async fn a_hub_that_lacks_the_last_event_is_read_once_the_files_have_been_silent
         assert!(matches!(all(&mut read), (words, None) if words.is_empty()));
         let next = time::timeout(TIMES.waits.silence * 2, read.next()).await;
         assert!(matches!(next, Ok(Some(Ok(JoinedItem::ModeChange(change))))
-            if change.reason == WhyLive::FilesStalled && change.reference == 3));
+            if change.reason == WhyElsewhere::FilesStalled && change.reference == 3));
         assert_eq!(all(&mut read).0, "live-position-missing 6l ");
         // The first look, the check, and the switch.
         assert_eq!((hub.openings(), hub.still_open()), (3, 1));

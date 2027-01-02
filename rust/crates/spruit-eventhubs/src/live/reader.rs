@@ -449,6 +449,35 @@ pub(in crate::live) fn copied(offset: &str) -> Result<String, LiveError> {
     Ok(copy)
 }
 
+/// The annotation with the hub's epoch. Each message that was recorded from a hub has it as an `int`. Nothing that Microsoft has written down says which type it may have.
+#[cfg(feature = "storage")]
+const EPOCH: &str = "x-opt-sequence-number-epoch";
+
+/// The epoch of an event. `None` if the message has none, or one that is no signed whole number, or more than one. If the annotations break off, nobody knows what would have come.
+#[cfg(feature = "storage")]
+pub(super) fn epoch_of(message: &[u8]) -> Option<i64> {
+    let mut annotations = find_annotations(message).ok()?;
+    let mut epoch = None;
+    while let Some(key) = annotations.next().ok()? {
+        // A key without a value is broken off too.
+        let value = annotations.next().ok()??;
+        if name_of(key) != Some(EPOCH) {
+            continue;
+        }
+        let number = if let Value::Signed(number) = value {
+            i64::from(number)
+        } else if let Value::Long(number) = value {
+            number
+        } else {
+            return None;
+        };
+        if epoch.replace(number).is_some() {
+            return None;
+        }
+    }
+    epoch
+}
+
 /// The hub's three fields. If the bytes are wrong, those from before the fault count.
 fn fields_before_a_fault(message: &[u8]) -> HubFields<'_> {
     let mut hub = HubFields::default();

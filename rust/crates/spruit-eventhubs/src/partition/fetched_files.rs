@@ -8,6 +8,7 @@ use super::listed_read::{Behind, ListedRead, ListedStep};
 use super::new_files::FileInTheList;
 use super::sought::Sought;
 use super::which_error::{Rank, Ranked};
+use crate::Timestamp;
 use crate::capture::limits::Limits;
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -199,6 +200,16 @@ impl FetchedFiles {
         }
         let why = NoMoreBytes::goes_before(&mut self.no_more, Rank::Memory);
         why.map(NoMoreFiles::Request)
+    }
+
+    /// As [`Walk::unusable_event`].
+    pub(super) fn unusable_event(&self) -> Option<(i64, Option<Timestamp>)> {
+        self.read.unusable_event()
+    }
+
+    /// What has come of the last request, until the next step takes it.
+    pub(super) fn arrived(&mut self) -> Option<&mut ArrivedPart> {
+        self.part.as_mut()
     }
 
     /// The place in the list of the file with the last event that came out.

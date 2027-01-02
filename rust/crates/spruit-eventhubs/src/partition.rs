@@ -40,6 +40,8 @@ mod steps;
 pub(crate) mod stored_files;
 mod walk;
 #[cfg(feature = "storage")]
+mod way_back;
+#[cfg(feature = "storage")]
 pub(crate) mod which_error;
 
 use std::iter::FusedIterator;

@@ -30,7 +30,7 @@ use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::join::{Look, look};
 use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::joined_read::{
-    JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
+    JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyElsewhere,
 };
 use crate::question::PartitionRange;
 
@@ -196,8 +196,9 @@ pub(super) fn written(item: &JoinedItem, words: &mut String) {
         }
         JoinedItem::ModeChange(change) => {
             let word = match change.reason {
-                WhyLive::CaughtUp => "live",
-                WhyLive::FilesStalled => "stalled",
+                WhyElsewhere::CaughtUp => "live",
+                WhyElsewhere::FilesStalled => "stalled",
+                WhyElsewhere::LivePositionExpired => "files",
             };
             write!(words, "{word}-at-{} ", change.reference).unwrap();
         }

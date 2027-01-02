@@ -51,6 +51,12 @@ impl ReadState {
         self.merge_time = Some(merge_time);
     }
 
+    /// The greatest enqueued time so far. `None` if there is none yet.
+    #[cfg(feature = "storage")]
+    pub(crate) fn merge_time(&self) -> Option<i64> {
+        self.merge_time
+    }
+
     /// Starts with this merge time and after no event.
     pub(crate) fn begin_anew(&mut self, merge_time: Option<i64>) {
         self.merge_time = merge_time;

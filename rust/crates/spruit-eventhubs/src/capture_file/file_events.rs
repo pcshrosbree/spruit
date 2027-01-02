@@ -135,7 +135,8 @@ pub(crate) fn unusable(error: &EventError, block: usize, last: Option<i64>) -> R
     };
     let place = error.place;
     let words = format!("record {place} of the block at byte {block}: {error}");
-    let error = CaptureFormatError::of_event(kind, block, place, error.sequence_number, words);
+    let event = (error.sequence_number, error.enqueued_time);
+    let error = CaptureFormatError::of_event(kind, block, place, event, words);
     ReadError::Capture(error.after(last))
 }
 

@@ -154,6 +154,11 @@ impl<S: Search> FetchedSearch<S> {
         }
     }
 
+    /// What has come of the last request, until the next step takes it.
+    pub(super) fn arrived(&mut self) -> Option<&mut ArrivedPart> {
+        self.part.as_mut()
+    }
+
     /// Goes on until bytes have to come, or to the end. `list` is the one that the search is over.
     pub(super) fn next(
         mut self: Box<Self>,

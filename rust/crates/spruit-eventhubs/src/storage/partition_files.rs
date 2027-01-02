@@ -15,6 +15,9 @@ use super::entry_kind::EntryKind;
 use super::file_part::{FilePart, NotAsked, listed_length};
 use super::list_page::{Entry, WhichPage};
 use super::markers::Markers;
+use super::progress::Progress;
+use tokio::time::Instant;
+
 use crate::capture::limits::to_u64;
 use crate::names::format::{FormatFault, NameFormat};
 use crate::names::listing::Listing;
@@ -77,6 +80,7 @@ impl WhichFiles<'_> {
 pub(crate) struct FilesInStorage {
     storage: Arc<Storage>,
     names: Arc<PartitionNames>,
+    progress: Progress,
 }
 
 /// What the requests for them share.
@@ -253,14 +257,19 @@ fn part_of(
 
 impl FilesInStorage {
     pub(crate) fn new(storage: Arc<Storage>, names: Arc<PartitionNames>) -> Self {
-        Self { storage, names }
+        Self {
+            storage,
+            names,
+            progress: Progress::default(),
+        }
     }
 }
 
 impl FileSource for FilesInStorage {
     fn lists(&self) -> Asked<FileList> {
         let (storage, names) = (Arc::clone(&self.storage), Arc::clone(&self.names));
-        Box::pin(async move { Ok(storage.list_of(&names).await?.files) })
+        let progress = self.progress.clone();
+        Box::pin(async move { Ok(storage.list_noting(&names, &progress).await?.files) })
     }
 
     fn length_of(&self, file: &FileInTheList<ListedEntry>) -> Result<usize, NoMoreBytes> {
@@ -297,15 +306,20 @@ impl FileSource for FilesInStorage {
         limit: Option<Duration>,
     ) -> AskedPart {
         let (storage, names) = (Arc::clone(&self.storage), Arc::clone(&self.names));
+        let progress = self.progress.clone();
         Box::pin(async move {
             match part_of(file, &names, &part) {
-                Ok(part) => storage.fetches(part, limit).await,
+                Ok(part) => storage.fetches(part, limit, progress).await,
                 Err(why) => ArrivedPart {
                     bytes: Vec::new(),
                     no_more: Some(why),
                 },
             }
         })
+    }
+
+    fn last_progress(&self) -> Option<Instant> {
+        self.progress.last()
     }
 
     fn name_of(&self, file: &FileOrder) -> String {
@@ -321,12 +335,21 @@ impl Storage {
         &self,
         names: &Arc<PartitionNames>,
     ) -> Result<WholeList, NotFetched> {
+        self.list_noting(names, &Progress::default()).await
+    }
+
+    /// The same. `progress` hears of each page, and of each answer about a name.
+    async fn list_noting(
+        &self,
+        names: &Arc<PartitionNames>,
+        progress: &Progress,
+    ) -> Result<WholeList, NotFetched> {
         let Listed {
             files,
             pages,
             almost_fit,
-        } = self.lists(names).await?;
-        let files = self.sorts_out(files).await?;
+        } = self.lists(names, progress).await?;
+        let files = self.sorts_out(files, progress).await?;
         Ok(WholeList {
             files,
             pages,
@@ -335,7 +358,11 @@ impl Storage {
     }
 
     /// Asks for all names in the container.
-    async fn lists(&self, names: &Arc<PartitionNames>) -> Result<Listed, NotFetched> {
+    async fn lists(
+        &self,
+        names: &Arc<PartitionNames>,
+        progress: &Progress,
+    ) -> Result<Listed, NotFetched> {
         let mut listed = Listed {
             files: Listing::new(Arc::clone(names)),
             pages: 0,
@@ -349,6 +376,7 @@ impl Storage {
             let page = PageSender::asking(self.container.clone(), which.clone());
             let page = self.asks(RequestKind::ListFiles, page).await?;
             let page = page.map_err(NotFetched::Answer)?;
+            progress.is_made();
             for entry in page.entries {
                 let of_its_etag = entry.etag.as_ref().map_or(0, String::len);
                 let kept = || Kept {
@@ -386,10 +414,16 @@ impl Storage {
     }
 
     /// Leaves the folders out, and brings the files into their order.
-    async fn sorts_out(&self, files: Listing<Kept>) -> Result<FileList, NotFetched> {
+    async fn sorts_out(
+        &self,
+        files: Listing<Kept>,
+        progress: &Progress,
+    ) -> Result<FileList, NotFetched> {
         let mut files = files.in_order();
         while let Some(name) = files.next_in_doubt()? {
-            let said = match self.what_is(&name).await? {
+            let answer = self.what_is(&name).await?;
+            progress.is_made();
+            let said = match answer {
                 Ok(EntryKind::Folder) => {
                     files.is_a_folder();
                     continue;
@@ -431,12 +465,18 @@ impl Storage {
         )
     }
 
-    async fn fetches(&self, part: FilePart, limit: Option<Duration>) -> ArrivedPart {
-        let sender = PartSender::asking(self.container.clone(), part);
+    async fn fetches(
+        &self,
+        part: FilePart,
+        limit: Option<Duration>,
+        progress: Progress,
+    ) -> ArrivedPart {
+        let sender = PartSender::asking(self.container.clone(), part, progress.clone());
         let arrived = sender.arrived();
         let limit = limit.or(self.limit);
         let no_more = match self.asks_within(limit, RequestKind::ReadFile, sender).await {
             Ok(Ok(bytes)) => {
+                progress.is_made();
                 return ArrivedPart {
                     bytes,
                     no_more: None,

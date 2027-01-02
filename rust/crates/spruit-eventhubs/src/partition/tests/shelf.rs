@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tokio::sync::Notify;
-use tokio::time;
+use tokio::time::{self, Instant};
 
 use super::shared_time_tests::ended;
 use crate::capture::limits::Limits;
@@ -47,8 +47,12 @@ struct State {
     answered_fetches: Option<usize>,
     /// The same for the files that have come since the first list, however many requests each needs.
     answered_later_files: Option<usize>,
-    /// Every request fails for good.
-    fails: bool,
+    /// Every request fails for good, with this.
+    fails: Option<fn() -> NotFetched>,
+    /// When one last brought what it asked for, or bytes of a file.
+    last_progress: Option<Instant>,
+    /// What comes has been there for long, so it is no new progress.
+    hides_progress: bool,
     /// How many bytes one request asks for at most. `None` for whole files.
     part: Option<usize>,
     /// Of the file of this second, no byte comes from this place on.
@@ -212,8 +216,28 @@ impl Shelf {
     }
 
     pub(crate) fn fails(&self) {
-        self.state().fails = true;
+        self.fails_with(|| NotFetched::Circle);
+    }
+
+    pub(crate) fn fails_with(&self, why: fn() -> NotFetched) {
+        self.state().fails = Some(why);
         self.0.changes.notify_waiters();
+    }
+
+    fn has_brought_something(&self) {
+        if !self.state().hides_progress {
+            self.brings_bytes();
+        }
+    }
+
+    /// Bytes of a part that isn't whole yet.
+    pub(crate) fn brings_bytes(&self) {
+        self.state().last_progress = Some(Instant::now());
+    }
+
+    /// As if the program had been away for long after the arrival.
+    pub(crate) fn hides_progress(&self) {
+        self.state().hides_progress = true;
     }
 
     pub(crate) fn gives_parts_of(&self, part: usize) {
@@ -338,8 +362,9 @@ impl Shelf {
     async fn answers(self, is_held: impl Fn(&State) -> bool) -> Result<Self, NotFetched> {
         loop {
             let changes = self.0.changes.notified();
-            if self.state().fails {
-                return Err(NotFetched::Circle);
+            let fails = self.state().fails;
+            if let Some(why) = fails {
+                return Err(why());
             }
             let is_held = {
                 let state = self.state();
@@ -367,7 +392,15 @@ impl FileSource for Shelf {
     fn lists(&self) -> Asked<FileList> {
         self.state().listings += 1;
         let shelf = self.clone();
-        Box::pin(async move { Ok(shelf.answers(|state| state.is_silent).await?.list()) })
+        Box::pin(async move {
+            let shelf = shelf.answers(|state| state.is_silent).await?;
+            shelf.has_brought_something();
+            Ok(shelf.list())
+        })
+    }
+
+    fn last_progress(&self) -> Option<Instant> {
+        self.state().last_progress
     }
 
     fn name_of(&self, file: &FileOrder) -> String {
@@ -438,13 +471,19 @@ impl FileSource for Shelf {
                             || state.answered_later_files.is_some_and(|all| which > all))
             };
             match shelf.answers(is_held).await {
-                Ok(shelf) => match fails {
-                    Some((end, error)) => ArrivedPart {
-                        bytes: shelf.part_of(&name, part.start..end).bytes,
-                        no_more: Some(NoMoreBytes::Failed(error)),
-                    },
-                    None => shelf.part_of(&name, part),
-                },
+                Ok(shelf) => {
+                    let arrived = match fails {
+                        Some((end, error)) => ArrivedPart {
+                            bytes: shelf.part_of(&name, part.start..end).bytes,
+                            no_more: Some(NoMoreBytes::Failed(error)),
+                        },
+                        None => shelf.part_of(&name, part),
+                    };
+                    if arrived.no_more.is_none() || !arrived.bytes.is_empty() {
+                        shelf.has_brought_something();
+                    }
+                    arrived
+                }
                 Err(error) => ArrivedPart {
                     bytes: Vec::new(),
                     no_more: Some(NoMoreBytes::Failed(error)),

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::asking::{Tries, container_of};
 use super::entry_tests::{answer_of as answer_of_an_entry, properties};
 use super::file_part_tests::answer_with;
-use super::server::{SECRET, Server, Step, answer, entry, page};
+use super::server::{Gate, SECRET, Server, Step, answer, entry, page};
 use crate::canonical_form::json_of;
 use crate::capture::limits::Limits;
 use crate::names::format::DEFAULT;
@@ -1225,4 +1225,66 @@ async fn a_request_for_a_part_has_the_limit_that_it_is_given() {
     assert_eq!(end.reason, EndReason::TimeIsUp);
     assert_eq!(server.requests().len(), 1, "nothing but the list went out");
     assert!(asks(None).await.no_more.is_none());
+}
+
+/// A page, an answer about a name, and a part of a file: each that comes whole moves it on. The server holds each answer back until the test has looked at what the one before has done. A
+/// request that brings nothing changes nothing.
+#[tokio::test]
+async fn each_request_that_brings_what_it_asked_for_is_progress() {
+    let file = numbered(&[&[1]]);
+    let entries = [of(&name(0), &file, 0), listed(&name(1), 0, 1)].concat();
+    let folder = properties("200 OK", "x-ms-resource-type: directory\r\n");
+    let gates: [Arc<Gate>; 2] = Default::default();
+    let [about_the_name, at_the_end] = gates.clone();
+    let (length, last) = (file.len(), file.len() - 1);
+    // All bytes of the file come, and the end of the answer only later.
+    let head = format!(
+        "HTTP/1.1 206 OK\r\nTransfer-Encoding: chunked\r\nContent-Range: bytes 0-{last}/{length}\r\nETag: \"0x0\"\r\n\r\n{length:x}\r\n"
+    );
+    let whole_part = [head.as_bytes(), &file, b"\r\n"].concat();
+    let server = Server::with(move |number| match number {
+        0 => vec![Step::Send(answer("200 OK", &page(&entries, "")))],
+        1 => vec![
+            Step::StopAt(Arc::clone(&about_the_name)),
+            Step::Send(folder.clone()),
+        ],
+        2 => vec![
+            Step::Send(whole_part.clone()),
+            Step::StopAt(Arc::clone(&at_the_end)),
+            Step::Send(b"0\r\n\r\n".to_vec()),
+        ],
+        _ => vec![Step::Send(refused(403))],
+    })
+    .await;
+    let source = FilesInStorage::new(Arc::new(storage_at(&server)), WHICH.names().unwrap());
+    assert_eq!(source.last_progress(), None);
+
+    let lists = tokio::spawn(source.lists());
+    gates[0].is_reached().await;
+    let paged = source.last_progress().unwrap();
+    gates[0].opens();
+    let list = lists.await.unwrap().unwrap();
+    let listed = source.last_progress().unwrap();
+    assert!(listed > paged);
+
+    let fetches = tokio::spawn(source.fetches(list[0].clone(), 0..length, None));
+    gates[1].is_reached().await;
+    let comes = async {
+        while source.last_progress() == Some(listed) {
+            tokio::task::yield_now().await;
+        }
+    };
+    let soon = Duration::from_secs(20);
+    let came = tokio::time::timeout(soon, comes).await;
+    assert!(came.is_ok(), "the bytes count as they come");
+    let came = source.last_progress().unwrap();
+    gates[1].opens();
+    assert!(fetches.await.unwrap().no_more.is_none());
+    let fetched = source.last_progress().unwrap();
+    assert!(fetched > came, "the whole part counts too");
+
+    let refused = source.fetches(list[0].clone(), 0..length, None).await;
+    assert!(refused.no_more.is_some());
+    assert!(source.lists().await.is_err());
+    assert_eq!(source.last_progress(), Some(fetched));
 }

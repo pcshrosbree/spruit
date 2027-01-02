@@ -35,6 +35,7 @@ use crate::storage::file_part::FilePart;
 use crate::storage::held_place::HeldPlace;
 use crate::storage::list_page::WhichPage;
 use crate::storage::lookup::Lookup;
+use crate::storage::progress::Progress;
 use crate::storage::token::Token;
 use crate::storage::token_desk::Need;
 use crate::storage::token_keeper::TokenKeeper;
@@ -1032,7 +1033,7 @@ fn asking(keeper: &Arc<TokenKeeper>, what: &str) -> Box<dyn Send> {
         )),
         "file" => {
             let part = FilePart::whole(&listed(Some(4))).unwrap();
-            starts(PartSender::asking(container, part))
+            starts(PartSender::asking(container, part, Progress::default()))
         }
         _ => panic!("{what}"),
     }
