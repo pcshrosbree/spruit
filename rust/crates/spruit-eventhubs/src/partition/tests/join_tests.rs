@@ -34,13 +34,13 @@ use crate::live::time_start::first_millisecond;
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, beginning};
+use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::joined_read::{
     JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
 };
-use crate::partition::listed_file::ListedFile;
 use crate::partition::resume::Reference;
 use crate::partition::search::Start;
-use crate::partition::{FilesRead, Gap, GapReason};
+use crate::partition::{Gap, GapReason};
 
 const BOTH_WAYS: [HandsOver; 2] = [HandsOver::One, HandsOver::All];
 const ANSWER_TIME: Duration = Duration::from_secs(10);
@@ -53,20 +53,6 @@ const TIMES: JoinedTimes = JoinedTimes {
         silence: Duration::from_secs(30),
     },
 };
-
-pub(super) fn at_offset(offset: &str, sequence_number: Option<i64>) -> Start {
-    Start::AtOffset {
-        offset: offset.to_owned(),
-        sequence_number,
-    }
-}
-
-pub(super) fn after_offset(offset: &str, sequence_number: Option<i64>) -> Start {
-    Start::AfterOffset {
-        offset: offset.to_owned(),
-        sequence_number,
-    }
-}
 
 pub(super) fn at(sequence_number: i64, milliseconds: i64) -> EventPosition {
     EventPosition {
@@ -204,11 +190,11 @@ const LEFT_OUT: [(&str, &str); 17] = [
 const LIVE_FIRST: &str = "it knows no read that is live first";
 const WAY_BACK: &str = "a live read doesn't go back to the files";
 
-type Read<'f> = JoinedRead<'f, StandIn>;
+type Read = JoinedRead<StandIn>;
 
 /// One call. `None` if it waits, and then it is dropped.
 fn call<P: HubPartition<Receiver: 'static> + HubQuestion + Clone>(
-    read: &mut JoinedRead<'_, P>,
+    read: &mut JoinedRead<P>,
 ) -> Option<Option<Result<JoinedItem, JoinedReadError>>> {
     match pin!(read.next()).poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(next) => Some(next),
@@ -308,7 +294,7 @@ impl Case<'_> {
 }
 
 /// What came until the read rests, or until its end. Whether it rests.
-fn takes(read: &mut Read<'_>, hub: &mut Hub, case: &Case<'_>, lines: &mut Vec<Value>) -> bool {
+fn takes(read: &mut Read, hub: &mut Hub, case: &Case<'_>, lines: &mut Vec<Value>) -> bool {
     let next = call(read);
     goes_on_with(next, read, hub, case, lines)
 }
@@ -316,7 +302,7 @@ fn takes(read: &mut Read<'_>, hub: &mut Hub, case: &Case<'_>, lines: &mut Vec<Va
 /// The same behind what has come already.
 fn goes_on_with(
     mut next: Option<Option<Result<JoinedItem, JoinedReadError>>>,
-    read: &mut Read<'_>,
+    read: &mut Read,
     hub: &mut Hub,
     case: &Case<'_>,
     lines: &mut Vec<Value>,
@@ -397,7 +383,7 @@ async fn comes(step: &Value, folder: &Path, shelf: &Shelf) -> bool {
 /// behind the `last` one. Then nothing has come after a time that is long enough for any silence. Otherwise it takes its whole time from here on: what has passed before
 /// was no silence, or it has begun anew since.
 async fn after_the_silence(
-    read: &mut Read<'_>,
+    read: &mut Read,
     hub: &Hub,
     last: i64,
     name: &str,
@@ -433,65 +419,44 @@ fn is_due(hub: &Hub, last: i64, begun: time::Instant, name: &str) {
 }
 
 /// The read of a case, by its start.
-fn begun<'f>(listed: &'f [ListedFile<'f>], shelf: &Shelf, hub: &Hub, asked: &Value) -> Read<'f> {
-    let limits = Limits::default();
-    let (stand_in, entries) = (hub.stand_in.clone(), limits.max_map_entries);
+fn begun(later: LaterFiles, hub: &Hub, asked: &Value) -> Read {
+    let (stand_in, entries) = (hub.stand_in.clone(), Limits::default().max_map_entries);
     let start = &asked["start"];
-    if start == "newest" {
-        let later = shelf.unlisted();
-        return JoinedRead::at_the_newest(later, stand_in, entries, TIMES, at_once());
-    }
     let number = start["at_sequence_number"]
         .as_i64()
         .or_else(|| Some(start["after_sequence_number"].as_i64()? + 1));
-    let resume = start
-        .as_object()
-        .filter(|start| start.keys().any(|kind| kind.ends_with("_event")));
-    let offset = ["at_offset", "after_offset"].map(|kind| start.get(kind).map(offset_of));
-    if let [Some((offset, number)), _] | [_, Some((offset, number))] = offset {
-        let (start, hub) = if start.get("at_offset").is_some() {
-            let hub = OffsetStart::at(offset.clone(), number);
-            (at_offset(&offset, number), hub)
-        } else {
-            let hub = OffsetStart::after(offset.clone(), number);
-            (after_offset(&offset, number), hub)
-        };
-        let files = FilesRead::new(listed, start, limits);
-        let later = shelf.later();
-        JoinedRead::at_an_offset(files, later, hub, stand_in, entries, TIMES, at_once())
-    } else if resume.is_some() {
-        let Start::Resume(resume) = start_of(asked) else {
-            panic!("{start}");
-        };
-        let files = FilesRead::new(listed, Start::Earliest, limits);
-        JoinedRead::from_a_checkpoint(
-            files,
-            shelf.later(),
-            resume,
-            stand_in,
-            entries,
-            TIMES,
-            at_once(),
-        )
-    } else if let Some(number) = number {
-        let files = FilesRead::new(listed, Start::AtNumber(number), limits);
-        let number = SoughtStart::at(Some(number)).unwrap();
-        JoinedRead::at_a_number(
-            files,
-            shelf.later(),
-            number,
-            stand_in,
-            entries,
-            TIMES,
-            at_once(),
-        )
-    } else if let Some(time) = start["at_time"].as_str().map(moment) {
-        let files = FilesRead::new(listed, Start::AtTime(time), limits);
+    if let Some(number) = number {
+        let start = SoughtStart::at(Some(number)).unwrap();
+        return JoinedRead::at_a_number(later, start, stand_in, entries, TIMES, at_once());
+    }
+    if start == "newest" {
+        return JoinedRead::at_the_newest(later, stand_in, entries, TIMES, at_once());
+    }
+    if let Some(time) = start["at_time"].as_str().map(moment) {
         let time = first_millisecond(time).unwrap();
-        let later = shelf.later();
-        JoinedRead::at_a_time(files, later, time, stand_in, entries, TIMES, at_once())
-    } else {
-        JoinedRead::new(shelf.read_by(limits), stand_in, entries, TIMES, at_once())
+        return JoinedRead::at_a_time(later, time, stand_in, entries, TIMES, at_once());
+    }
+    match start_of(asked) {
+        Start::AtOffset {
+            offset,
+            sequence_number,
+        } => {
+            let start = OffsetStart::at(offset, sequence_number);
+            JoinedRead::at_an_offset(later, start, stand_in, entries, TIMES, at_once())
+        }
+        Start::AfterOffset {
+            offset,
+            sequence_number,
+        } => {
+            let start = OffsetStart::after(offset, sequence_number);
+            JoinedRead::at_an_offset(later, start, stand_in, entries, TIMES, at_once())
+        }
+        Start::Resume(resume) => {
+            JoinedRead::from_a_checkpoint(later, resume, stand_in, entries, TIMES, at_once())
+        }
+        Start::Earliest | Start::Newest | Start::AtNumber(_) | Start::AtTime(_) => {
+            JoinedRead::new(later, stand_in, entries, TIMES, at_once())
+        }
     }
 }
 
@@ -501,7 +466,16 @@ async fn play(folder: &Path, asked: &Value, hands_over: HandsOver) {
     let listed = files.listed();
     let shelf = Shelf::with(&listed);
     let mut hub = Hub::of_case(folder, asked, hands_over);
-    let mut read = begun(&listed, &shelf, &hub, asked);
+    if let HandsOver::One = hands_over {
+        // No file comes in one piece then either.
+        shelf.gives_parts_of(150);
+    }
+    let later = if asked["start"] == "newest" {
+        shelf.unlisted()
+    } else {
+        shelf.later()
+    };
+    let mut read = begun(later, &hub, asked);
     let case = Case {
         asked,
         events: json_of(&folder.join("events.json")),
@@ -605,7 +579,7 @@ fn gets(hub: &StandIn, numbers: impl IntoIterator<Item = i64>) {
 
 /// All that comes until the read waits, or until its end. An event is its number with the first letter of its origin.
 fn all<P: HubPartition<Receiver: 'static> + HubQuestion + Clone>(
-    read: &mut JoinedRead<'_, P>,
+    read: &mut JoinedRead<P>,
 ) -> (String, Option<JoinedReadError>) {
     let mut words = String::new();
     while let Some(Some(next)) = call(read) {
@@ -633,7 +607,7 @@ fn all<P: HubPartition<Receiver: 'static> + HubQuestion + Clone>(
 }
 
 /// Runs the test with a read over these files and this hub.
-fn with<T>(files: &Files, hub: &StandIn, test: impl FnOnce(&mut Read<'_>) -> T) -> T {
+fn with<T>(files: &Files, hub: &StandIn, test: impl FnOnce(&mut Read) -> T) -> T {
     let listed = files.listed();
     test(&mut JoinedRead::new(
         Shelf::with(&listed).later(),

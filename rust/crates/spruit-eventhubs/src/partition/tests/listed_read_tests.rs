@@ -18,7 +18,6 @@ use crate::partition::listed_file::{Content, ListedFile, Unavailable};
 use crate::partition::listed_read::{Behind, ListedRead, ListedStep};
 use crate::partition::memory_read::MemoryRead;
 use crate::partition::new_files::{FileInTheList, FileVersion};
-use crate::partition::resume::{AtTheCheckpoint, Reference, Resume, Side};
 use crate::partition::search::Start;
 use crate::partition::{FilesRead, Item};
 
@@ -241,31 +240,4 @@ fn a_read_of_the_first_list_knows_the_file_of_its_last_event() {
         (read.last_event_in(), same.last_event_in()),
         (Some(2), Some(2))
     );
-}
-
-/// Nothing has come out, and the event of the checkpoint is the last one.
-#[test]
-fn a_read_that_goes_on_behind_the_last_event_knows_its_file() {
-    let maker = FileMaker::new();
-    let files = Files::with_states([
-        maker.make(&json!({ "blocks": [[[5, 50, "5"]]], "fault": null })),
-        maker.make(&json!({ "blocks": [[]], "fault": null })),
-    ]);
-    let resume = Resume {
-        event: Reference {
-            position: EventPosition {
-                sequence_number: 5,
-                enqueued_time: crate::Timestamp::new(50),
-            },
-            offset: "5".to_owned(),
-        },
-        side: Side::After { merge_time: None },
-        past_unreadable: false,
-    };
-    let listed = files.listed();
-    let mut read = FilesRead::new(&listed, Start::Earliest, Limits::default());
-    let found = read.looks_for_the_checkpoint(&resume);
-    assert!(matches!(found, Ok(AtTheCheckpoint::Settled)));
-    assert!(read.next().is_none());
-    assert_eq!(read.last_event_in(), Some(0));
 }

@@ -225,12 +225,13 @@ fn shown(name: Option<&ErrorName>) -> String {
 }
 
 /// The names for an error. As a second safeguard, what could hold a secret is left out here too.
-pub(super) fn safe_names<'f>(
-    names: impl Iterator<Item = &'f str>,
+pub(super) fn safe_names<N: AsRef<str>>(
+    names: impl Iterator<Item = N>,
 ) -> Result<Vec<Option<ErrorName>>, ReadError> {
     let mut safe = Vec::new();
     for name in names {
-        push_row(&mut safe, ErrorName::copied(name)?).map_err(|_| ReadError::OutOfMemory)?;
+        push_row(&mut safe, ErrorName::copied(name.as_ref())?)
+            .map_err(|_| ReadError::OutOfMemory)?;
     }
     Ok(safe)
 }

@@ -3,9 +3,11 @@
 use std::iter::FusedIterator;
 
 use super::Item;
+use super::begun::Begun;
 use super::files_error::FilesError;
 use super::listed_file::ListedFile;
 use super::search::events_of;
+use super::sought::Sought;
 use super::walk::{Next, Walk};
 use crate::capture::limits::Limits;
 
@@ -33,6 +35,27 @@ impl<'f> MemoryRead<'f> {
             #[cfg(feature = "storage")]
             last_event_in: None,
         }
+    }
+
+    /// Behind a search.
+    pub(super) fn begun(
+        files: &'f [ListedFile<'f>],
+        limits: Limits,
+        sought: &Sought,
+        begun: Begun<'f>,
+    ) -> Self {
+        Self {
+            walk: Walk::begun(sought, begun),
+            #[cfg(feature = "storage")]
+            open: sought.next.checked_sub(1),
+            ..Self::from_the_earliest(files, limits)
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn without_memory_for(mut self, number: Option<i64>) -> Self {
+        self.walk.given.no_memory_for = number;
+        self
     }
 
     /// The place in the list of the file with the last event that came out.

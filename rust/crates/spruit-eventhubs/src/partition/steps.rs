@@ -38,8 +38,8 @@ pub(crate) struct Span {
     pub(crate) first: usize,
     /// The place behind the last one.
     pub(crate) end: usize,
-    /// The merge time before the first one: the greatest enqueued time of all that came out before it (MERGE-2). `None` before the first event
-    /// of the read.
+    /// The merge time before the first one (MERGE-2): the greatest of the enqueued times of all events before it in this read, and of the merge time that a checkpoint has brought.
+    /// `None` if there is neither.
     pub(crate) merge_time_before: Option<i64>,
 }
 
@@ -110,6 +110,8 @@ struct Waiting<E> {
     gap: Option<Gap>,
     events: Option<Span>,
     failure: Option<Failure<E>>,
+    /// A file that has to be opened then. Only a read that begins behind a search has one.
+    file: Option<usize>,
 }
 
 impl FailureKind {
@@ -140,6 +142,7 @@ impl<E> Default for Waiting<E> {
             gap: None,
             events: None,
             failure: None,
+            file: None,
         }
     }
 }
@@ -171,6 +174,48 @@ impl<E> FilesSteps<E> {
         }
     }
 
+    /// A read that begins behind a search, in the file that is open at `file`. `reference` is the event behind which it goes on, and the gap item comes out first. What follows is the
+    /// rest of a block, a failure, or [`FilesSteps::goes_on_with_file`].
+    pub(crate) fn inside(
+        files: usize,
+        file: usize,
+        reference: Option<EventPosition>,
+        merge_time: Option<i64>,
+        gap: Option<Gap>,
+    ) -> Self {
+        Self {
+            step: FilesStep::NextBlock,
+            file,
+            has_begun: true,
+            reference,
+            merge_time,
+            waiting: Waiting {
+                gap,
+                ..Waiting::default()
+            },
+            ..Self::from_the_earliest(files)
+        }
+    }
+
+    /// The read that has begun behind a search goes on with this file of the list, and with no open one.
+    pub(crate) fn goes_on_with_file(&mut self, file: usize) {
+        if self.asked_for(self.step == FilesStep::NextBlock) {
+            self.waiting.file = Some(file);
+            self.gives_what_waits();
+        }
+    }
+
+    /// The events that come out next, if any do before something else is needed.
+    pub(crate) fn events_that_wait(&self) -> Option<Span> {
+        match self.step {
+            FilesStep::Give(Given::Events(span)) => Some(span),
+            FilesStep::Give(Given::Gap(_)) => self.waiting.events,
+            FilesStep::OpenFile(_) | FilesStep::NextBlock | FilesStep::End | FilesStep::Failed => {
+                None
+            }
+        }
+    }
+
     /// What to do now.
     pub(crate) fn step(&self) -> FilesStep {
         self.step
@@ -199,10 +244,19 @@ impl<E> FilesSteps<E> {
 
     /// The next block, whole, with its events as they are stored. There can be none.
     pub(crate) fn block<'e>(&mut self, events: impl IntoIterator<Item = Head<'e>>) {
+        self.block_from(0, events);
+    }
+
+    /// The same, and the read begins at this place of the block.
+    pub(crate) fn block_from<'e>(
+        &mut self,
+        from: usize,
+        events: impl IntoIterator<Item = Head<'e>>,
+    ) {
         if !self.asked_for(self.step == FilesStep::NextBlock) {
             return;
         }
-        let mut events = events.into_iter().enumerate().peekable();
+        let mut events = events.into_iter().enumerate().skip(from).peekable();
         let Some((_, first)) = events.peek().copied() else {
             return;
         };
@@ -217,7 +271,7 @@ impl<E> FilesSteps<E> {
             new_start = self.begins_again_at(first);
         }
         let merge_time_before = self.merge_time;
-        let mut end = 0;
+        let mut end = from;
         for (place, event) in events {
             let last = self.reference.map(|last| last.sequence_number);
             match event.judge(last) {
@@ -240,8 +294,8 @@ impl<E> FilesSteps<E> {
                 }
             }
         }
-        self.waiting.events = (end > 0).then_some(Span {
-            first: 0,
+        self.waiting.events = (end > from).then_some(Span {
+            first: from,
             end,
             merge_time_before,
         });
@@ -265,7 +319,8 @@ impl<E> FilesSteps<E> {
             // The search behind a file gives up at the first thing that goes wrong, and the first error stands.
             self.step = FilesStep::Failed;
         } else {
-            self.fails(self.failure_of_the_file(Cause::File(kind, error), None));
+            self.waiting.failure = Some(self.failure_of_the_file(Cause::File(kind, error), None));
+            self.gives_what_waits();
         }
     }
 
@@ -301,6 +356,8 @@ impl<E> FilesSteps<E> {
             self.step = FilesStep::Give(Given::Events(events));
         } else if let Some(failure) = self.waiting.failure.take() {
             self.fails(failure);
+        } else if let Some(file) = self.waiting.file.take() {
+            self.needs_file(file);
         } else {
             self.step = FilesStep::NextBlock;
         }

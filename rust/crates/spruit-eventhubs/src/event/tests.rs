@@ -221,7 +221,7 @@ fn a_state_that_begins_anew_has_only_the_merge_time_that_it_is_given() {
 
     for merge_time in [Some(100), Some(20), None] {
         read.begin_anew(merge_time);
-        assert_eq!((read.last(), read.last_sequence_number()), (None, None));
+        assert_eq!(read.last_sequence_number(), None);
         batch.resolve_range(1..2, &mut read).unwrap();
         let events = batch.events();
         let came: Vec<_> = events

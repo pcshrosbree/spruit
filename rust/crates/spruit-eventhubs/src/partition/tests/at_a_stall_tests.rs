@@ -8,7 +8,6 @@ use std::time::Duration;
 use super::at_the_end_tests::with;
 use super::joined_checkpoint_tests::{AT, checkpoint, numbers, reads};
 use super::joined_number_tests::{ANSWER_TIME, SECOND, Stage, TIMES, without_a_time, written};
-use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
@@ -16,9 +15,7 @@ use crate::live::live_read::LiveReadError;
 use crate::live::tests::messages::{message, message_with, time_of};
 use crate::live::tests::stand_in::questions::range_at;
 use crate::live::tests::strategies::Call;
-use crate::partition::FilesRead;
 use crate::partition::joined_read::{JoinedRead, JoinedReadError};
-use crate::partition::search::Start;
 
 const SILENCE: Duration = TIMES.waits.silence;
 const MOMENT: Duration = Duration::from_millis(100);
@@ -315,18 +312,13 @@ async fn what_ends_the_hubs_read_ends_the_switch_without_a_mode_change() {
 async fn a_hub_that_stays_out_of_reach_ends_the_read_unless_a_file_comes() {
     let limit = Duration::from_secs(50);
     for a_file_comes in [false, true] {
-        let mut stage = Stage::reads(
-            [numbers(&[4, 5])],
-            [7, 8],
-            move |files, later, hub, access| {
-                let files = FilesRead::new(files, Start::Earliest, Limits::default());
-                let access = HubAccess {
-                    limit: Some(limit),
-                    ..access
-                };
-                JoinedRead::from_a_checkpoint(files, later, checkpoint(AT), hub, 10, TIMES, access)
-            },
-        );
+        let mut stage = Stage::reads([numbers(&[4, 5])], [7, 8], move |later, hub, access| {
+            let access = HubAccess {
+                limit: Some(limit),
+                ..access
+            };
+            JoinedRead::from_a_checkpoint(later, checkpoint(AT), hub, 10, TIMES, access)
+        });
         assert_eq!(stage.waits(SILENCE - MOMENT).await, "5f ");
         stage.hub.answers_no_opening();
         assert_eq!(stage.waits(limit - SECOND).await, "");
@@ -386,7 +378,7 @@ async fn what_comes_while_a_file_is_fetched_still_counts() {
     let mut stage = while_a_file_is_fetched(&[6, 7, 8, 10]).await;
     stage.hub.gets(9, message(9));
     stage.hub.has_given(10);
-    stage.shelf.answers_so_many_fetches(100);
+    stage.shelf.answers_for_so_many_later_files(100);
     let expected = "6f 7f 8f known-event-missing[8..10] 10f ";
     assert_eq!(stage.waits(SECOND).await, expected);
     // Nothing is missing if the hub has the last event.
@@ -403,7 +395,7 @@ async fn what_comes_while_a_file_is_fetched_still_counts() {
     assert_eq!(stage.waits(ANSWER_TIME).await, "");
     assert_eq!((stage.hub.openings(), stage.hub.questions()), (3, 1));
     stage.hub.has_given(9);
-    stage.shelf.answers_so_many_fetches(100);
+    stage.shelf.answers_for_so_many_later_files(100);
     let expected = "6f 7f known-event-missing[7..9] 9f ";
     assert_eq!(stage.waits(SECOND).await, expected);
 }
@@ -412,7 +404,7 @@ async fn what_comes_while_a_file_is_fetched_still_counts() {
 #[tokio::test(start_paused = true)]
 async fn an_item_of_the_files_ends_the_switch_too() {
     let mut stage = while_a_file_is_fetched(&[7]).await;
-    stage.shelf.answers_so_many_fetches(100);
+    stage.shelf.answers_for_so_many_later_files(100);
     let Some(Ok(item)) = stage.read.next().await else {
         panic!("no item");
     };
@@ -426,7 +418,7 @@ async fn an_item_of_the_files_ends_the_switch_too() {
 /// The first receiver of the switch is open and silent.
 async fn while_a_file_is_fetched(file: &[i64]) -> Stage {
     let mut stage = at_a_silent_hub().await;
-    stage.shelf.answers_so_many_fetches(0);
+    stage.shelf.answers_for_so_many_later_files(0);
     stage.shelf.gets(with(file));
     assert_eq!(stage.waits(SECOND).await, "");
     assert_eq!((stage.hub.openings(), stage.hub.still_open()), (2, 1));
@@ -511,13 +503,13 @@ async fn what_a_hub_that_disagrees_brings_to_a_switch_is_not_remembered() {
     assert_eq!(stage.waits(SECOND * 2).await, "6f 8f ");
     // It brings 8 while the file is fetched that ends the switch.
     let mut stage = at_the_switch_of_a_hub_that_disagrees().await;
-    stage.shelf.answers_so_many_fetches(0);
+    stage.shelf.answers_for_so_many_later_files(0);
     stage.shelf.gets(with(&[6, 9]));
     assert_eq!(stage.waits(SECOND * 2).await, "");
     stage.hub.gets(8, message(8));
     assert_eq!(stage.now().await, "");
     stage.hub.has_given(9);
-    stage.shelf.answers_so_many_fetches(100);
+    stage.shelf.answers_for_so_many_later_files(100);
     assert_eq!(stage.waits(SECOND).await, "6f 9f ");
 }
 

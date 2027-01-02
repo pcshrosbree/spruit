@@ -8,21 +8,20 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::at_the_end_tests::with;
-use super::join_tests::{after_offset, at_offset};
 use super::joined_number_tests::{
     ANSWER_TIME, SECOND, Stage, TIMES, event, without_a_time, written,
 };
+use super::shelf::Break;
 use crate::Timestamp;
-use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Step};
 use crate::live::live_read::{HubsWord, LiveReadError, OffsetStart};
 use crate::live::tests::messages::{message, message_with, time_of, unreadable, without_an_offset};
 use crate::live::tests::strategies::Call;
+use crate::partition::GapReason;
 use crate::partition::files_error::FilesError;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError};
 use crate::partition::listed_file::Unavailable;
-use crate::partition::{FilesRead, GapReason};
 
 const TIME: Option<i64> = None;
 /// Long enough for the silence of the files, and too short for one of the hub behind it.
@@ -65,19 +64,12 @@ fn reads(
     files: impl IntoIterator<Item = Value>,
     hub: [i64; 2],
 ) -> Stage {
-    let (in_the_files, in_the_hub) = match begins {
-        At => (
-            at_offset(offset, number),
-            OffsetStart::at(offset.to_owned(), number),
-        ),
-        After => (
-            after_offset(offset, number),
-            OffsetStart::after(offset.to_owned(), number),
-        ),
+    let start = match begins {
+        At => OffsetStart::at(offset.to_owned(), number),
+        After => OffsetStart::after(offset.to_owned(), number),
     };
-    Stage::reads(files, hub, |files, later, hub, access| {
-        let files = FilesRead::new(files, in_the_files, Limits::default());
-        JoinedRead::at_an_offset(files, later, in_the_hub, hub, 10, TIMES, access)
+    Stage::reads(files, hub, |later, hub, access| {
+        JoinedRead::at_an_offset(later, start, hub, 10, TIMES, access)
     })
 }
 
@@ -416,6 +408,24 @@ async fn an_earlier_event_of_the_hub_that_is_clearly_later_shows_another_history
     }
 }
 
+/// The files hold the event, and the request for the next one fails for good. What the hub has given instead counts first: another event under that number gives its item, and one of another
+/// history ends the read by itself.
+#[tokio::test(start_paused = true)]
+async fn what_the_hub_has_given_counts_before_a_failure_behind_it() {
+    for (number, later, expected) in [
+        (5, 1, "position-mismatch[5..-] storage"),
+        (3, 10_001, "position-mismatch[5..-] two-histories"),
+        (3, 10_000, "storage"),
+    ] {
+        let mut stage = given_to(After, number, [file(&[with_offset(5, "a")]), numbers(&[6])]);
+        let other = message_with(number, time_of(5) + later, "secret");
+        stage.hub.holds_another(number, other);
+        stage.shelf.breaks(20, 0, Break::Fails);
+        assert_eq!(stage.now().await, expected);
+        assert_eq!(stage.hub.still_open(), 0);
+    }
+}
+
 /// Under the number of the files' event, the hub can have another one, or probably the same. Without its time, nobody can tell.
 #[tokio::test(start_paused = true)]
 async fn the_hubs_event_under_the_same_number_gives_an_item_only_if_it_is_another_one() {
@@ -541,7 +551,7 @@ async fn another_version_of_the_file_with_the_event_is_not_read() {
         stage.shelf.puts(10, 1, with(&[4, 5, 6]));
         assert_eq!(stage.waits(ANSWER_TIME * 2).await, "", "{has_it}");
         assert_eq!(stage.read.files_that_stay_out(), 1);
-        assert!(stage.shelf.fetched().is_empty());
+        assert!(stage.shelf.fetched_later().is_empty());
     }
     let mut stage = reads(After, ("5", None), [numbers(&[4, 5])], [6, 5]);
     assert_eq!(stage.waits(ANSWER_TIME).await, "");
@@ -553,7 +563,7 @@ async fn another_version_of_the_file_with_the_event_is_not_read() {
         &stage.error,
         Some(JoinedReadError::Files(FilesError::Unavailable(file))) if file.why == changed
     ));
-    assert!(stage.shelf.fetched().is_empty());
+    assert!(stage.shelf.fetched_later().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

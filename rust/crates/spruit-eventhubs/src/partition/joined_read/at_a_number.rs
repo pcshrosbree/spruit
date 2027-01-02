@@ -7,9 +7,8 @@
 use std::mem;
 use std::time::Duration;
 
-use super::{
-    Asked, FilesPart, JoinedItem, JoinedRead, JoinedReadError, Origin, Phase, written_down,
-};
+use super::in_a_search::Aim;
+use super::{Asked, JoinedItem, JoinedRead, JoinedReadError, Origin, Phase, written_down};
 use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
 use crate::live::hub::HubPartition;
@@ -19,27 +18,29 @@ use crate::live::jump_check::{Heard, NotUseful, RepeatedQuestion, Useful};
 use crate::live::live_read::{LiveRead, LiveReadError};
 use crate::live::number_start::{Wanted, reference_of};
 use crate::live::time_start::MetInTheFiles;
+use crate::partition::fetched_files::FilesNext;
 use crate::partition::files_error::FilesError;
 use crate::partition::join::{Beginning, Look, beginning, look};
 use crate::partition::known_events::KnownEvent;
 use crate::partition::resume::Reference;
 use crate::partition::search::LastInTheFiles;
-use crate::partition::{FilesRead, Gap, GapReason, Item};
+use crate::partition::stored_files::StoredFiles;
+use crate::partition::{Gap, GapReason, Item};
 use crate::question::PartitionRange;
 
 /// The files' first event from the start on, and its block.
-pub(super) struct FirstOfTheFiles<'f> {
+pub(super) struct FirstOfTheFiles {
     event: Reference,
     block: EventBatch,
     /// Behind the block.
-    files: Box<FilesPart<'f>>,
+    files: Box<StoredFiles>,
 }
 
 /// What the files hold, before the hub has been asked.
-pub(super) struct FoundInTheFiles<'f> {
+pub(super) struct FoundInTheFiles {
     /// `None` if they hold no event from the start on.
-    first: Option<FirstOfTheFiles<'f>>,
-    /// At a number, whether they hold nothing below it either. That counts only once the hub has been looked at.
+    first: Option<FirstOfTheFiles>,
+    /// At a number, whether they hold nothing below it either. That counts only with a first event, and once the hub has been looked at.
     is_before_them: bool,
     /// The last event that is in hand, or the last one of the files. The hub has to have come as far.
     last: LastInTheFiles,
@@ -119,66 +120,87 @@ impl HowFar {
     }
 }
 
-impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
+impl<P: HubPartition + HubQuestion + Clone> JoinedRead<P>
 where
     P::Receiver: 'static,
 {
-    /// The files are looked at first, and the hub isn't asked for it.
+    /// The files are looked at first, and the hub isn't asked for it. `is_before_them` is what they have said so far.
     pub(super) fn begins_at_a_number(
         &mut self,
-        mut files: Box<FilesRead<'f>>,
+        mut files: Box<StoredFiles>,
         start: SoughtHubStart,
+        mut is_before_them: bool,
     ) {
         if let Wanted::Number(number) = start.wanted() {
             self.heard.starts_behind(number.saturating_sub(1));
         }
-        let mut is_before_them = false;
-        let found = loop {
-            match files.next() {
+        let (source, list) = self.later.listed();
+        let (event, last, block) = loop {
+            match files.next(source, list) {
+                FilesNext::AfterAPart => {
+                    let aim = Aim::FirstEvent {
+                        start,
+                        is_before_them,
+                    };
+                    return self.searches(files, aim);
+                }
                 // The files know nothing of the hub. So this waits until the look is over.
-                Some(Ok(Item::Gap(_))) => is_before_them = true,
-                Some(Ok(Item::Events(block))) => match ends_of(&block) {
-                    Ok(ends) => break ends.map(|(event, last)| (event, last, block)),
+                FilesNext::Give(Item::Gap(_)) => is_before_them = true,
+                FilesNext::Give(Item::Events(block)) => match ends_of(&block) {
+                    Ok(Some((event, last))) => break (event, last, block),
+                    // A block without an event is never given.
+                    Ok(None) => {}
                     Err(error) => return self.fails(error),
                 },
-                Some(Err(error)) => return self.fails(error),
-                None => break None,
+                FilesNext::Fail(why) => return self.fails(why),
+                FilesNext::End => {
+                    return self.has_found_none(files, start);
+                }
             }
         };
         let met = files.take_what_it_has_met();
-        let (first, last) = if let Some((event, last, block)) = found {
-            let files = Box::new(FilesPart::FromAPlace(*files));
-            let is_the_one = shows_the_start(start, &met, event.position.sequence_number);
-            let first = FirstOfTheFiles {
-                event,
-                block,
-                files,
-            };
-            if is_the_one {
-                let place = first.event.position;
-                self.known.are_passed_over(met.passed_over_behind(place));
-                return self.begins_in_the_files(first, None);
-            }
-            (Some(first), last.into())
-        } else {
-            match files.last_event() {
-                Ok(Some(last)) => (None, last),
-                Ok(None) => {
-                    // The files have no event, so there is nothing to compare with.
-                    let hub = LiveRead::at_a_sought_start(
-                        self.partition.clone(),
-                        start,
-                        self.max_map_entries,
-                        self.times.answer,
-                        self.access.clone(),
-                    );
-                    self.phase = Phase::InTheHub(Box::new(hub));
-                    return;
-                }
-                Err(error) => return self.fails(error),
-            }
+        let place = event.position;
+        let first = FirstOfTheFiles {
+            event,
+            block,
+            files,
         };
-        let reach = last.sequence_number;
+        if shows_the_start(start, &met, place.sequence_number) {
+            self.known.are_passed_over(met.passed_over_behind(place));
+            return self.begins_in_the_files(first, None);
+        }
+        let found = FoundInTheFiles {
+            first: Some(first),
+            is_before_them,
+            last: last.into(),
+        };
+        self.asks_how_far(start, met, found);
+    }
+
+    /// The files hold no event from the start on.
+    fn has_found_none(&mut self, mut files: Box<StoredFiles>, start: SoughtHubStart) {
+        if let Some(last) = files.take_their_last_event() {
+            let met = files.take_what_it_has_met();
+            let found = FoundInTheFiles {
+                first: None,
+                is_before_them: false,
+                last,
+            };
+            return self.asks_how_far(start, met, found);
+        }
+        // They have no event at all, so there is nothing to compare with.
+        let hub = LiveRead::at_a_sought_start(
+            self.partition.clone(),
+            start,
+            self.max_map_entries,
+            self.times.answer,
+            self.access.clone(),
+        );
+        self.phase = Phase::InTheHub(Box::new(hub));
+    }
+
+    fn asks_how_far(&mut self, start: SoughtHubStart, met: MetInTheFiles, found: FoundInTheFiles) {
+        let reach = found.last.sequence_number;
         self.phase = Phase::AsksHowFar {
             question: Box::new(HowFar::asks(
                 &self.partition,
@@ -188,16 +210,12 @@ where
                 &self.heard,
                 reach,
             )),
-            found: Box::new(FoundInTheFiles {
-                first,
-                is_before_them,
-                last,
-            }),
+            found: Box::new(found),
         };
     }
 
     /// The hub has said how far it goes, or gives no answer that reaches the files.
-    pub(super) fn is_told_how_far(&mut self, question: HowFar, found: FoundInTheFiles<'f>) {
+    pub(super) fn is_told_how_far(&mut self, question: HowFar, found: FoundInTheFiles) {
         let HowFar {
             start,
             number,
@@ -278,7 +296,7 @@ where
     pub(super) fn has_looked_for_the_start(
         &mut self,
         has_answered: bool,
-        first: FirstOfTheFiles<'f>,
+        first: FirstOfTheFiles,
         (start, mut number): (SoughtHubStart, HubStart),
         purpose: Purpose,
         mut hub: LiveRead<P>,
@@ -363,7 +381,7 @@ where
     pub(super) fn is_told_what_has_gone(
         &mut self,
         question: HowFar,
-        first: FirstOfTheFiles<'f>,
+        first: FirstOfTheFiles,
         of_the_hub: FirstOfTheHub,
     ) {
         let place = first.event.position;
@@ -386,7 +404,7 @@ where
     /// The hub has given no event before this one of the files. So the read begins with it, unless what the hub has given speaks against that.
     fn begins_with_the_files_event(
         &mut self,
-        first: FirstOfTheFiles<'f>,
+        first: FirstOfTheFiles,
         gap: Option<Gap>,
         of_the_hub: FirstOfTheHub,
     ) {
@@ -428,7 +446,7 @@ where
 
     /// An event that the hub has named counts only if it is a later one than the first event of the read (ITEM-18, "The remembered event"). So does one that the hub has given:
     /// under the number of the read's first event, it is that event, and goes as that comes out.
-    fn begins_in_the_files(&mut self, first: FirstOfTheFiles<'f>, gap: Option<Gap>) {
+    fn begins_in_the_files(&mut self, first: FirstOfTheFiles, gap: Option<Gap>) {
         let number = first.event.position.sequence_number;
         self.heard.goes_on_behind(number);
         self.remembers_the_names();

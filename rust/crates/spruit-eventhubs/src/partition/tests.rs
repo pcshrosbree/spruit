@@ -19,17 +19,24 @@ mod joined_number_tests;
 #[cfg(feature = "storage")]
 mod joined_offset_tests;
 #[cfg(feature = "storage")]
+mod joined_search_tests;
+#[cfg(feature = "storage")]
 mod joined_time_tests;
 #[cfg(feature = "storage")]
 mod known_events_tests;
 #[cfg(feature = "storage")]
 mod listed_read_tests;
+mod look_up_tests;
 mod made_files;
 mod memory_read_tests;
+#[cfg(feature = "storage")]
+mod random_lists;
 #[cfg(feature = "storage")]
 pub(crate) mod shelf;
 mod small_list_tests;
 mod steps_tests;
+#[cfg(feature = "storage")]
+mod stored_files_tests;
 
 use std::fs;
 use std::path::Path;
@@ -37,6 +44,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
+use super::begun::Begun;
 use super::files_error::{FilesError, Mismatch};
 use super::listed_file::{Content, ListedFile, Unavailable};
 use super::resume::{Reference, Resume, Side};
@@ -673,7 +681,7 @@ fn a_gap_and_good_events_come_before_the_error_of_the_same_block() {
     assert_eq!(gap.next_found.unwrap().sequence_number, 5);
     assert_eq!(numbers(items.next()), [5]);
     assert_eq!(
-        items.read.last_sequence_number(),
+        items.onwards.walk.given.last_sequence_number(),
         Some(5),
         "the search would have gone on to 9"
     );
@@ -735,7 +743,8 @@ fn a_lack_of_memory_ends_the_read_and_names_no_file() {
     let files = with_a_file_between(no_file());
     let listed = files.listed();
     let mut items = FilesRead::new(&listed, Start::Earliest, Limits::default());
-    items.ready = super::Ready::error(ReadError::OutOfMemory.into());
+    items.start = None;
+    items.goes_on_from(Begun::failed(ReadError::OutOfMemory.into()));
 
     assert!(matches!(
         items.next(),

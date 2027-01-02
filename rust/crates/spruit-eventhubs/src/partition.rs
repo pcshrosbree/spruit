@@ -4,10 +4,14 @@
 //! the next file with events is compared (ITEM-18, "From blob to blob"). That is the last event given, or before the first
 //! one the event after which the read starts. The decoder's limits start anew with each file.
 
+mod begun;
 #[cfg(feature = "storage")]
 pub(crate) mod behind_the_files;
+mod by_steps;
 #[cfg(feature = "storage")]
 pub(crate) mod fetched_files;
+#[cfg(feature = "storage")]
+mod fetched_search;
 #[cfg(feature = "storage")]
 pub(crate) mod file_source;
 pub(crate) mod files_error;
@@ -22,24 +26,26 @@ pub(crate) mod listed_read;
 pub(crate) mod memory_read;
 #[cfg(feature = "storage")]
 pub(crate) mod new_files;
+mod open_file;
 pub(crate) mod resume;
 mod search;
+mod sought;
 mod steps;
+#[cfg(feature = "storage")]
+pub(crate) mod stored_files;
 mod walk;
 
 use std::iter::FusedIterator;
 
-use crate::capture::batch::Event as StoredEvent;
 use crate::capture::limits::Limits;
-use crate::capture_file::{BlockEvents, FileEvents};
-use crate::event::batch::{EventBatch, ReadState};
-use crate::event::judge::Head;
+use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
-#[cfg(feature = "storage")]
-use crate::live::time_start::MetInTheFiles;
+use begun::Begun;
 use files_error::FilesError;
 use listed_file::ListedFile;
-use search::{Start, events_of};
+use memory_read::MemoryRead;
+use search::Start;
+use sought::Sought;
 
 /// What a read gives.
 #[derive(Debug)]
@@ -107,42 +113,18 @@ impl GapReason {
     }
 }
 
-/// Goes over the files of a list, in its order. After an error it is at its end.
+/// Goes over the files of a list, in its order, from a start that has to be looked for. After an error it is at its end.
 pub(crate) struct FilesRead<'f> {
     files: &'f [ListedFile<'f>],
-    /// The place in the list of the file behind the one that was opened last, or could not be.
-    next: usize,
-    /// The place in the list of the file with the last event that came out, or with the checkpoint's, as long as none has.
-    #[cfg(feature = "storage")]
-    last_event_in: Option<usize>,
-    /// What the search has met, at a start at a time.
-    #[cfg(feature = "storage")]
-    met: MetInTheFiles,
+    sought: Sought,
     /// Until the read has begun.
     start: Option<Start>,
-    open: Option<OpenFile<'f>>,
     limits: Limits,
-    read: ReadState,
-    /// The number of a file's first event, if the numbers begin again there. The error for it is ready then.
-    begins_again: Option<i64>,
-    /// The gap item for a probable match. It names the first event that comes out, and so waits until that is ready, or none is.
-    unproven: Option<Gap>,
-    ready: Ready,
-    ended: bool,
-}
-
-struct OpenFile<'f> {
-    events: FileEvents<'f>,
-    /// Whether an event of it has been found. The first one is compared with the last event of an earlier file.
-    begun: bool,
-}
-
-/// What has been read and not given yet. It comes out in the order of the fields.
-#[derive(Default)]
-struct Ready {
-    gap: Option<Gap>,
-    events: Option<EventBatch>,
-    error: Option<FilesError>,
+    /// What comes from the start on.
+    onwards: MemoryRead<'f>,
+    /// A test sets it, since it cannot use up the memory: there is none for the event with this number.
+    #[cfg(test)]
+    no_memory_for: Option<i64>,
 }
 
 impl<'f> FilesRead<'f> {
@@ -150,218 +132,52 @@ impl<'f> FilesRead<'f> {
     pub(crate) fn new(files: &'f [ListedFile<'f>], start: Start, limits: Limits) -> Self {
         Self {
             files,
-            next: 0,
-            #[cfg(feature = "storage")]
-            last_event_in: None,
-            #[cfg(feature = "storage")]
-            met: MetInTheFiles::default(),
+            sought: Sought::among(files.len()),
             start: Some(start),
-            open: None,
             limits,
-            read: ReadState::default(),
-            begins_again: None,
-            unproven: None,
-            ready: Ready::default(),
-            ended: false,
+            onwards: MemoryRead::from_the_earliest(files, limits),
+            #[cfg(test)]
+            no_memory_for: None,
         }
     }
 
-    #[cfg(feature = "storage")]
-    fn file_count(&self) -> usize {
-        self.files.len()
-    }
-
-    /// See the field.
+    /// See [`Sought`].
     #[cfg(feature = "storage")]
     fn last_event_in(&self) -> Option<usize> {
-        self.last_event_in
+        self.sought.last_event_in
     }
 
-    /// See the field. To be taken once the first item has come, or none has.
-    #[cfg(feature = "storage")]
-    fn take_what_it_has_met(&mut self) -> MetInTheFiles {
-        std::mem::take(&mut self.met)
+    /// A search is over, and the next item is what comes from there on.
+    fn goes_on_from(&mut self, begun: Begun<'f>) {
+        self.onwards = self.from(begun);
     }
 
-    /// Reads up to the next block with events, in this file or in a later one. Nothing is ready at the end of the list.
-    fn read_on(&mut self) -> Result<Ready, FilesError> {
-        if let Some(start) = self.start.take() {
-            let ready = self.begin(start)?;
-            if !ready.is_empty() {
-                return Ok(ready);
-            }
-        }
-        loop {
-            let Some(file) = &mut self.open else {
-                let Some(next) = self.files.get(self.next) else {
-                    return Ok(Ready::default());
-                };
-                self.next = self.next.saturating_add(1);
-                self.open = Some(OpenFile {
-                    events: events_of(next, self.limits)?,
-                    begun: false,
-                });
-                continue;
-            };
-            // Each block has memory of its own, since the program can keep it.
-            let mut stored = EventBatch::new();
-            if !file.events.read_stored(&mut stored)? {
-                self.open = None;
-                continue;
-            }
-            let mut gap_before = None;
-            if !file.begun
-                && let Some(first) = stored.stored().events().next()
-            {
-                file.begun = true;
-                let last = self.read.last();
-                gap_before = gap(last, Head::of(first));
-                self.begins_again = new_beginning(last, first);
-            }
-            return match FileEvents::resolve(stored, 0, &mut self.read) {
-                Ok(Some(block)) => Ok(Ready::block(gap_before, block, &file.events, &self.read)),
-                // The block has no events.
-                Ok(None) => continue,
-                // The stored events show the gap already, so it comes out before the lack of memory (decision 0130, point 16).
-                Err(error) => Ok(Ready {
-                    gap: gap_before,
-                    ..Ready::error(error.into())
-                }),
-            };
-        }
+    fn from(&self, begun: Begun<'f>) -> MemoryRead<'f> {
+        let read = MemoryRead::begun(self.files, self.limits, &self.sought, begun);
+        #[cfg(test)]
+        let read = read.without_memory_for(self.no_memory_for);
+        read
     }
-
-    /// Says what the program needs to go on (ITEM-22): the file, the last event it has had and, if the file cannot be used,
-    /// where a new read can start: behind it, or at its own first event if the numbers begin again there.
-    fn described(&mut self, error: FilesError) -> FilesError {
-        let last = self.read.last_sequence_number();
-        let useless = error.makes_the_file_useless();
-        let new_start = if useless {
-            self.begins_again.or_else(|| self.new_start())
-        } else {
-            None
-        };
-        // The file at fault is the one that was opened last.
-        let file = self.next.checked_sub(1).and_then(|at| self.files.get(at));
-        let name = file.map_or("", |file| file.name);
-        error.described(name, last, new_start)
-    }
-
-    /// The number of the first event behind the failed file, if a new read can start there. The search passes over files
-    /// without events, and gives up at the first thing that goes wrong. The read is over, so its state can judge that event: a
-    /// number that is not greater than that of the last event given is refused. If its block can be
-    /// decoded, a fault in an event behind it does not count.
-    fn new_start(&mut self) -> Option<i64> {
-        self.read.forget_what_was_not_given();
-        for file in self.files.get(self.next..)? {
-            let mut events = events_of(file, self.limits).ok()?;
-            if let Some(block) = events.read_block(&mut self.read).ok()? {
-                return Some(block.events.events().next()?.sequence_number());
-            }
-        }
-        None
-    }
-}
-
-/// The gap between the last event of an earlier file and the first one of a later file, if a number lies between them. If the
-/// later number is not greater, there is an error instead.
-fn gap(last: Option<EventPosition>, first: Head<'_>) -> Option<Gap> {
-    let last_known = last?;
-    // There is no number after the greatest, and so none that could be missing.
-    let next = last_known.sequence_number.checked_add(1)?;
-    (first.sequence_number > next).then_some(Gap {
-        reason: GapReason::FilesContinuityUnproven,
-        last_known: Some(last_known),
-        next_found: first.position(),
-    })
-}
-
-/// The number of the later file's first event, if the numbers seem to begin again there (ITEM-22): it is not greater than that of the
-/// event before it, but the event is later, by any time.
-fn new_beginning(last: Option<EventPosition>, first: StoredEvent<'_>) -> Option<i64> {
-    let last = last?;
-    let first = EventPosition::of(first).ok()?;
-    let begins_again =
-        first.sequence_number <= last.sequence_number && first.enqueued_time > last.enqueued_time;
-    begins_again.then_some(first.sequence_number)
 }
 
 impl Iterator for FilesRead<'_> {
     type Item = Result<Item, FilesError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.ended {
-            return None;
+        if let Some(start) = self.start.take() {
+            let begun = self.begin(start).unwrap_or_else(Begun::failed);
+            self.goes_on_from(begun);
         }
-        if self.ready.is_empty() {
-            self.ready = self.read_on().unwrap_or_else(Ready::error);
+        let item = self.onwards.next();
+        #[cfg(feature = "storage")]
+        if let Some(Ok(Item::Events(_))) = &item {
+            self.sought.last_event_in = self.onwards.last_event_in();
         }
-        if let Some(unproven) = self.unproven.take() {
-            let next_found = self.ready.first_event();
-            return Some(Ok(Item::Gap(Gap {
-                next_found,
-                ..unproven
-            })));
-        }
-        if let Some(gap) = self.ready.gap.take() {
-            return Some(Ok(Item::Gap(gap)));
-        }
-        if let Some(events) = self.ready.events.take() {
-            // What is ready is of the file that was opened last.
-            #[cfg(feature = "storage")]
-            {
-                self.last_event_in = self.next.checked_sub(1);
-            }
-            return Some(Ok(Item::Events(events)));
-        }
-        self.ended = true;
-        // Only now, so that the search behind the file does not hold up the events before the fault.
-        let error = self.ready.error.take()?;
-        // It can hold a large buffer, which the search does not need.
-        self.open = None;
-        Some(Err(self.described(error)))
+        item
     }
 }
 
 impl FusedIterator for FilesRead<'_> {}
-
-impl Ready {
-    /// What a block of an open file gives.
-    fn block(
-        gap: Option<Gap>,
-        block: BlockEvents,
-        file: &FileEvents<'_>,
-        read: &ReadState,
-    ) -> Self {
-        let BlockEvents { events, fault } = block;
-        let last = read.last_sequence_number();
-        Self {
-            gap,
-            events: (!events.is_empty()).then_some(events),
-            error: fault.map(|fault| file.unusable(&fault, last).into()),
-        }
-    }
-
-    fn error(error: FilesError) -> Self {
-        Self {
-            error: Some(error),
-            ..Self::default()
-        }
-    }
-
-    /// The first event that comes out of it.
-    fn first_event(&self) -> Option<EventPosition> {
-        let first = self.events.as_ref()?.events().next()?;
-        Some(EventPosition {
-            sequence_number: first.sequence_number(),
-            enqueued_time: first.enqueued_time(),
-        })
-    }
-
-    fn is_empty(&self) -> bool {
-        self.gap.is_none() && self.events.is_none() && self.error.is_none()
-    }
-}
 
 #[cfg(test)]
 #[allow(

@@ -12,7 +12,6 @@ use super::joined_number_tests::{
 };
 use super::made_files::FileMaker;
 use crate::Timestamp;
-use crate::capture::limits::Limits;
 use crate::live::hub::Place;
 use crate::live::hub_question::NoRange;
 use crate::live::live_read::LiveReadError;
@@ -21,8 +20,7 @@ use crate::live::tests::messages::{message, message_with, time_of, without_an_of
 use crate::live::tests::stand_in::questions::{Answer, range_at};
 use crate::live::time_start::first_millisecond;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError};
-use crate::partition::search::Start;
-use crate::partition::{FilesRead, Gap, GapReason};
+use crate::partition::{Gap, GapReason};
 use crate::question::PartitionRange;
 
 const TEN_SECONDS: i64 = 10_000;
@@ -53,11 +51,10 @@ fn of_blocks(number: i64, files: impl IntoIterator<Item = Value>, hub: [i64; 2])
     let files = (files.into_iter()).map(|blocks| json!({ "blocks": blocks, "fault": null }));
     let milliseconds = u64::try_from(time_of(number)).unwrap();
     let start = std::time::UNIX_EPOCH + Duration::from_millis(milliseconds);
-    Stage::reads(files, hub, |files, later, hub, access| {
-        let files = FilesRead::new(files, Start::AtTime(start), Limits::default());
+    Stage::reads(files, hub, |later, hub, access| {
         let time = first_millisecond(start).unwrap();
         assert_eq!(time, Timestamp::new(time_of(number)));
-        JoinedRead::at_a_time(files, later, time, hub, 10, TIMES, access)
+        JoinedRead::at_a_time(later, time, hub, 10, TIMES, access)
     })
 }
 
@@ -87,13 +84,12 @@ async fn a_damaged_first_event_of_the_files_ends_the_read_without_the_hub() {
         let blocks = json!([[damaged, event(6, Some(time_of(6)))]]);
         let file = || [json!({ "blocks": blocks, "fault": null })];
         let hub = [0, 6];
-        let earliest = Stage::reads(file(), hub, |_, later, hub, access| {
+        let earliest = Stage::reads(file(), hub, |later, hub, access| {
             JoinedRead::new(later, hub, 10, TIMES, access)
         });
-        let at_a_number = Stage::reads(file(), hub, |files, later, hub, access| {
-            let files = FilesRead::new(files, Start::AtNumber(3), Limits::default());
+        let at_a_number = Stage::reads(file(), hub, |later, hub, access| {
             let start = SoughtStart::at(Some(3)).unwrap();
-            JoinedRead::at_a_number(files, later, start, hub, 10, TIMES, access)
+            JoinedRead::at_a_number(later, start, hub, 10, TIMES, access)
         });
         let at_a_time = of_blocks(3, [blocks.clone()], hub);
         for mut stage in [earliest, at_a_number, at_a_time] {

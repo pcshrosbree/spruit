@@ -6,9 +6,11 @@
 use std::ops::Range;
 
 use super::Item;
+use super::begun::Begun;
 use super::files_error::FilesError;
 use super::listed_file::Unavailable;
 use super::new_files::FileInTheList;
+use super::sought::Sought;
 use super::walk::{Next, Walk};
 use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
@@ -72,6 +74,16 @@ impl ListedRead {
             walk: Walk::from_the_earliest(count),
             files: Places::All,
             open: 0,
+            limits,
+        }
+    }
+
+    /// Over all files of a list, behind a search for the start.
+    pub(super) fn begun(sought: &Sought, begun: Begun<'static>, limits: Limits) -> Self {
+        Self {
+            walk: Walk::begun(sought, begun),
+            files: Places::All,
+            open: sought.next.saturating_sub(1),
             limits,
         }
     }

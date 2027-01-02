@@ -13,6 +13,7 @@ use super::{
     Asked, JoinedItem, JoinedRead, JoinedReadError, Last, ModeChange, Origin, Phase, WhyLive,
     copy_of,
 };
+use crate::Timestamp;
 use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, HubPartition};
 use crate::live::hub_question::HubQuestion;
@@ -27,8 +28,10 @@ use crate::partition::files_error::FilesError;
 use crate::partition::known_events::KnownEvent;
 use crate::partition::listed_file::Unavailable;
 use crate::partition::listed_read::Behind;
-use crate::partition::new_files::{KnownFiles, NoNewFiles};
+use crate::partition::new_files::{FileInTheList, KnownFiles, NoNewFiles};
 use crate::partition::resume::Side;
+use crate::partition::search::Start;
+use crate::partition::stored_files::StoredFiles;
 use crate::partition::{GapReason, Item};
 use crate::storage::partition_files::{ListedEntry, NotFetched};
 
@@ -55,14 +58,24 @@ impl LaterFiles {
         self.known.files().len()
     }
 
-    /// A read of all files of the first list.
-    pub(super) fn all_files(&self) -> FetchedFiles {
-        FetchedFiles::from_the_earliest(self.file_count(), self.limits)
+    /// A read of the files of the first list from this start.
+    pub(super) fn read_from(&self, start: Start) -> Box<StoredFiles> {
+        Box::new(StoredFiles::new(self.file_count(), start, self.limits))
     }
 
-    /// The next step in files of the last list.
-    pub(super) fn next_of(&self, files: &mut FetchedFiles) -> FilesNext {
-        files.next(self.source.as_ref(), self.known.files())
+    pub(super) fn read_from_a_time(&self, time: Timestamp) -> Box<StoredFiles> {
+        let files = self.file_count();
+        Box::new(StoredFiles::at_a_time(files, time, self.limits))
+    }
+
+    /// One that still has to be searched for an event.
+    pub(super) fn to_be_searched(&self) -> Box<StoredFiles> {
+        Box::new(StoredFiles::not_begun(self.file_count(), self.limits))
+    }
+
+    /// Where the files of the last list come from, and that list.
+    pub(super) fn listed(&self) -> (&dyn FileSource, &[FileInTheList<ListedEntry>]) {
+        (self.source.as_ref(), self.known.files())
     }
 
     /// So many files have stayed out. The program is to be warned of them.
@@ -144,7 +157,7 @@ impl Drop for Waiting<'_> {
     }
 }
 
-impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
+impl<P: HubPartition + HubQuestion + Clone> JoinedRead<P>
 where
     P::Receiver: 'static,
 {
@@ -292,7 +305,8 @@ where
         mut files: Box<NewFiles>,
         mut hub: Option<Box<Asked<P>>>,
     ) {
-        match self.later.next_of(&mut files.files) {
+        let (source, list) = self.later.listed();
+        match files.files.next(source, list) {
             FilesNext::AfterAPart => self.phase = Phase::ReadsNewFiles { files, hub },
             FilesNext::Give(item) => {
                 // An item for a break between two files has an event of the next one behind it, so it ends a switch too.

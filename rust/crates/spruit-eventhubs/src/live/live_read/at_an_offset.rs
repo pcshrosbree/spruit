@@ -47,6 +47,16 @@ impl OffsetStart {
             ..Self::at(offset, sequence_number)
         }
     }
+
+    /// The offset, the number if there is one, and the side of the event, for whoever has files too.
+    pub(crate) fn named(&self) -> (&str, Option<i64>, Side) {
+        let side = if self.is_behind {
+            Side::After { merge_time: None }
+        } else {
+            Side::At
+        };
+        (&self.offset, self.sequence_number, side)
+    }
 }
 
 /// The hub's first event at the offset, for whoever has files too.

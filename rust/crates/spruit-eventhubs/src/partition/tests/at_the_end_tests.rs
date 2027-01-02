@@ -13,7 +13,6 @@ use super::joined_checkpoint_tests::{
 };
 use super::joined_number_tests::{ANSWER_TIME, SECOND, Stage, TIMES, without_a_time, written};
 use super::made_files::FileMaker;
-use crate::capture::limits::Limits;
 use crate::live::hub::{EndingKind, Step};
 use crate::live::hub_question::NoRange;
 use crate::live::hub_tries::HubAccess;
@@ -22,10 +21,8 @@ use crate::live::tests::hub_question_tests::a_panic;
 use crate::live::tests::messages::{message, message_with, time_of};
 use crate::live::tests::stand_in::questions::{range, range_at};
 use crate::live::tests::strategies::Call;
-use crate::partition::FilesRead;
 use crate::partition::joined_read::{JoinedItem, JoinedRead, JoinedReadError};
 use crate::partition::listed_file::Unavailable;
-use crate::partition::search::Start;
 use crate::question::PartitionRange;
 
 const SILENCE: Duration = TIMES.waits.silence;
@@ -62,7 +59,10 @@ async fn a_file_that_has_come_since_the_list_goes_before_the_hub() {
     let mut stage = reads(AFTER, [numbers(&[4, 5])], [0, 8]);
     stage.shelf.gets(with(&[6]));
     assert_eq!(stage.now().await, "6f live-at-6 7l 8l ");
-    assert_eq!((stage.shelf.fetched().len(), stage.hub.openings()), (1, 1));
+    assert_eq!(
+        (stage.shelf.fetched_later().len(), stage.hub.openings()),
+        (1, 1)
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -81,11 +81,15 @@ async fn an_empty_file_is_passed_over_and_read_once() {
     let empty = || made(&json!({ "blocks": [[]], "fault": null }));
     stage.shelf.gets(empty());
     assert_eq!(stage.waits(5 * SECOND).await, "");
-    assert_eq!(stage.shelf.fetched(), ["20.avro"]);
+    assert_eq!(stage.shelf.fetched_later(), ["20.avro"]);
     stage.shelf.gets(empty());
     stage.shelf.gets(with(&[6, 7, 8]));
     assert_eq!(stage.waits(SECOND).await, "6f 7f 8f live-at-8 ");
-    assert_eq!(stage.shelf.fetched(), ["20.avro", "30.avro", "40.avro"]);
+    assert_eq!(
+        stage.shelf.fetched_later(),
+        ["20.avro", "30.avro", "40.avro"]
+    );
+    assert!(stage.shelf.asked_once_for_later_ones());
 }
 
 /// Each is fetched only once the events of the one before have come out.
@@ -98,8 +102,9 @@ async fn many_new_files_are_fetched_one_by_one() {
     for count in 1..=100 {
         let next = stage.read.next().await;
         assert!(matches!(next, Some(Ok(_))), "{next:?}");
-        assert_eq!(stage.shelf.fetched().len(), count);
+        assert_eq!(stage.shelf.fetched_later().len(), count);
     }
+    assert!(stage.shelf.asked_once_for_later_ones());
     assert_eq!(stage.shelf.listings(), 1);
     assert_eq!(stage.now().await, "live-at-105 ");
 }
@@ -181,7 +186,7 @@ async fn a_late_file_and_another_version_of_the_last_one_stay_out() {
     stage.shelf.puts(5, 0, with(&[3]));
     stage.shelf.puts(20, 1, with(&[5, 6]));
     assert_eq!(stage.waits(FIRST_CHECK * 2).await, "");
-    assert!(stage.shelf.fetched().is_empty());
+    assert!(stage.shelf.fetched_later().is_empty());
     assert_eq!(stage.read.files_that_stay_out(), 2);
     // The same for a file that has come since.
     stage.hub.has_had(6, &message(6));
@@ -231,7 +236,7 @@ async fn a_listing_that_fails_for_good_ends_the_read() {
 async fn a_new_file_that_cannot_be_fetched_ends_the_read() {
     let mut stage = behind_a_quiet_hub();
     stage.shelf.gets(with(&[6]));
-    stage.shelf.answers_so_many_fetches(0);
+    stage.shelf.answers_for_so_many_later_files(0);
     assert_eq!(stage.now().await, "");
     stage.shelf.fails();
     assert_eq!(stage.now().await, "storage");
@@ -249,14 +254,15 @@ async fn a_listing_and_a_fetch_go_on_over_dropped_calls() {
     stage.shelf.gets(with(&[6]));
     stage.hub.has_given(6);
     // The list comes, and the fetch gets no answer.
-    stage.shelf.answers_so_many_fetches(0);
+    stage.shelf.answers_for_so_many_later_files(0);
     stage.shelf.is_silent(false);
     for _ in 0..5 {
         assert_eq!(stage.waits(SECOND).await, "");
     }
-    stage.shelf.answers_so_many_fetches(1);
+    stage.shelf.answers_for_so_many_later_files(1);
     assert_eq!(stage.waits(SECOND / 2).await, "6f ");
-    assert_eq!(stage.shelf.fetched(), ["20.avro"]);
+    assert_eq!(stage.shelf.fetched_later(), ["20.avro"]);
+    assert!(stage.shelf.asked_once_for_later_ones());
 }
 
 /// The read has an error to give, and looks in the next file for the place where a new one can start.
@@ -268,9 +274,9 @@ async fn if_that_search_cannot_fetch_a_file_the_first_error_stands() {
         &json!({ "blocks": [[event]], "fault": "bad-sync-marker" }),
     ));
     stage.shelf.gets(with(&[9]));
-    stage.shelf.answers_so_many_fetches(1);
+    stage.shelf.answers_for_so_many_later_files(1);
     assert_eq!(stage.now().await, "6f ");
-    assert_eq!(stage.shelf.fetched(), ["20.avro", "30.avro"]);
+    assert_eq!(stage.shelf.fetched_later(), ["20.avro", "30.avro"]);
     stage.shelf.fails();
     assert_eq!(stage.now().await, "files");
     assert!(stage.error().contains("20.avro"), "{}", stage.error());
@@ -589,19 +595,14 @@ async fn a_refused_place_ends_the_read() {
 #[tokio::test(start_paused = true)]
 async fn a_hub_that_stays_out_of_reach_is_needed_once_the_silence_is_over() {
     let limited = |limit| {
-        Stage::reads(
-            [numbers(&[4, 5])],
-            [0, 5],
-            move |files, later, hub, access| {
-                let files = FilesRead::new(files, Start::Earliest, Limits::default());
-                let access = HubAccess {
-                    limit: Some(limit),
-                    ..access
-                };
-                let resume = checkpoint(AFTER);
-                JoinedRead::from_a_checkpoint(files, later, resume, hub, 10, TIMES, access)
-            },
-        )
+        Stage::reads([numbers(&[4, 5])], [0, 5], move |later, hub, access| {
+            let access = HubAccess {
+                limit: Some(limit),
+                ..access
+            };
+            let resume = checkpoint(AFTER);
+            JoinedRead::from_a_checkpoint(later, resume, hub, 10, TIMES, access)
+        })
     };
     // It ends with the hub's error.
     let mut stage = limited(Duration::from_secs(50));
@@ -621,7 +622,7 @@ async fn a_hub_that_stays_out_of_reach_is_needed_once_the_silence_is_over() {
     assert!(matches!(stage.read.next().await, Some(Ok(_))));
     // The hub isn't needed any more.
     assert_eq!(
-        (stage.shelf.fetched().len(), stage.hub.still_open()),
+        (stage.shelf.fetched_later().len(), stage.hub.still_open()),
         (1, 0)
     );
     assert_eq!(stage.waits(ANSWER_TIME + SECOND).await, "7f ");

@@ -4,7 +4,7 @@
 //! receiver is open at most. Whatever does not fit ends the read with an error. Once it is live, it never goes back to the files.
 //!
 //! What is different at a start at a sequence number or at a time stands in `joined_read/at_a_number.rs`, at an offset in `joined_read/at_an_offset.rs`, and at a checkpoint in
-//! `joined_read/from_a_checkpoint.rs`. What the read does once the files have run out stands in `joined_read/at_the_end.rs`, and once Capture has stalled, in
+//! `joined_read/from_a_checkpoint.rs`. All of them search the files first or later, and `joined_read/in_a_search.rs` has what waits for that. What the read does once the files have run out stands in `joined_read/at_the_end.rs`, and once Capture has stalled, in
 //! `joined_read/at_a_stall.rs`.
 
 mod at_a_number;
@@ -12,6 +12,7 @@ mod at_a_stall;
 mod at_an_offset;
 pub(crate) mod at_the_end;
 mod from_a_checkpoint;
+mod in_a_search;
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -20,13 +21,14 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::behind_the_files::{BehindTheFiles, WaitTimes};
-use super::fetched_files::{FetchedFiles, FilesNext, NoMoreFiles};
+use super::fetched_files::{FilesNext, NoMoreFiles};
 use super::files_error::{FilesError, copied};
 use super::join::{Beginning, beginning};
 use super::known_events::{KnownEvent, KnownEvents};
-use super::resume::{Reference, Resume};
-use super::search::LastInTheFiles;
-use super::{FilesRead, Gap, GapReason, Item};
+use super::resume::{Reference, Resume, Side};
+use super::search::{LastInTheFiles, Start};
+use super::stored_files::StoredFiles;
+use super::{Gap, GapReason, Item};
 use crate::event::EventHubsEvent;
 use crate::event::batch::EventBatch;
 use crate::event::position::EventPosition;
@@ -38,7 +40,7 @@ use crate::live::jump_check::Heard;
 use crate::live::live_read::{
     HubMismatch, HubsWord, LiveRead, LiveReadError, OffsetStart, Trouble,
 };
-use crate::live::number_start::SoughtStart;
+use crate::live::number_start::{SoughtStart, Wanted};
 use crate::live::reader::LiveError;
 use crate::live::steps::LiveStart;
 use crate::retry::clock::passes;
@@ -50,6 +52,7 @@ use at_a_number::{
 use at_a_stall::are_there_beside;
 use at_the_end::{LaterFiles, Listing, NewFiles, Waiting};
 use from_a_checkpoint::{AskedForTheNewest, Checkpoint};
+use in_a_search::Aim;
 
 /// Where an item's events come from (ITEM-4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,18 +187,6 @@ struct Asked<P: HubPartition> {
     since: Option<Instant>,
 }
 
-/// The files, by where the read of them began.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "each phase has it in a box of its own, so none takes the room of the larger one"
-)]
-enum FilesPart<'f> {
-    /// Each is fetched in its turn.
-    FromTheEarliest(FetchedFiles),
-    /// Their bytes are in memory.
-    FromAPlace(FilesRead<'f>),
-}
-
 impl From<NoMoreFiles> for JoinedReadError {
     fn from(why: NoMoreFiles) -> Self {
         match why {
@@ -205,50 +196,22 @@ impl From<NoMoreFiles> for JoinedReadError {
     }
 }
 
-impl FilesPart<'_> {
-    /// Comes back once the next step can be done. If the future is dropped, nothing is lost.
-    async fn are_there(&mut self) {
-        match self {
-            Self::FromTheEarliest(files) => files.are_there().await,
-            Self::FromAPlace(_) => {}
-        }
-    }
-
-    fn next(&mut self, later: &LaterFiles) -> FilesNext {
-        match self {
-            Self::FromTheEarliest(files) => later.next_of(files),
-            Self::FromAPlace(files) => match files.next() {
-                Some(Ok(item)) => FilesNext::Give(item),
-                Some(Err(error)) => FilesNext::Fail(NoMoreFiles::File(error)),
-                None => FilesNext::End,
-            },
-        }
-    }
-
-    fn last_event_in(&self) -> Option<usize> {
-        match self {
-            Self::FromTheEarliest(files) => files.last_event_in(),
-            Self::FromAPlace(files) => files.last_event_in(),
-        }
-    }
-}
-
 /// How far the read is.
-enum Phase<'f, P: HubPartition> {
-    NotBegun(Box<FilesPart<'f>>),
-    /// The read starts at a number or at a time.
-    NotBegunAtANumber {
-        files: Box<FilesRead<'f>>,
-        start: SoughtHubStart,
+enum Phase<P: HubPartition> {
+    NotBegun(Box<StoredFiles>),
+    /// The files are searched for something that the start needs. See `joined_read/in_a_search.rs`.
+    SearchesTheFiles {
+        files: Box<StoredFiles>,
+        aim: Box<Aim<P>>,
     },
     /// The files alone don't show where the read begins. The hub is asked whether it has come as far as they have.
     AsksHowFar {
         question: Box<HowFar>,
-        found: Box<FoundInTheFiles<'f>>,
+        found: Box<FoundInTheFiles>,
     },
     /// The hub can hold events in front of the files' first one, and is opened there.
     LooksForTheStart {
-        first: Box<FirstOfTheFiles<'f>>,
+        first: Box<FirstOfTheFiles>,
         start: SoughtHubStart,
         number: Box<HubStart>,
         purpose: Purpose,
@@ -257,37 +220,32 @@ enum Phase<'f, P: HubPartition> {
     /// It gave no event before that of the files, and is asked what it has removed.
     AsksWhatHasGone {
         question: Box<HowFar>,
-        first: Box<FirstOfTheFiles<'f>>,
+        first: Box<FirstOfTheFiles>,
         of_the_hub: Box<FirstOfTheHub>,
     },
-    /// The read goes on from a checkpoint that names an event.
-    NotBegunAtACheckpoint {
-        files: Box<FilesRead<'f>>,
-        resume: Box<Resume>,
-    },
-    /// The files don't hold that event, and the hub is asked for it.
+    /// The files don't hold the event of the checkpoint, and the hub is asked for it.
     LooksForTheCheckpoint {
-        found: Box<Checkpoint<'f>>,
+        found: Box<Checkpoint>,
         hub: Box<Asked<P>>,
     },
     /// The hub gives nothing, and a damaged file can hold the event. So the hub is asked for its newest one.
     AsksForTheNewest {
         question: Box<AskedForTheNewest>,
-        found: Box<Checkpoint<'f>>,
+        found: Box<Checkpoint>,
         hub: Box<LiveRead<P>>,
     },
     /// The read starts at an offset, and the hub is opened there first.
     LooksForTheOffset {
-        files: Box<FilesRead<'f>>,
+        files: Box<StoredFiles>,
         hub: Box<LiveRead<P>>,
     },
     /// The files' first events are there. They wait until it is known where the hub begins.
     LooksAtTheHub {
-        files: Box<FilesPart<'f>>,
+        files: Box<StoredFiles>,
         first: Box<EventBatch>,
         hub: Box<Asked<P>>,
     },
-    InTheFiles(Box<FilesPart<'f>>),
+    InTheFiles(Box<StoredFiles>),
     /// The files have run out, and the hub is asked for their last event.
     Switches {
         last: Box<Last>,
@@ -329,14 +287,14 @@ enum Phase<'f, P: HubPartition> {
 }
 
 /// See the module. After an error it is at its end.
-pub(crate) struct JoinedRead<'f, P: HubPartition> {
+pub(crate) struct JoinedRead<P: HubPartition> {
     partition: P,
     times: JoinedTimes,
     access: HubAccess,
     max_map_entries: u64,
     /// `None` if nobody has listed the files.
     file_count: Option<usize>,
-    phase: Phase<'f, P>,
+    phase: Phase<P>,
     /// The events that the read knows of and hasn't given. Once it is live, the read of the hub has them.
     known: KnownEvents,
     /// What a gap item has as its last known event.
@@ -358,7 +316,7 @@ pub(crate) struct JoinedRead<'f, P: HubPartition> {
     ready: VecDeque<Result<JoinedItem, JoinedReadError>>,
 }
 
-impl<P: HubPartition> fmt::Debug for JoinedRead<'_, P> {
+impl<P: HubPartition> fmt::Debug for JoinedRead<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("JoinedRead")
             .field("last_sequence_number", &self.last_sequence_number)
@@ -383,7 +341,7 @@ where
     }
 }
 
-impl<'f, P: HubPartition + HubQuestion + Clone> JoinedRead<'f, P>
+impl<P: HubPartition + HubQuestion + Clone> JoinedRead<P>
 where
     P::Receiver: 'static,
 {
@@ -397,8 +355,7 @@ where
         access: HubAccess,
     ) -> Self {
         let file_count = Some(later.file_count());
-        let files = FilesPart::FromTheEarliest(later.all_files());
-        let phase = Phase::NotBegun(Box::new(files));
+        let phase = Phase::NotBegun(later.read_from(Start::Earliest));
         Self::begins_with(
             phase,
             file_count,
@@ -437,10 +394,9 @@ where
         )
     }
 
-    /// The read starts at a sequence number (ITEM-19). `files` begins at the same one. A start at the newest event is none for this: see [`Self::at_the_newest`]. The rest
+    /// The read starts at a sequence number (ITEM-19). A start at the newest event is none for this: see [`Self::at_the_newest`]. The rest
     /// is as at [`Self::new`], and the hub has as long to answer each question about the start.
     pub(crate) fn at_a_number(
-        files: FilesRead<'f>,
         later: LaterFiles,
         start: SoughtStart,
         partition: P,
@@ -448,11 +404,13 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = Some(files.file_count());
-        let phase = Phase::NotBegunAtANumber {
-            files: Box::new(files),
-            start: SoughtHubStart::Number(start),
+        let file_count = Some(later.file_count());
+        let files = match start.wanted() {
+            Wanted::Number(number) => later.read_from(Start::AtNumber(number)),
+            Wanted::Newest => later.read_from(Start::Newest),
+            Wanted::Time(time) => later.read_from_a_time(time),
         };
+        let phase = at_the_first_event(files, SoughtHubStart::Number(start));
         Self::begins_with(
             phase,
             file_count,
@@ -464,10 +422,8 @@ where
         )
     }
 
-    /// The read starts with the first event of this time or later (ITEM-19, decision 0165). `files` begins at the same time. The rest is as at
-    /// [`Self::at_a_number`].
+    /// The read starts with the first event of this time or later (ITEM-19, decision 0165). The rest is as at [`Self::at_a_number`].
     pub(crate) fn at_a_time(
-        files: FilesRead<'f>,
         later: LaterFiles,
         time: Timestamp,
         partition: P,
@@ -475,11 +431,8 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = Some(files.file_count());
-        let phase = Phase::NotBegunAtANumber {
-            files: Box::new(files),
-            start: SoughtHubStart::Time(time),
-        };
+        let file_count = Some(later.file_count());
+        let phase = at_the_first_event(later.read_from_a_time(time), SoughtHubStart::Time(time));
         Self::begins_with(
             phase,
             file_count,
@@ -493,7 +446,6 @@ where
 
     /// The read goes on from a checkpoint that names an event (ITEM-19, decision 0177). The hub has the answer time to give it, if the files don't hold it.
     pub(crate) fn from_a_checkpoint(
-        files: FilesRead<'f>,
         later: LaterFiles,
         resume: Resume,
         partition: P,
@@ -501,10 +453,10 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = Some(files.file_count());
-        let phase = Phase::NotBegunAtACheckpoint {
-            files: Box::new(files),
-            resume: Box::new(resume),
+        let file_count = Some(later.file_count());
+        let phase = Phase::SearchesTheFiles {
+            files: later.to_be_searched(),
+            aim: Box::new(Aim::Checkpoint(resume)),
         };
         Self::begins_with(
             phase,
@@ -517,10 +469,9 @@ where
         )
     }
 
-    /// The read starts at or after an offset (ITEM-19). `files` begins at the same one. The hub is asked first, and has the answer time for that. The rest is as at
+    /// The read starts at or after an offset (ITEM-19). The hub is asked first, and has the answer time for that. The rest is as at
     /// [`Self::new`].
     pub(crate) fn at_an_offset(
-        files: FilesRead<'f>,
         later: LaterFiles,
         start: OffsetStart,
         partition: P,
@@ -528,7 +479,20 @@ where
         times: JoinedTimes,
         access: HubAccess,
     ) -> Self {
-        let file_count = Some(files.file_count());
+        let file_count = Some(later.file_count());
+        let (offset, sequence_number, side) = start.named();
+        // clone: the hub and the files are each searched for it.
+        let offset = offset.to_owned();
+        let files = later.read_from(match side {
+            Side::At => Start::AtOffset {
+                offset,
+                sequence_number,
+            },
+            Side::After { .. } => Start::AfterOffset {
+                offset,
+                sequence_number,
+            },
+        });
         let hub = LiveRead::at_an_offset(
             partition.clone(),
             start,
@@ -537,7 +501,7 @@ where
             access.clone(),
         );
         let phase = Phase::LooksForTheOffset {
-            files: Box::new(files),
+            files,
             hub: Box::new(hub),
         };
         Self::begins_with(
@@ -552,7 +516,7 @@ where
     }
 
     fn begins_with(
-        phase: Phase<'f, P>,
+        phase: Phase<P>,
         file_count: Option<usize>,
         later: LaterFiles,
         partition: P,
@@ -653,13 +617,13 @@ where
                     }
                     continue;
                 }
-                Phase::NotBegun(files) | Phase::InTheFiles(files) => {
+                Phase::NotBegun(files)
+                | Phase::InTheFiles(files)
+                | Phase::SearchesTheFiles { files, .. } => {
                     files.are_there().await;
                     true
                 }
-                Phase::NotBegunAtANumber { .. }
-                | Phase::NotBegunAtACheckpoint { .. }
-                | Phase::Over => false,
+                Phase::Over => false,
             };
             self.goes_on(has_answered);
         }
@@ -689,10 +653,7 @@ where
     fn goes_on(&mut self, has_answered: bool) {
         match std::mem::replace(&mut self.phase, Phase::Over) {
             Phase::NotBegun(files) => self.begins(files),
-            Phase::NotBegunAtANumber { files, start } => self.begins_at_a_number(files, start),
-            Phase::NotBegunAtACheckpoint { files, resume } => {
-                self.begins_at_a_checkpoint(files, *resume);
-            }
+            Phase::SearchesTheFiles { files, aim } => self.goes_on_searching(files, *aim),
             Phase::LooksForTheCheckpoint { found, hub } => {
                 self.has_looked_for_the_checkpoint(has_answered, *found, hub.read);
             }
@@ -781,8 +742,9 @@ where
         }
     }
 
-    fn begins(&mut self, mut files: Box<FilesPart<'f>>) {
-        match files.next(&self.later) {
+    fn begins(&mut self, mut files: Box<StoredFiles>) {
+        let (source, list) = self.later.listed();
+        match files.next(source, list) {
             FilesNext::AfterAPart => self.phase = Phase::NotBegun(files),
             FilesNext::Give(Item::Events(first)) => {
                 let hub = self.asks_for_the_first_event(LiveStart::Earliest);
@@ -802,7 +764,7 @@ where
     }
 
     /// The hub's first event is there, or its read has ended.
-    fn has_looked(&mut self, files: Box<FilesPart<'f>>, first: EventBatch, mut hub: LiveRead<P>) {
+    fn has_looked(&mut self, files: Box<StoredFiles>, first: EventBatch, mut hub: LiveRead<P>) {
         let Some(files_first) = first.events().next() else {
             // A block without an event is never given.
             self.phase = Phase::NotBegun(files);
@@ -875,14 +837,15 @@ where
     }
 
     /// The files' first event is that of the read. The hub has shown its own first one.
-    fn begins_in_these(&mut self, files: Box<FilesPart<'f>>, first: EventBatch, hubs: KnownEvent) {
+    fn begins_in_these(&mut self, files: Box<StoredFiles>, first: EventBatch, hubs: KnownEvent) {
         self.known.is_from_the_start(hubs);
         self.phase = Phase::InTheFiles(files);
         self.gives(Origin::Files, Item::Events(first));
     }
 
-    fn goes_on_in(&mut self, mut files: Box<FilesPart<'f>>) {
-        match files.next(&self.later) {
+    fn goes_on_in(&mut self, mut files: Box<StoredFiles>) {
+        let (source, list) = self.later.listed();
+        match files.next(source, list) {
             FilesNext::AfterAPart => self.phase = Phase::InTheFiles(files),
             FilesNext::Give(item) => {
                 self.phase = Phase::InTheFiles(files);
@@ -1019,6 +982,14 @@ where
         }
         self.ready.push_back(Err(error));
     }
+}
+
+fn at_the_first_event<P: HubPartition>(files: Box<StoredFiles>, start: SoughtHubStart) -> Phase<P> {
+    let aim = Box::new(Aim::FirstEvent {
+        start,
+        is_before_them: false,
+    });
+    Phase::SearchesTheFiles { files, aim }
 }
 
 /// The hub's first event, if its time or its offset can't be used. `None` if it is another error, or if its number isn't known.

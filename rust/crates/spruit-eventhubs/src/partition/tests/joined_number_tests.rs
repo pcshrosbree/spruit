@@ -15,7 +15,6 @@ use tokio::time::{Instant, timeout_at};
 use super::Files;
 use super::made_files::FileMaker;
 use super::shelf::Shelf;
-use crate::capture::limits::Limits;
 use crate::event::position::EventPosition;
 use crate::live::hub::{EndingKind, Place, Step};
 use crate::live::hub_question::NoRange;
@@ -27,15 +26,12 @@ use crate::live::tests::messages::{message, message_with, time_of, unreadable, w
 use crate::live::tests::stand_in::questions::{Answer, range, range_at};
 use crate::live::tests::stand_in::{HandsOver, StandIn};
 use crate::live::tests::strategies::{Call, Noting, asking, silence};
-use crate::partition::FilesRead;
 use crate::partition::behind_the_files::WaitTimes;
 use crate::partition::join::{Look, look};
 use crate::partition::joined_read::at_the_end::LaterFiles;
 use crate::partition::joined_read::{
     JoinedItem, JoinedRead, JoinedReadError, JoinedTimes, Origin, WhyLive,
 };
-use crate::partition::listed_file::ListedFile;
-use crate::partition::search::Start;
 use crate::question::PartitionRange;
 
 pub(super) const ANSWER_TIME: Duration = Duration::from_secs(10);
@@ -48,6 +44,8 @@ pub(super) const TIMES: JoinedTimes = JoinedTimes {
         silence: Duration::from_secs(30),
     },
 };
+/// So many bytes of a file come with one request.
+const PART: usize = 150;
 pub(super) const SECOND: Duration = Duration::from_secs(1);
 const SILENCE: Duration = Duration::from_secs(60);
 const NEVER: Answer = Ok(PartitionRange::NeverHadAnEvent);
@@ -59,7 +57,7 @@ const BUSY: Answer = Err(NoRange::TooBusy);
 pub(super) struct Stage {
     pub(super) hub: StandIn,
     pub(super) shelf: Shelf,
-    pub(super) read: JoinedRead<'static, StandIn>,
+    pub(super) read: JoinedRead<StandIn>,
     pub(super) strategy: Arc<Noting>,
     /// The last error.
     pub(super) error: Option<JoinedReadError>,
@@ -86,10 +84,9 @@ impl Stage {
         let files = blocks
             .into_iter()
             .map(|blocks| json!({ "blocks": blocks, "fault": null }));
-        Self::reads(files, [oldest, newest], |files, later, hub, access| {
-            let files = FilesRead::new(files, Start::AtNumber(number), Limits::default());
+        Self::reads(files, [oldest, newest], |later, hub, access| {
             let start = SoughtStart::at(Some(number)).unwrap();
-            JoinedRead::at_a_number(files, later, start, hub, 10, TIMES, access)
+            JoinedRead::at_a_number(later, start, hub, 10, TIMES, access)
         })
     }
 
@@ -97,18 +94,11 @@ impl Stage {
     pub(super) fn reads(
         files: impl IntoIterator<Item = Value>,
         [oldest, newest]: [i64; 2],
-        read: impl FnOnce(
-            &'static [ListedFile<'static>],
-            LaterFiles,
-            StandIn,
-            HubAccess,
-        ) -> JoinedRead<'static, StandIn>,
+        read: impl FnOnce(LaterFiles, StandIn, HubAccess) -> JoinedRead<StandIn>,
     ) -> Self {
         let maker = FileMaker::new();
         let files = files.into_iter().map(|file| maker.make(&file));
-        // The read borrows them, and the test is over before that matters.
-        let files: &'static Files = Box::leak(Box::new(Files::with_states(files)));
-        let listed: &'static [ListedFile<'static>] = files.listed().leak();
+        let files = Files::with_states(files);
         let hub = StandIn::new(HandsOver::All, 100);
         for number in 0..=newest {
             hub.gets(number, message(number));
@@ -119,8 +109,10 @@ impl Stage {
             silence: silence(SILENCE),
             ..asking(Arc::clone(&strategy), None)
         };
-        let shelf = Shelf::with(listed);
-        let read = read(listed, shelf.later(), hub.clone(), access);
+        let shelf = Shelf::with(&files.listed());
+        // No file comes in one piece.
+        shelf.gives_parts_of(PART);
+        let read = read(shelf.later(), hub.clone(), access);
         Self {
             hub,
             shelf,
