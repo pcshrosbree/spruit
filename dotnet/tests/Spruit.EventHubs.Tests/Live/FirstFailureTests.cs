@@ -228,6 +228,54 @@ public sealed class FirstFailureTests
         await ShouldEndWithTheSignAsync(reader, ReadAsync(reader));
     }
 
+    /// <summary>
+    /// The strategy has thrown at the question, and at the same moment memory runs out as the receiver's token is renewed. That the strategy throws goes first (decision 0200, point 1). Behind an event, the read ends with that
+    /// before it takes anything more from the receiver.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_MemoryRunsOutForATokenBesideTheQuestion_TheStrategyGoesFirst(bool isBehindAnEvent)
+    {
+        _question.Add(s_thrown, () =>
+        {
+            if (isBehindAnEvent)
+            {
+                _hub.Give(Message(5));
+            }
+            _hub.End(new HubEnding(HubEndingKind.TokenLacksMemory, HubStep.Receiving, Connection: 3));
+        });
+        (HubReader reader, Task<PartitionItem> reading) = await BehindFourAsync();
+        await PassAsync(s_silence);
+
+        if (isBehindAnEvent)
+        {
+            await ShouldGiveAsync(reader, reading, 5);
+            int calls = _hub.Calls;
+            reading = ReadAsync(reader);
+            await ShouldEndWithAsync(reader, reading, s_thrown);
+            _hub.Calls.ShouldBe(calls);
+            return;
+        }
+        await ShouldEndWithAsync(reader, reading, s_thrown);
+    }
+
+    /// <summary>After a break, memory runs out for the next receiver's token before event 4 has come again. The read ends with that, and the strategy hears that this try has failed (decisions 0132, point 7, and 0148, point 1).</summary>
+    [Fact]
+    public async Task Read_MemoryRunsOutForATokenBeforeThePlaceIsProven_EndsWithThat()
+    {
+        (HubReader reader, Task<PartitionItem> reading) = await BehindFourAsync();
+        _strategy.Heard.Clear();
+        _hub.End(s_broken);
+        await UntilAsync(() => _hub.Openings == 2);
+
+        _hub.End(new HubEnding(HubEndingKind.TokenLacksMemory, HubStep.Receiving, Connection: 3));
+
+        await Should.ThrowAsync<OutOfMemoryException>(() => reading);
+        _strategy.Heard.ShouldBe(["may I, 0 failed", "Failed"]);
+        (_hub.Openings, _hub.Open, _clock.Waiting).ShouldBe((2, 0, 0));
+    }
+
     /// <summary>A jump in the numbers stands behind the good event 5, and memory runs out for the question about it.</summary>
     [Fact]
     public async Task Read_TheQuestionAtAJumpFailsToo_TheFirstOneGoesFirst()

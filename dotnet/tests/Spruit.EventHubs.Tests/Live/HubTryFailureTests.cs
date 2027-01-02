@@ -28,6 +28,13 @@ public sealed class HubTryFailureTests
     public void Of_WhatOnlyAPersonCanMend_IsNoFailureToTryAgainAfter(string kind, string step) =>
         Of(kind, step).ShouldBeNull();
 
+    /// <summary>The read ends with the lack of memory (decision 0132, point 7). A connection that lacks memory for itself has broken: see below.</summary>
+    [Theory]
+    [InlineData("SignIn")]
+    [InlineData("Receiving")]
+    public void Of_ALackOfMemoryForAToken_IsNoFailureToTryAgainAfter(string step) =>
+        Of(nameof(HubEndingKind.TokenLacksMemory), step).ShouldBeNull();
+
     [Theory]
     [InlineData("NotFound", "Name", "HostNotFound")]
     [InlineData("NoToken", "SignIn", "NoToken")]

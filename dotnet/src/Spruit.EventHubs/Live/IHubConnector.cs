@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using Spruit.EventHubs.Retries;
 
 namespace Spruit.EventHubs.Live;
 
@@ -48,13 +49,20 @@ internal readonly record struct HubOpening
     public HubOpening(IHubReceiver receiver) => Receiver = receiver;
 
     /// <summary>It is not.</summary>
-    public HubOpening(HubEnding ending) => Ending = ending;
+    /// <param name="ending">Why.</param>
+    /// <param name="thrown">How the fetch of the token ended, if the program's strategy has thrown there.</param>
+    public HubOpening(HubEnding ending, RequestEnd? thrown = null) => (Ending, Thrown) = (ending, thrown);
 
     /// <summary>The receiver, which the caller closes.</summary>
     public IHubReceiver? Receiver { get; }
 
     /// <summary>Why there is none, or null.</summary>
     public HubEnding? Ending { get; }
+
+    /// <summary>
+    /// An exception of the program's strategy has ended the fetch of the token, and this holds it. The read ends with that, and there is no other try (decision 0132, points 1 and 7). Null if none has.
+    /// </summary>
+    public RequestEnd? Thrown { get; }
 
     /// <summary>Whether there is a receiver.</summary>
     [MemberNotNullWhen(true, nameof(Receiver))]
@@ -96,8 +104,9 @@ internal interface IHubConnector
     /// <summary>Opens a receiver.</summary>
     /// <param name="request">What it is to read.</param>
     /// <param name="stop">
-    /// Fires when the caller gives the opening up, at the end of its own time for example. The task then ends soon, with
-    /// <see cref="HubEndingKind.GivenUp"/> and the step that it had got to. If the receiver was open first, the caller gets it, and closes it.
+    /// Fires when the caller gives the opening up, at the end of its own time for example. The task then ends soon, as a rule with
+    /// <see cref="HubEndingKind.GivenUp"/> and the step that it had got to. A call of the program's strategy that is under way has to return first, and
+    /// if it throws, that can count (see <see cref="HubOpening.Thrown"/>). If the receiver was open first, the caller gets it, and closes it.
     /// If it opens later, the connector closes it. <b>The hub can have let it in all the same,</b> and put another reader out for it: that is
     /// so if only the hub's answer was lost.
     /// </param>

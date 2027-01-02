@@ -385,12 +385,12 @@ public sealed class HubReceiverTests : IAsyncDisposable
 
         _clock.Advance(_credential.Lasts);
 
-        (await waiting).Ending.ShouldNotBeNull().Kind.ShouldBe(HubEndingKind.ConnectionLacksMemory);
+        (await waiting).Ending.ShouldNotBeNull().Kind.ShouldBe(HubEndingKind.TokenLacksMemory);
         // The link is still open. What the hub sends now comes behind the ending.
         await _partition.ArriveAsync(Message(1));
         await SoonAsync(_partition.HasReadAllAsync());
         _partition.Sent.ShouldBe(1u);
-        await ShouldEndAsync(receiver, HubEndingKind.ConnectionLacksMemory);
+        await ShouldEndAsync(receiver, HubEndingKind.TokenLacksMemory);
     }
 
     /// <summary>Nobody has asked, so nothing comes. Then no more is ever open than may wait, whoever is slow.</summary>
@@ -674,7 +674,7 @@ public sealed class HubReceiverTests : IAsyncDisposable
     {
         _credential.Fails = Lack();
 
-        (await TryAsync()).Ending.ShouldBe(new HubEnding(HubEndingKind.ConnectionLacksMemory, HubStep.SignIn));
+        (await TryAsync()).Ending.ShouldBe(new HubEnding(HubEndingKind.TokenLacksMemory, HubStep.SignIn));
     }
 
     [Fact]

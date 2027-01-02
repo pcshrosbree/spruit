@@ -65,8 +65,8 @@ internal sealed record LiveFailure
     public QuestionFailure? LastQuestionFailure { get; private init; }
 
     /// <summary>
-    /// How long and how often Spruit had tried, and why it stopped. <see cref="Ending"/> says what had failed last. With <see cref="Question"/>, it is about the token
-    /// alone. Null for the other reasons.
+    /// How long and how often Spruit had tried, and why it stopped. <see cref="Ending"/> says what had failed last. With <see cref="Question"/>, and with an opening for whose token the strategy has thrown, it is
+    /// about the token alone. Null for the other reasons.
     /// </summary>
     public RequestEnd? Tries { get; private init; }
 

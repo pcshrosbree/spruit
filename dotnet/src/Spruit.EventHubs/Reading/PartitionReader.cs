@@ -125,7 +125,7 @@ internal sealed class PartitionReader
     private Gap? _nextGap;
     private PartitionFailure? _due;
 
-    /// <summary>The same as <see cref="_due"/>, if it is an error in a file, or what the strategy for storage has thrown. At most one of the two is there.</summary>
+    /// <summary>The same as <see cref="_due"/>, if it is an error in a file, what the strategy for storage has thrown, or a lack of memory. At most one of the two is there.</summary>
     private Exception? _dueInFile;
 
     /// <summary>The last event that the program has had, in this read or before its checkpoint. Null if there is none, or if the files don't hold the checkpoint's.</summary>
@@ -1587,10 +1587,21 @@ internal sealed class PartitionReader
         }
         if (check.Outcome is PlaceOutcome.NoAnswer && _hub is { } hub)
         {
-            // An event of the hub can have come while the files were listed. Nobody waits for one any more, but what is there counts.
-            check = await InTimeAsync(hub, static (asked, _) => asked.CheckAsync(new CancellationToken(canceled: true)))
-                .ConfigureAwait(false)
-                ?? default;
+            try
+            {
+                // An event of the hub can have come while the files were listed. Nobody waits for one any more, but what is there counts.
+                check = await InTimeAsync(hub, static (asked, _) =>
+                        asked.CheckAsync(new CancellationToken(canceled: true))
+                    )
+                    .ConfigureAwait(false)
+                    ?? default;
+            }
+            catch (OutOfMemoryException lack)
+            {
+                PartitionFailure? asked = WaitingIn(hub);
+                CloseHub();
+                return asked is null ? EndBeside(files, item, lack) : EndBeside(files, item, default, asked);
+            }
         }
         if (_hub is { } left)
         {
@@ -1666,6 +1677,23 @@ internal sealed class PartitionReader
             ExceptionDispatchInfo.Throw(first);
         }
         return end;
+    }
+
+    /// <summary>The same if memory ran out at that check, such as for the receiver's token, and no question has failed.</summary>
+    /// <param name="files">They have given their item.</param>
+    /// <param name="item">That item.</param>
+    /// <param name="lack">It comes last.</param>
+    /// <exception cref="CaptureFormatException">There is a number that doesn't rise.</exception>
+    /// <exception cref="OutOfMemoryException">Nothing goes before that.</exception>
+    private PartitionItem EndBeside(StorageFilesReader files, PartitionItem item, OutOfMemoryException lack)
+    {
+        Exception first = files.SignBehind(LastGiven) ?? files.ThrownByStrategy ?? lack;
+        if (item is not PartitionItem.Gap)
+        {
+            ExceptionDispatchInfo.Throw(first);
+        }
+        _dueInFile = first;
+        return FromFiles(files, item);
     }
 
     /// <summary>The read goes on in the hub that is open, behind the files' last event.</summary>
