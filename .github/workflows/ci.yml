@@ -109,7 +109,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0
       # npm ci installs exactly the tree in package-lock.json and checks each package against its
@@ -183,7 +183,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0
       - name: Install markdownlint-cli
@@ -280,7 +280,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0,typos@1.53.0,shellcheck@0.12.0
       - name: Install markdownlint-cli
@@ -361,7 +361,7 @@ jobs:
           workspaces: rust
           # Pull requests restore the cache; only main writes it.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0,cargo-nextest@0.9.154
       - name: Check
@@ -400,7 +400,7 @@ jobs:
           workspaces: rust/samples/apache-avro
           # Pull requests restore the cache; only main writes it.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0
       - name: Check
@@ -444,7 +444,7 @@ jobs:
           # source never reuses packages restored from the old source.
           key: nuget-${{ runner.os }}-${{ hashFiles('NuGet.Config') }}-${{ hashFiles('global.json', '.config/dotnet-tools.json', 'dotnet/**/*.props', 'dotnet/**/*.csproj', 'dotnet/**/*.fsproj', 'docs/site/*.props', 'docs/site/**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-${{ hashFiles('NuGet.Config') }}-
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0
       - name: Check
@@ -489,7 +489,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0
       - name: Install the Rust toolchain from rust-toolchain.toml
@@ -524,7 +524,7 @@ jobs:
       # For the Rust packages spikes/avro-decoder-rust and spikes/renew-rust.
       - name: Install the Rust toolchain from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0
       - name: Check
@@ -542,7 +542,7 @@ jobs:
           persist-credentials: false
       - name: Install the Rust toolchain from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0,cargo-deny@0.22.3
       # The advisory database changes independently of this repository, so this job can
@@ -578,10 +578,10 @@ jobs:
         with:
           global-json-file: global.json
           dotnet-version: 10.0.x
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: just@1.59.0
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         if: needs.changes.outputs.rust == 'true'
         with:
           tool: cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4
