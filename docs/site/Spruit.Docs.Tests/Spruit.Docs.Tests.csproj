@@ -6,6 +6,14 @@
     <TargetFrameworks>net10.0</TargetFrameworks>
   </PropertyGroup>
 
+  <!-- The tests read docs/site, and the assembly holds its path. The build output can be in another
+       place (ArtifactsPath), so a search above the assembly can miss it, and a CI build rewrites the
+       paths of source files. So the assembly is tied to the worktree that built it. It is never
+       published. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="SiteFolder" Value="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Markdig" />
     <PackageReference Include="Shouldly" />
